@@ -1,0 +1,46 @@
+Name: cash.cronjob
+
+Kafka:
+  Address:
+    - "kafka:9092"
+
+Telemetry:
+  Name: cash.cronjob
+  Endpoint: http://localhost:14268/api/traces
+  Sampler: 1.0
+  Batcher: jaeger
+
+Prometheus:
+  Host: 0.0.0.0
+  Port: 9073
+  Path: /metrics
+
+Log:
+  ServiceName: cronjob-svc
+  Mode: console
+  Path: logs
+  Level: info
+  Encoding: json
+  KeepDays: 7
+
+UsersRpc:
+  Etcd:
+    Hosts:
+      - etcd:2379
+    Key: cash.users.rpc
+  Timeout: 5000 # 5秒
+
+GamesRpc:
+  Etcd:
+    Hosts:
+      - etcd:2379
+    Key: cash.games.rpc
+  Timeout: 5000 # 5秒
+
+UserGroupRpc:
+  Etcd:
+    Hosts:
+      - etcd:2379
+    Key: cash.usergroup.rpc
+  Timeout: 5000 # 5秒
+
