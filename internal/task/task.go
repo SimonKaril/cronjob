@@ -23,7 +23,7 @@ func NewCronTask(ctx *svc.ServiceContext) *cronTask {
 func (c *cronTask) TimezoneTask(tz string) {
 	// 返现派发任务(每天凌晨12点)
 	_, err := c.AddFunc(fmt.Sprintf("CRON_TZ=%s %s", tz, "0 0 * * *"), func() {
-		memberVip.CashbackDistribution(c.ctx)
+		memberVip.CashbackDistribution(c.ctx, tz)
 	})
 	if err != nil {
 		logx.Severef("add CashbackDistribution task error: %v", err)
