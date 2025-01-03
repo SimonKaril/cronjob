@@ -1,6 +1,7 @@
 package svc
 
 import (
+	"git.168tzi.com/cash/common/protocol/currency"
 	"git.168tzi.com/cash/common/protocol/games"
 	"git.168tzi.com/cash/common/protocol/userGroup"
 	"git.168tzi.com/cash/common/protocol/users"
@@ -21,6 +22,10 @@ type RpcClient struct {
 	gamesCli zrpc.Client
 	gamesCfg zrpc.RpcClientConf
 	gamesMtx *sync.Mutex
+
+	currencyCli zrpc.Client
+	currencyCfg zrpc.RpcClientConf
+	currencyMtx *sync.Mutex
 }
 
 func (r *RpcClient) UserRpcClient() users.UsersClient {
@@ -63,4 +68,18 @@ func (r *RpcClient) GamesRpcClient() games.GamesClient {
 		}
 	}
 	return games.NewGamesClient(r.gamesCli.Conn())
+}
+
+func (r *RpcClient) CurrencyRpcClient() currency.CurrencyClient {
+	r.currencyMtx.Lock()
+	defer r.currencyMtx.Unlock()
+	if r.currencyCli == nil {
+		cli, err := zrpc.NewClient(r.currencyCfg)
+		if err != nil {
+			logx.Errorf("init currency rpc client err(%+v)", err)
+		} else {
+			r.currencyCli = cli
+		}
+	}
+	return currency.NewCurrencyClient(r.currencyCli.Conn())
 }
