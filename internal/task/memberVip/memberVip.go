@@ -11,7 +11,7 @@ type vipLogic struct {
 	svcCtx *svc.ServiceContext
 }
 
-func newVipLogic(svcCtx *svc.ServiceContext) *vipLogic {
+func NewVipLogic(svcCtx *svc.ServiceContext) *vipLogic {
 	return &vipLogic{
 		ctx:    trace.RecreateTraceContext(context.Background(), trace.Params{}),
 		svcCtx: svcCtx,
