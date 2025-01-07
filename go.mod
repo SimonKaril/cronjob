@@ -5,7 +5,7 @@ go 1.22
 replace git.168tzi.com/cash/common => ../common
 
 require (
-	git.168tzi.com/cash/common v1.1.1-0.20241218131114-720f796fd61e
+	git.168tzi.com/cash/common v1.1.1-0.20250107083724-50d15ea1f224
 	github.com/pkg/errors v0.9.1
 	github.com/robfig/cron/v3 v3.0.1
 	github.com/shopspring/decimal v1.4.0

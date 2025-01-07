@@ -12,7 +12,7 @@ import (
 
 func (l *vipLogic) VipLevelChange() {
 
-	// 1. 获取全平台公司列表
+	// 获取全平台公司列表
 	companies, err := l.svcCtx.RpcCli.UserRpcClient().GetCompanyList(l.ctx, &users.GetCompanyListRequest{})
 	if err != nil {
 		logx.WithContext(l.ctx).Errorf("GetCompanyList failed: %v", err)
@@ -24,8 +24,9 @@ func (l *vipLogic) VipLevelChange() {
 		return
 	}
 
+	// 遍历公司
 	for _, company := range companies.ElementList {
-		// 2. 获取公司Vip配置
+		// 获取公司Vip配置
 		vipConfig, err := l.svcCtx.RpcCli.MemberVipRpcClient().ListVipConfig(l.ctx, &userGroup.ListVipConfigRequest{CompanyId: company.Company.User.Id})
 		if err != nil {
 			logx.WithContext(l.ctx).Errorf("ListVipConfig failed: %v", err)
@@ -37,7 +38,7 @@ func (l *vipLogic) VipLevelChange() {
 			return
 		}
 
-		// 3. 获取公司所有会员
+		// 获取公司所有会员
 		members, err := l.svcCtx.RpcCli.UserRpcClient().GetAllMemberList(l.ctx, &users.GetAllMemberListRequest{
 			UserSearch: &users.UserSearchRequest{CompanyId: company.Company.User.Id},
 		})
@@ -52,7 +53,9 @@ func (l *vipLogic) VipLevelChange() {
 			return
 		}
 
+		// 遍历公司会员
 		for _, member := range members.ElementList {
+			// 获取会员Vip等级
 			vipLevel, err := l.svcCtx.RpcCli.MemberVipRpcClient().GetMemberVip(l.ctx, &userGroup.GetMemberVipRequest{UserId: member.User.Id})
 
 			if err != nil {
@@ -65,11 +68,16 @@ func (l *vipLogic) VipLevelChange() {
 				return
 			}
 
+			// 如果会员等级不为空，检查是否已到保级周期
 			if vipLevel.VipLevel.Level != 0 {
 				vipLevelConfig := vipConfig.VipLevelWithConfigs[vipLevel.VipLevel.Level-1].VipLevelConfig
 				startTimeStamp := vipLevel.VipMember.LevelUpdatedAt
-				if (time.Now().UnixMilli() - startTimeStamp) > int64(vipLevelConfig.MaintainPeriod*24*60*60*1000) {
-					endTimeStamp := startTimeStamp + int64(vipLevelConfig.MaintainPeriod*24*60*60*1000)
+				maintainPeriod := int64(vipLevelConfig.MaintainPeriod * 24 * 60 * 60 * 1000)
+				now := time.Now().UnixMilli()
+
+				// 如果保级周期已到，验证保级规则
+				if (now - startTimeStamp) > maintainPeriod {
+					endTimeStamp := startTimeStamp + maintainPeriod
 					betAmountReq := &games.SumValidBetAmountRequest{
 						UserList: []*games.BetUserList{
 							{
@@ -79,6 +87,8 @@ func (l *vipLogic) VipLevelChange() {
 							},
 						},
 					}
+
+					// 获取会员保级周期内流水
 					betAmount, err := l.svcCtx.RpcCli.GamesRpcClient().SumValidBetAmount(l.ctx, betAmountReq)
 
 					if err != nil {
@@ -92,7 +102,28 @@ func (l *vipLogic) VipLevelChange() {
 					}
 
 					if betAmount.List[0].Amount < vipLevelConfig.MaintainCashFlow {
-						// 降级逻辑
+						// 保级周期内流水不满足保级流水，降级
+						vipMember := vipLevel.VipMember
+						vipMember.LevelUpdatedAt = now
+						vipMember.LevelMaintainAt = now
+						if vipLevel.VipLevel.Level == 1 {
+							vipMember.CurrentLevelId = 0
+						} else {
+							vipMember.CurrentLevelId = vipConfig.VipLevelWithConfigs[vipLevel.VipLevel.Level-2].VipLevel.Id
+						}
+
+						resp, err := l.svcCtx.RpcCli.MemberVipRpcClient().SaveVipMember(l.ctx, &userGroup.SaveVipMemberRequest{VipMember: vipMember})
+
+						if err != nil {
+							logx.WithContext(l.ctx).Errorf("SaveVipMember failed: %v", err)
+							return
+						}
+
+						if resp.BaseResp.Code != svcErr.Success {
+							logx.WithContext(l.ctx).Errorf("SaveVipMember failed: %v", companies.BaseResp.Message)
+							return
+						}
+
 						continue
 					}
 
