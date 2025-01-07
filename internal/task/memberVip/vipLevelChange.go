@@ -7,14 +7,13 @@ import (
 	"git.168tzi.com/cash/common/protocol/userGroup"
 	"git.168tzi.com/cash/common/protocol/users"
 	"git.168tzi.com/cash/common/svcErr"
-	"git.168tzi.com/cash/cronjob/internal/svc"
 	"github.com/zeromicro/go-zero/core/logx"
 )
 
-func (l *vipLogic) VipLevelChange(ctx *svc.ServiceContext) {
+func (l *vipLogic) VipLevelChange() {
 
 	// 1. 获取全平台公司列表
-	companies, err := ctx.RpcCli.UserRpcClient().GetCompanyList(l.ctx, &users.GetCompanyListRequest{})
+	companies, err := l.svcCtx.RpcCli.UserRpcClient().GetCompanyList(l.ctx, &users.GetCompanyListRequest{})
 	if err != nil {
 		logx.WithContext(l.ctx).Errorf("GetCompanyList failed: %v", err)
 		return
@@ -73,7 +72,7 @@ func (l *vipLogic) VipLevelChange(ctx *svc.ServiceContext) {
 					endTimeStamp := startTimeStamp + int64(vipLevelConfig.MaintainPeriod*24*60*60*1000)
 					betAmountReq := &games.SumValidBetAmountRequest{
 						UserList: []*games.BetUserList{
-							&games.BetUserList{
+							{
 								UserId:         member.User.Id,
 								StartTimeStamp: startTimeStamp,
 								EndTimeStamp:   endTimeStamp,
