@@ -2,8 +2,13 @@ package memberVip
 
 import (
 	"context"
+	"git.168tzi.com/cash/common/protocol/currency"
+	"git.168tzi.com/cash/common/protocol/users"
+	"git.168tzi.com/cash/common/svcErr"
 	"git.168tzi.com/cash/common/trace"
 	"git.168tzi.com/cash/cronjob/internal/svc"
+	"github.com/pkg/errors"
+	"github.com/zeromicro/go-zero/core/logx"
 )
 
 type vipLogic struct {
@@ -16,4 +21,33 @@ func NewVipLogic(svcCtx *svc.ServiceContext) *vipLogic {
 		ctx:    trace.RecreateTraceContext(context.Background(), trace.Params{}),
 		svcCtx: svcCtx,
 	}
+}
+
+// 获取公司汇率
+func (l *vipLogic) listRate(company *users.CompanyElementInfo) (map[string]string, error) {
+	rates, err := l.svcCtx.RpcCli.CurrencyRpcClient().ListManualExchangeRate(l.ctx, &currency.ListManualExchangeRateRequest{
+		CompanyId:    company.Company.User.Id,
+		BaseCurrency: company.Company.User.DefaultCurrency,
+		Pagination: &currency.Pagination{
+			Page:     1,
+			PageSize: 100,
+		},
+	})
+
+	if err != nil {
+		logx.WithContext(l.ctx).Errorf("ListManualExchangeRate failed: %v", err)
+		return nil, err
+	}
+
+	if rates.BaseResp.Code != svcErr.Success {
+		logx.WithContext(l.ctx).Infof("ListManualExchangeRate failed: %v", rates.BaseResp.Message)
+		return nil, errors.New(rates.BaseResp.Message)
+	}
+
+	exchangeRate := make(map[string]string)
+	for _, rate := range rates.Info {
+		exchangeRate[rate.TargetCurrency] = rate.ExchangeRate
+	}
+
+	return exchangeRate, nil
 }

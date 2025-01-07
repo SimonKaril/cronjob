@@ -1,11 +1,128 @@
 package memberVip
 
 import (
-	"context"
-	"git.168tzi.com/cash/common/trace"
+	"git.168tzi.com/cash/common/protocol/userGroup"
+	"git.168tzi.com/cash/common/protocol/users"
+	"git.168tzi.com/cash/common/svcErr"
+	"github.com/pkg/errors"
+	"github.com/shopspring/decimal"
+	"github.com/zeromicro/go-zero/core/logx"
 )
 
 func (l *vipLogic) VipPromotionBonus() {
-	// Add your logic here
-	_ = trace.RecreateTraceContext(context.Background(), trace.Params{})
+
+	// 1. 获取全平台公司列表
+	companies, err := l.svcCtx.RpcCli.UserRpcClient().GetCompanyList(l.ctx, &users.GetCompanyListRequest{})
+	if err != nil {
+		logx.WithContext(l.ctx).Errorf("GetCompanyList failed: %v", err)
+		return
+	}
+
+	if companies.BaseResp.Code != svcErr.Success {
+		logx.WithContext(l.ctx).Infof("GetCompanyList failed: %v", companies.BaseResp.Message)
+		return
+	}
+
+	// 2. 按公司分批获取未派发的晋级彩金记录
+	for _, company := range companies.ElementList {
+		bonusList, err := l.listVipReward(company.Company)
+		if err != nil || len(bonusList) == 0 {
+			continue
+		}
+
+		// 3. 获取公司汇率
+		rates, err := l.listRate(company)
+		if err != nil {
+			continue
+		}
+
+		// 4. 批量获取用户最近充值的币种
+		// todo:
+
+		// 5. 派发晋级彩金
+		for _, reward := range bonusList {
+			l.bonusDistribution(reward, company.Company.User.DefaultCurrency, rates[company.Company.User.DefaultCurrency])
+		}
+	}
+}
+
+// 列出晋级彩金记录
+func (l *vipLogic) listVipReward(company *users.Company) ([]*userGroup.VipReward, error) {
+	vipRewardList, err := l.svcCtx.RpcCli.MemberVipRpcClient().ListVipReward(l.ctx, &userGroup.ListVipRewardRequest{
+		CompanyId: []int64{company.User.Id},
+		Claimed:   new(bool),
+	})
+	if err != nil {
+		logx.WithContext(l.ctx).Errorf("ListVipReward failed: %v", err)
+		return nil, err
+	}
+
+	if vipRewardList.BaseResp.Code != svcErr.Success {
+		logx.WithContext(l.ctx).Infof("ListVipReward failed: %v", vipRewardList.BaseResp.Message)
+		return nil, errors.New(vipRewardList.BaseResp.Message)
+	}
+
+	return vipRewardList.VipRewards, nil
+}
+
+// 派发晋级彩金
+func (l *vipLogic) bonusDistribution(reward *userGroup.VipReward, userCurrency, rate string) error {
+	rollback := true
+	defer func() {
+		if !rollback {
+			return
+		}
+		// 回滚晋级彩金记录状态
+		rollbackReq := userGroup.UpdateVipRewardRequest{
+			Id:      []int64{reward.Id},
+			Claimed: new(bool),
+		}
+		rollbackResp, err := l.svcCtx.RpcCli.MemberVipRpcClient().UpdateVipReward(l.ctx, &rollbackReq)
+		if err != nil {
+			logx.WithContext(l.ctx).Errorf("UpdateVipReward failed: %v", err)
+			return
+		}
+
+		if rollbackResp.BaseResp.Code != svcErr.Success {
+			logx.WithContext(l.ctx).Infof("UpdateVipReward failed: %v", rollbackResp.BaseResp.Message)
+			return
+		}
+	}()
+
+	// 1. 更新晋级彩金记录状态
+	updateReq := userGroup.UpdateVipRewardRequest{
+		Id:      []int64{reward.Id},
+		Claimed: new(bool),
+	}
+	*updateReq.Claimed = true
+	updateResp, err := l.svcCtx.RpcCli.MemberVipRpcClient().UpdateVipReward(l.ctx, &updateReq)
+	if err != nil {
+		logx.WithContext(l.ctx).Errorf("UpdateVipReward failed: %v", err)
+		return err
+	}
+	if updateResp.BaseResp.Code != svcErr.Success {
+		logx.WithContext(l.ctx).Infof("UpdateVipReward failed: %v", updateResp.BaseResp.Message)
+		return errors.New(updateResp.BaseResp.Message)
+	}
+
+	// 2. 派发晋级彩金
+	bonus := decimal.RequireFromString(reward.VipLevelConfig.LevelBonus)             // 晋级彩金
+	multiplier := decimal.NewFromInt32(int32(reward.VipLevelConfig.BonusMultiplier)) // 彩金倍数
+	// 派发金额(转换为用户最近充值币种)
+	amount := bonus.Mul(decimal.RequireFromString(rate)).String()
+	// 彩金流水要求
+	cashFlowRequire := bonus.Mul(multiplier).String()
+	err = l.SendBonusToKafka(reward.UserId, amount, userCurrency, cashFlowRequire)
+	if err != nil {
+		logx.WithContext(l.ctx).Errorf("SendBonusToKafka failed: %v", err)
+		return err
+	}
+	rollback = false
+	return nil
+}
+
+// SendBonusToKafka 发送晋级彩金到kafka
+func (l *vipLogic) SendBonusToKafka(userId int64, amount, currency, cashFlowRequire string) error {
+	// TODO: 派发晋级彩金 send to kafka
+	return nil
 }
