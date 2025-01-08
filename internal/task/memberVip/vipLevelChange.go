@@ -71,15 +71,17 @@ func (l *vipLogic) VipLevelChange() {
 					continue
 				}
 			}
-			// 晋级验证
-			if int(vipLevel.VipLevel.Level) >= len(vipConfig.VipLevelWithConfigs) {
-				// 已达最高等级
-				continue
+			for i := int(vipLevel.VipLevel.Level); i < len(vipConfig.VipLevelWithConfigs); i++ {
+				nextLevel := vipConfig.VipLevelWithConfigs[i]
+				promoted, err := l.levelPromotion(nextLevel, vipLevel, member, company.Company)
+				if err != nil {
+					return
+				}
+				if !promoted {
+					break
+				}
 			}
-			err = l.levelPromotion(vipConfig, vipLevel, member, company.Company)
-			if err != nil {
-				return
-			}
+
 		}
 	}
 }
@@ -147,8 +149,7 @@ func (l *vipLogic) levelRetention(vipConfig *userGroup.ListVipConfigResponse, vi
 	return true, nil
 }
 
-func (l *vipLogic) levelPromotion(vipConfig *userGroup.ListVipConfigResponse, vipLevel *userGroup.GetMemberVipResponse, member *users.Member, company *users.Company) error {
-	nextLevel := vipConfig.VipLevelWithConfigs[vipLevel.VipLevel.Level]
+func (l *vipLogic) levelPromotion(nextLevel *userGroup.VipLevelWithConfig, vipLevel *userGroup.GetMemberVipResponse, member *users.Member, company *users.Company) (bool, error) {
 	nextLevelRequirement := nextLevel.VipLevelConfig
 
 	// 获取累计流水
@@ -164,11 +165,11 @@ func (l *vipLogic) levelPromotion(vipConfig *userGroup.ListVipConfigResponse, vi
 	betAmount, err := l.svcCtx.RpcCli.GamesRpcClient().SumValidBetAmount(l.ctx, betAmountReq)
 	if err != nil {
 		logx.WithContext(l.ctx).Errorf("SumValidBetAmount failed: %v", err)
-		return err
+		return false, err
 	}
 	if betAmount.BaseResp.Code != svcErr.Success {
 		logx.WithContext(l.ctx).Errorf("SumValidBetAmount failed: %v", betAmount.BaseResp.Message)
-		return errors.New(betAmount.BaseResp.Message)
+		return false, errors.New(betAmount.BaseResp.Message)
 	}
 
 	// 获取汇率
@@ -182,11 +183,11 @@ func (l *vipLogic) levelPromotion(vipConfig *userGroup.ListVipConfigResponse, vi
 	currencyResp, err := l.svcCtx.RpcCli.CurrencyRpcClient().ListManualExchangeRate(l.ctx, currencyReq)
 	if err != nil {
 		logx.WithContext(l.ctx).Errorf("ListVipLevel err req(%v) err(%v)", &currencyReq, err)
-		return err
+		return false, err
 	}
 	if currencyResp.BaseResp.Code != svcErr.Success {
 		logx.WithContext(l.ctx).Infof("ListVipLevel resp(%v)", currencyResp.BaseResp.Message)
-		return errors.New(currencyResp.BaseResp.Message)
+		return false, errors.New(currencyResp.BaseResp.Message)
 	}
 	for _, v := range currencyResp.Info {
 		exchangeRate[v.TargetCurrency] = decimal.RequireFromString(v.ExchangeRate)
@@ -206,52 +207,76 @@ func (l *vipLogic) levelPromotion(vipConfig *userGroup.ListVipConfigResponse, vi
 		depositResp, err := l.svcCtx.RpcCli.CashFlowRpcClient().SumAmountForUserDeposit(l.ctx, &depositReq)
 		if err != nil {
 			logx.WithContext(l.ctx).Errorf("SumAmountForUserDeposit err req(%v) err(%v)", &depositReq, err)
-			return err
+			return false, err
 		}
 		if depositResp.BaseResp.Code != svcErr.Success {
 			logx.WithContext(l.ctx).Infof("SumAmountForUserDeposit resp(%v)", depositResp.BaseResp.Message)
-			return errors.New(depositResp.BaseResp.Message)
+			return false, errors.New(depositResp.BaseResp.Message)
 		}
 		totalDeposit.Add(decimal.RequireFromString(depositResp.Sum).Mul(exchangeRate[v]))
 	}
 
 	if decimal.RequireFromString(betAmount.List[0].Amount).GreaterThanOrEqual(decimal.RequireFromString(nextLevelRequirement.CashFlowRequired)) &&
 		totalDeposit.GreaterThanOrEqual(decimal.RequireFromString(nextLevelRequirement.TotalDeposit)) {
+		createVipRewardReq := &userGroup.CreateVipRewardRequest{
+			VipReward: &userGroup.VipReward{
+				CompanyId:      company.User.Id,
+				UserId:         member.User.Id,
+				Level:          nextLevel.VipLevel.Level,
+				VipLevelConfig: nextLevelRequirement,
+			},
+		}
+		createVipRewardResp, err := l.svcCtx.RpcCli.MemberVipRpcClient().CreateVipReward(l.ctx, createVipRewardReq)
+		if err != nil {
+			logx.WithContext(l.ctx).Errorf("CreateVipReward err req(%v) err(%v)", &createVipRewardReq, err)
+			return false, err
+		}
+		if createVipRewardResp.BaseResp.Code != svcErr.Success && createVipRewardResp.BaseResp.Code != svcErr.SvcErrorExistRecord {
+			logx.WithContext(l.ctx).Infof("CreateVipReward resp(%v)", createVipRewardResp.BaseResp.Message)
+			return false, errors.New(createVipRewardResp.BaseResp.Message)
+		}
 		// 晋级
 		vipMember := vipLevel.VipMember
 		vipMember.CurrentLevelId = nextLevel.VipLevel.Id
 		vipMember.LevelUpdatedAt = now
 		vipMember.LevelMaintainAt = now
-		if vipLevel.VipMember.CurrentLevelId == vipLevel.VipMember.HighestLevelId {
-			vipMember.HighestLevelId = nextLevel.VipLevel.Id
-			// 派发晋级奖金
-			createVipRewardReq := &userGroup.CreateVipRewardRequest{
-				VipReward: &userGroup.VipReward{
-					CompanyId:      company.User.Id,
-					UserId:         member.User.Id,
-					Level:          nextLevel.VipLevel.Level,
-					VipLevelConfig: nextLevelRequirement,
-				},
+		if createVipRewardResp.BaseResp.Code != svcErr.SvcErrorExistRecord {
+			vipMember.HighestVipType = nextLevel.VipLevel.VipType
+		}
+		if vipLevel.VipLevel.Level == 0 {
+			vipMember.CompanyId = nextLevel.VipLevel.CompanyId
+			vipMember.UserId = member.User.Id
+			vipMember.AgentId = member.User.AgentId
+			vipMember.AccountName = member.User.Account
+
+			putMemberBasicInfoReq := &users.PutMemberBasicInfoRequest{
+				UserId:   member.User.Id,
+				Gender:   member.MemberExtra.Gender,
+				Birthday: member.MemberExtra.Birthday,
+				NickName: member.User.NickName,
+				IsVip:    true,
 			}
-			createVipRewardResp, err := l.svcCtx.RpcCli.MemberVipRpcClient().CreateVipReward(l.ctx, createVipRewardReq)
+			putMemberBasicInfoResp, err := l.svcCtx.RpcCli.UserRpcClient().PutMemberBasicInfo(l.ctx, putMemberBasicInfoReq)
 			if err != nil {
-				logx.WithContext(l.ctx).Errorf("CreateVipReward err req(%v) err(%v)", &createVipRewardReq, err)
-				return err
+				logx.WithContext(l.ctx).Errorf("PutMemberBasicInfo failed: %v", err)
+				return false, err
 			}
-			if createVipRewardResp.BaseResp.Code != svcErr.Success {
-				logx.WithContext(l.ctx).Infof("CreateVipReward resp(%v)", createVipRewardResp.BaseResp.Message)
-				return errors.New(createVipRewardResp.BaseResp.Message)
+			if putMemberBasicInfoResp.Code != svcErr.Success {
+				logx.WithContext(l.ctx).Errorf("SaveVipMember failed: %v", putMemberBasicInfoResp.Message)
+				return false, errors.New(putMemberBasicInfoResp.Message)
 			}
 		}
+
 		resp, err := l.svcCtx.RpcCli.MemberVipRpcClient().SaveVipMember(l.ctx, &userGroup.SaveVipMemberRequest{VipMember: vipMember})
 		if err != nil {
 			logx.WithContext(l.ctx).Errorf("SaveVipMember failed: %v", err)
-			return err
+			return false, err
 		}
 		if resp.BaseResp.Code != svcErr.Success {
 			logx.WithContext(l.ctx).Errorf("SaveVipMember failed: %v", resp.BaseResp.Message)
-			return errors.New(resp.BaseResp.Message)
+			return false, errors.New(resp.BaseResp.Message)
 		}
+		return true, nil
 	}
-	return nil
+	return false, nil
 }
