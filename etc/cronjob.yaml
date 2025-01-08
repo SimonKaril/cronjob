@@ -44,3 +44,9 @@ UserGroupRpc:
     Key: cash.usergroup.rpc
   Timeout: 5000 # 5秒
 
+CashFlowRpc:
+  Etcd:
+    Hosts:
+      - etcd:2379
+    Key: cash.cashFlow.rpc
+  Timeout: 5000 # 5秒
