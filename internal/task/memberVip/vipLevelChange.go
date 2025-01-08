@@ -225,6 +225,23 @@ func (l *vipLogic) levelPromotion(vipConfig *userGroup.ListVipConfigResponse, vi
 		if vipLevel.VipMember.CurrentLevelId == vipLevel.VipMember.HighestLevelId {
 			vipMember.HighestLevelId = nextLevel.VipLevel.Id
 			// 派发晋级奖金
+			createVipRewardReq := &userGroup.CreateVipRewardRequest{
+				VipReward: &userGroup.VipReward{
+					CompanyId:      company.Company.User.Id,
+					UserId:         member.User.Id,
+					Level:          nextLevel.VipLevel.Level,
+					VipLevelConfig: nextLevelRequirement,
+				},
+			}
+			createVipRewardResp, err := l.svcCtx.RpcCli.MemberVipRpcClient().CreateVipReward(l.ctx, createVipRewardReq)
+			if err != nil {
+				logx.WithContext(l.ctx).Errorf("CreateVipReward err req(%v) err(%v)", &createVipRewardReq, err)
+				return err
+			}
+			if createVipRewardResp.BaseResp.Code != svcErr.Success {
+				logx.WithContext(l.ctx).Infof("CreateVipReward resp(%v)", createVipRewardResp.BaseResp.Message)
+				return errors.New(createVipRewardResp.BaseResp.Message)
+			}
 		}
 		resp, err := l.svcCtx.RpcCli.MemberVipRpcClient().SaveVipMember(l.ctx, &userGroup.SaveVipMemberRequest{VipMember: vipMember})
 		if err != nil {
