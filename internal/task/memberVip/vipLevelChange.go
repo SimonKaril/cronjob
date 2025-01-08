@@ -38,19 +38,19 @@ func (l *vipLogic) VipLevelChange() {
 			return
 		}
 		// 获取公司所有会员
-		members, err := l.svcCtx.RpcCli.UserRpcClient().GetAllMemberList(l.ctx, &users.GetAllMemberListRequest{
-			UserSearch: &users.UserSearchRequest{CompanyId: company.Company.User.Id},
+		members, err := l.svcCtx.RpcCli.UserRpcClient().ListAllMember(l.ctx, &users.ListAllMemberRequest{
+			CompanyId: []int64{company.Company.User.Id},
 		})
 		if err != nil {
-			logx.WithContext(l.ctx).Errorf("GetAllMemberList failed: %v", err)
+			logx.WithContext(l.ctx).Errorf("ListAllMember failed: %v", err)
 			return
 		}
 		if members.BaseResp.Code != svcErr.Success {
-			logx.WithContext(l.ctx).Errorf("GetAllMemberList failed: %v", members.BaseResp.Message)
+			logx.WithContext(l.ctx).Errorf("ListAllMember failed: %v", members.BaseResp.Message)
 			return
 		}
 		// 遍历公司会员
-		for _, member := range members.ElementList {
+		for _, member := range members.Members {
 			// 获取会员Vip等级
 			vipLevel, err := l.svcCtx.RpcCli.MemberVipRpcClient().GetMemberVip(l.ctx, &userGroup.GetMemberVipRequest{UserId: member.User.Id})
 			if err != nil {
@@ -76,7 +76,7 @@ func (l *vipLogic) VipLevelChange() {
 				// 已达最高等级
 				continue
 			}
-			err = l.levelPromotion(vipConfig, vipLevel, member, company)
+			err = l.levelPromotion(vipConfig, vipLevel, member, company.Company)
 			if err != nil {
 				return
 			}
@@ -84,7 +84,7 @@ func (l *vipLogic) VipLevelChange() {
 	}
 }
 
-func (l *vipLogic) levelRetention(vipConfig *userGroup.ListVipConfigResponse, vipLevel *userGroup.GetMemberVipResponse, member *users.MemberElementInfo) (bool, error) {
+func (l *vipLogic) levelRetention(vipConfig *userGroup.ListVipConfigResponse, vipLevel *userGroup.GetMemberVipResponse, member *users.Member) (bool, error) {
 	vipLevelConfig := vipConfig.VipLevelWithConfigs[vipLevel.VipLevel.Level-1].VipLevelConfig
 	startTimeStamp := vipLevel.VipMember.LevelUpdatedAt
 	maintainPeriod := int64(vipLevelConfig.MaintainPeriod * 24 * 60 * 60 * 1000)
@@ -147,7 +147,7 @@ func (l *vipLogic) levelRetention(vipConfig *userGroup.ListVipConfigResponse, vi
 	return true, nil
 }
 
-func (l *vipLogic) levelPromotion(vipConfig *userGroup.ListVipConfigResponse, vipLevel *userGroup.GetMemberVipResponse, member *users.MemberElementInfo, company *users.CompanyElementInfo) error {
+func (l *vipLogic) levelPromotion(vipConfig *userGroup.ListVipConfigResponse, vipLevel *userGroup.GetMemberVipResponse, member *users.Member, company *users.Company) error {
 	nextLevel := vipConfig.VipLevelWithConfigs[vipLevel.VipLevel.Level]
 	nextLevelRequirement := nextLevel.VipLevelConfig
 
@@ -175,9 +175,9 @@ func (l *vipLogic) levelPromotion(vipConfig *userGroup.ListVipConfigResponse, vi
 	exchangeRate := make(map[string]decimal.Decimal)
 	currencyReq := &currency.ListManualExchangeRateRequest{
 		Pagination:     &currency.Pagination{Page: 1, PageSize: 100},
-		CompanyId:      company.Company.User.Id,
-		BaseCurrency:   company.Company.User.DefaultCurrency,
-		TargetCurrency: company.Company.User.OpenCurrency,
+		CompanyId:      company.User.Id,
+		BaseCurrency:   company.User.DefaultCurrency,
+		TargetCurrency: company.User.OpenCurrency,
 	}
 	currencyResp, err := l.svcCtx.RpcCli.CurrencyRpcClient().ListManualExchangeRate(l.ctx, currencyReq)
 	if err != nil {
@@ -196,7 +196,7 @@ func (l *vipLogic) levelPromotion(vipConfig *userGroup.ListVipConfigResponse, vi
 	totalDeposit := decimal.NewFromInt(0)
 	now := time.Now().UnixMilli()
 
-	for _, v := range company.Company.User.OpenCurrency {
+	for _, v := range company.User.OpenCurrency {
 		depositReq := cashFlow.SumAmountForUserDepositRequest{
 			UserId:          member.User.Id,
 			Currency:        v,
@@ -227,7 +227,7 @@ func (l *vipLogic) levelPromotion(vipConfig *userGroup.ListVipConfigResponse, vi
 			// 派发晋级奖金
 			createVipRewardReq := &userGroup.CreateVipRewardRequest{
 				VipReward: &userGroup.VipReward{
-					CompanyId:      company.Company.User.Id,
+					CompanyId:      company.User.Id,
 					UserId:         member.User.Id,
 					Level:          nextLevel.VipLevel.Level,
 					VipLevelConfig: nextLevelRequirement,
