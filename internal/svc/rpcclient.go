@@ -1,13 +1,15 @@
 package svc
 
 import (
+	"sync"
+
+	"git.168tzi.com/cash/common/protocol/cashFlow"
 	"git.168tzi.com/cash/common/protocol/currency"
 	"git.168tzi.com/cash/common/protocol/games"
 	"git.168tzi.com/cash/common/protocol/userGroup"
 	"git.168tzi.com/cash/common/protocol/users"
 	"github.com/zeromicro/go-zero/core/logx"
 	"github.com/zeromicro/go-zero/zrpc"
-	"sync"
 )
 
 type RpcClient struct {
@@ -26,6 +28,10 @@ type RpcClient struct {
 	currencyCli zrpc.Client
 	currencyCfg zrpc.RpcClientConf
 	currencyMtx *sync.Mutex
+
+	cashFlowCli zrpc.Client
+	cashFlowCfg zrpc.RpcClientConf
+	cashFlowMtx *sync.Mutex
 }
 
 func (r *RpcClient) UserRpcClient() users.UsersClient {
@@ -82,4 +88,18 @@ func (r *RpcClient) CurrencyRpcClient() currency.CurrencyClient {
 		}
 	}
 	return currency.NewCurrencyClient(r.currencyCli.Conn())
+}
+
+func (r *RpcClient) CashFlowRpcClient() cashFlow.CashFlowClient {
+	r.cashFlowMtx.Lock()
+	defer r.cashFlowMtx.Unlock()
+	if r.cashFlowCli == nil {
+		cli, err := zrpc.NewClient(r.cashFlowCfg)
+		if err != nil {
+			logx.Errorf("init currency rpc client err(%+v)", err)
+		} else {
+			r.cashFlowCli = cli
+		}
+	}
+	return cashFlow.NewCashFlowClient(r.cashFlowCli.Conn())
 }
