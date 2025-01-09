@@ -120,7 +120,12 @@ func (l *vipLogic) levelRetention(vipConfig *userGroup.ListVipConfigResponse, vi
 			vipMember.LevelUpdatedAt = now
 			vipMember.DowngradeAt = now
 			if vipLevel.VipLevel.Level == 1 {
+				// 如果从vip降级为普通会员，更改MemberExtra中IsVip的值
 				vipMember.CurrentLevelId = 0
+				err := l.changeIsVip(member, false)
+				if err != nil {
+					return false, err
+				}
 			} else {
 				vipMember.CurrentLevelId = vipConfig.VipLevelWithConfigs[vipLevel.VipLevel.Level-2].VipLevel.Id
 			}
@@ -243,30 +248,18 @@ func (l *vipLogic) levelPromotion(nextLevel *userGroup.VipLevelWithConfig, vipLe
 		if createVipRewardResp.BaseResp.Code != svcErr.SvcErrorExistRecord {
 			vipMember.HighestVipType = nextLevel.VipLevel.VipType
 		}
-		if vipLevel.VipLevel.Level == 0 {
+		if vipMember.Id == 0 {
+			// 如果是从普通会员升级到Vip，需要新建VipMember记录
 			vipMember.CompanyId = nextLevel.VipLevel.CompanyId
 			vipMember.UserId = member.User.Id
 			vipMember.AgentId = member.User.AgentId
 			vipMember.AccountName = member.User.Account
-
-			putMemberBasicInfoReq := &users.PutMemberBasicInfoRequest{
-				UserId:   member.User.Id,
-				Gender:   member.MemberExtra.Gender,
-				Birthday: member.MemberExtra.Birthday,
-				NickName: member.User.NickName,
-				IsVip:    true,
-			}
-			putMemberBasicInfoResp, err := l.svcCtx.RpcCli.UserRpcClient().PutMemberBasicInfo(l.ctx, putMemberBasicInfoReq)
+			// 更改MemberExtra中IsVip的值
+			err := l.changeIsVip(member, true)
 			if err != nil {
-				logx.WithContext(l.ctx).Errorf("PutMemberBasicInfo failed: %v", err)
 				return false, err
 			}
-			if putMemberBasicInfoResp.Code != svcErr.Success {
-				logx.WithContext(l.ctx).Errorf("SaveVipMember failed: %v", putMemberBasicInfoResp.Message)
-				return false, errors.New(putMemberBasicInfoResp.Message)
-			}
 		}
-
 		resp, err := l.svcCtx.RpcCli.MemberVipRpcClient().SaveVipMember(l.ctx, &userGroup.SaveVipMemberRequest{VipMember: vipMember})
 		if err != nil {
 			logx.WithContext(l.ctx).Errorf("SaveVipMember failed: %v", err)
@@ -279,4 +272,24 @@ func (l *vipLogic) levelPromotion(nextLevel *userGroup.VipLevelWithConfig, vipLe
 		return true, nil
 	}
 	return false, nil
+}
+
+func (l *vipLogic) changeIsVip(member *users.Member, isVip bool) error {
+	putMemberBasicInfoReq := &users.PutMemberBasicInfoRequest{
+		UserId:   member.User.Id,
+		Gender:   member.MemberExtra.Gender,
+		Birthday: member.MemberExtra.Birthday,
+		NickName: member.User.NickName,
+		IsVip:    isVip,
+	}
+	putMemberBasicInfoResp, err := l.svcCtx.RpcCli.UserRpcClient().PutMemberBasicInfo(l.ctx, putMemberBasicInfoReq)
+	if err != nil {
+		logx.WithContext(l.ctx).Errorf("PutMemberBasicInfo failed: %v", err)
+		return err
+	}
+	if putMemberBasicInfoResp.Code != svcErr.Success {
+		logx.WithContext(l.ctx).Errorf("SaveVipMember failed: %v", putMemberBasicInfoResp.Message)
+		return errors.New(putMemberBasicInfoResp.Message)
+	}
+	return nil
 }

@@ -37,6 +37,10 @@ func NewServiceContext(c config.Config) *ServiceContext {
 			gamesCfg: c.GamesRpc,
 			gamesMtx: new(sync.Mutex),
 			gamesCli: nil,
+
+			cashFlowCfg: c.CashFlowRpc,
+			cashFlowMtx: new(sync.Mutex),
+			cashFlowCli: nil,
 		},
 	}
 }
