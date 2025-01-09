@@ -9,4 +9,5 @@ type Config struct {
 	UserRpc      zrpc.RpcClientConf
 	GamesRpc     zrpc.RpcClientConf
 	UserGroupRpc zrpc.RpcClientConf
+	CashFlowRpc  zrpc.RpcClientConf
 }
