@@ -89,7 +89,7 @@ func (l *vipLogic) VipLevelChange() {
 func (l *vipLogic) levelRetention(vipConfig *userGroup.ListVipConfigResponse, vipLevel *userGroup.GetMemberVipResponse, member *users.Member) (bool, error) {
 	vipLevelConfig := vipConfig.VipLevelWithConfigs[vipLevel.VipLevel.Level-1].VipLevelConfig
 	startTimeStamp := vipLevel.VipMember.LevelUpdatedAt
-	maintainPeriod := int64(vipLevelConfig.MaintainPeriod * 24 * 60 * 60 * 1000)
+	maintainPeriod := int64(vipLevelConfig.MaintainPeriod * 60 * 1000) // 暂时将maintainPeriod单位改成分钟用于测试
 	now := time.Now().UnixMilli()
 	// 如果保级周期已到，验证保级规则
 	if (now - startTimeStamp) > maintainPeriod {
