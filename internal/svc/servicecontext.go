@@ -41,6 +41,10 @@ func NewServiceContext(c config.Config) *ServiceContext {
 			cashFlowCfg: c.CashFlowRpc,
 			cashFlowMtx: new(sync.Mutex),
 			cashFlowCli: nil,
+
+			currencyCfg: c.CurrencyRpc,
+			currencyMtx: new(sync.Mutex),
+			currencyCli: nil,
 		},
 	}
 }
