@@ -18,7 +18,7 @@ func NewServiceContext(c config.Config) *ServiceContext {
 
 	bk, err := kafka.NewKafkaBroker(c.Kafka.Address, kafka.PttRandom, kafka.CnmNewest)
 	if err != nil {
-		logx.Errorf("init kafka broker err (%+v)", err)
+		logx.Severef("init kafka broker err (%+v)", err)
 		panic(0)
 	}
 
