@@ -15,9 +15,7 @@ func main() {
 	flag.Parse()
 
 	var c config.Config
-	if err := conf.Load(*configFile, &c); err != nil {
-		logx.Infof("load config failed: %v", err)
-	}
+	conf.MustLoad(*configFile, &c)
 	ctx := svc.NewServiceContext(c)
 	logx.DisableStat()
 	scheduler.Start(ctx)

@@ -1,5 +1,7 @@
 Name: cash.cronjob
 
+ListenOn:
+
 Kafka:
   Address:
     - "kafka:9092"
