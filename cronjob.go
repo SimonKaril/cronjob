@@ -16,7 +16,7 @@ func main() {
 
 	var c config.Config
 	if err := conf.Load(*configFile, &c); err != nil {
-		logx.Errorf("load config failed: %v", err)
+		logx.Infof("load config failed: %v", err)
 	}
 	ctx := svc.NewServiceContext(c)
 	logx.DisableStat()
