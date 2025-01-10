@@ -34,6 +34,7 @@ func MemberVipTask(c *cronTask) {
 		})
 		if err != nil {
 			logx.Severef("add timezone task error: %v", err)
+			panic(0)
 		}
 	}
 	// 其他类型的任务
@@ -45,6 +46,7 @@ func MemberVipTask(c *cronTask) {
 	})
 	if err != nil {
 		logx.Severef("add CashbackDistribution task error: %v", err)
+		panic(0)
 	}
 
 	// 晋级彩金派发任务(每30分钟)
@@ -55,5 +57,6 @@ func MemberVipTask(c *cronTask) {
 	})
 	if err != nil {
 		logx.Severef("add timezone task error: %v", err)
+		panic(0)
 	}
 }
