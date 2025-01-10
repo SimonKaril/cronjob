@@ -56,7 +56,7 @@ func MemberVipTask(c *cronTask) {
 		l.VipPromotionBonus()
 	})
 	if err != nil {
-		logx.Severef("add timezone task error: %v", err)
+		logx.Severef("add VipPromotionBonus task error: %v", err)
 		panic(0)
 	}
 }
