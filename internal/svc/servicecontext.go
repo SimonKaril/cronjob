@@ -27,7 +27,7 @@ func NewServiceContext(c config.Config) *ServiceContext {
 		Config: c,
 		Kafka:  bk,
 		RpcCli: RpcClient{
-			userCfg: c.UserRpc,
+			userCfg: c.UsersRpc,
 			userMtx: new(sync.Mutex),
 			userCli: nil,
 
