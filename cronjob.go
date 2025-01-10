@@ -15,7 +15,7 @@ func main() {
 	flag.Parse()
 
 	var c config.Config
-	conf.MustLoad(*configFile, &c)
+	conf.Load(*configFile, &c)
 	ctx := svc.NewServiceContext(c)
 	logx.DisableStat()
 	scheduler.Start(ctx)
