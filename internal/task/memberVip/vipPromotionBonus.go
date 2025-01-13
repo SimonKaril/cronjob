@@ -37,11 +37,17 @@ func (l *vipLogic) VipPromotionBonus() {
 		}
 
 		// 4. 批量获取用户最近充值的币种
-		// todo:
-
+		userIds := make([]int64, 0, len(bonusList))
+		for _, b := range bonusList {
+			userIds = append(userIds, b.UserId)
+		}
+		currencies, err := l.getUserLastDepositCurrency(userIds)
+		if err != nil {
+			continue
+		}
 		// 5. 派发晋级彩金
 		for _, reward := range bonusList {
-			l.bonusDistribution(reward, company.Company.User.DefaultCurrency, rates[company.Company.User.DefaultCurrency])
+			l.bonusDistribution(reward, company.Company.User.DefaultCurrency, rates[currencies[reward.UserId]])
 		}
 	}
 }

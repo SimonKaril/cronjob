@@ -50,10 +50,18 @@ func (l *vipLogic) CashbackDistribution() {
 
 		// 5. 合并为用户最近充值的币种
 		// 批量获取用户最近充值的币种
-		// todo:
+		userIds := make([]int64, 0, len(cashbackMap))
+		for userId, _ := range cashbackMap {
+			userIds = append(userIds, userId)
+		}
+		currencies, err := l.getUserLastDepositCurrency(userIds)
+		if err != nil {
+			continue
+		}
+
 		userAmount := make(map[int64]decimal.Decimal)
 		for userId, cashback := range cashbackMap {
-			amount := l.mergeToOneCurrency(cashback, rates, company.Company.User.DefaultCurrency)
+			amount := l.mergeToOneCurrency(cashback, rates, currencies[userId])
 			userAmount[userId] = amount
 		}
 
