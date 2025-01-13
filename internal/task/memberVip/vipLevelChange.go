@@ -14,6 +14,8 @@ import (
 	"github.com/zeromicro/go-zero/core/logx"
 )
 
+const pageSize = 5000
+
 func (l *vipLogic) VipLevelChange() {
 	// 获取全平台公司列表
 	companies, err := l.svcCtx.RpcCli.UserRpcClient().GetCompanyList(l.ctx, &users.GetCompanyListRequest{})
@@ -38,19 +40,9 @@ func (l *vipLogic) VipLevelChange() {
 			return
 		}
 		// 获取公司所有会员
-		members, err := l.svcCtx.RpcCli.UserRpcClient().ListAllMember(l.ctx, &users.ListAllMemberRequest{
-			CompanyId: []int64{company.Company.User.Id},
-		})
-		if err != nil {
-			logx.WithContext(l.ctx).Errorf("ListAllMember failed: %v", err)
-			return
-		}
-		if members.BaseResp.Code != svcErr.Success {
-			logx.WithContext(l.ctx).Errorf("ListAllMember failed: %v", members.BaseResp.Message)
-			return
-		}
+		members, err := l.listAllMember(company.Company.User.Id)
 		// 遍历公司会员
-		for _, member := range members.Members {
+		for _, member := range members {
 			// 获取会员Vip等级
 			vipLevel, err := l.svcCtx.RpcCli.MemberVipRpcClient().GetMemberVip(l.ctx, &userGroup.GetMemberVipRequest{UserId: member.User.Id})
 			if err != nil {
@@ -275,11 +267,23 @@ func (l *vipLogic) levelPromotion(nextLevel *userGroup.VipLevelWithConfig, vipLe
 }
 
 func (l *vipLogic) changeIsVip(member *users.Member, isVip bool) error {
+
+	m, err := l.svcCtx.RpcCli.UserRpcClient().GetUserInfoByUserId(l.ctx, &users.GetUserInfoByUserIdRequest{UserId: member.User.Id})
+	if err != nil {
+		logx.WithContext(l.ctx).Errorf("GetUserInfoByUserId failed: %v", err)
+		return err
+	}
+
+	if m.BaseResp.Code != svcErr.Success {
+		logx.WithContext(l.ctx).Infof("GetUserInfoByUserId failed: %v", m.BaseResp.Message)
+		return errors.New(m.BaseResp.Message)
+	}
+
 	putMemberBasicInfoReq := &users.PutMemberBasicInfoRequest{
-		UserId:   member.User.Id,
-		Gender:   member.MemberExtra.Gender,
-		Birthday: member.MemberExtra.Birthday,
-		NickName: member.User.NickName,
+		UserId:   m.User.Id,
+		Gender:   m.MemberExtra.Gender,
+		Birthday: m.MemberExtra.Birthday,
+		NickName: m.User.NickName,
 		IsVip:    isVip,
 	}
 	putMemberBasicInfoResp, err := l.svcCtx.RpcCli.UserRpcClient().PutMemberBasicInfo(l.ctx, putMemberBasicInfoReq)
@@ -292,4 +296,43 @@ func (l *vipLogic) changeIsVip(member *users.Member, isVip bool) error {
 		return errors.New(putMemberBasicInfoResp.Message)
 	}
 	return nil
+}
+
+func (l *vipLogic) listAllMember(companyId int64) ([]*users.Member, error) {
+	page := int64(1)
+	res := make([]*users.Member, 0)
+	for {
+		members, pg, err := l.batchListMember(companyId, page, pageSize)
+		if err != nil {
+			logx.WithContext(l.ctx).Errorf("batchListMember failed: %v", err)
+			page++
+			continue
+		}
+		res = append(res, members...)
+		if pg.Total <= page*pageSize {
+			break
+		}
+		page++
+	}
+	return res, nil
+}
+
+func (l *vipLogic) batchListMember(companyId int64, page, pageSize int64) ([]*users.Member, *users.Pagination, error) {
+	members, err := l.svcCtx.RpcCli.UserRpcClient().ListAllMember(l.ctx, &users.ListAllMemberRequest{
+		CompanyId: []int64{companyId},
+		Pagination: &users.Pagination{
+			Page:     page,
+			PageSize: pageSize,
+		},
+	})
+
+	if err != nil {
+		return nil, nil, err
+	}
+
+	if members.BaseResp.Code != svcErr.Success {
+		return nil, nil, errors.New(members.BaseResp.Message)
+	}
+
+	return members.Members, members.Pagination, nil
 }
