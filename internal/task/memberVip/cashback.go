@@ -74,6 +74,9 @@ func (l *vipLogic) CashbackDistribution() {
 
 // 派发返现
 func (l *vipLogic) cashbackDistribution(userId int64, records []int64, amount decimal.Decimal, userCurrency string) error {
+	if amount.Equal(decimal.Zero) {
+		return nil
+	}
 	rollback := true
 	defer func() {
 		if !rollback {
@@ -147,6 +150,9 @@ func (l *vipLogic) listCashbackRecord(company *users.Company) ([]*userGroup.Cash
 
 // 合并为用户最近投注的币种
 func (l *vipLogic) mergeToOneCurrency(cashback map[string]decimal.Decimal, rates map[string]string, targetCurrency string) decimal.Decimal {
+	if targetCurrency == "" {
+		return decimal.Zero
+	}
 	res := decimal.Zero
 	for c, amount := range cashback {
 		amount = amount.Div(decimal.RequireFromString(rates[c])).

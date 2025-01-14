@@ -73,6 +73,9 @@ func (l *vipLogic) listVipReward(company *users.Company) ([]*userGroup.VipReward
 
 // 派发晋级彩金
 func (l *vipLogic) bonusDistribution(reward *userGroup.VipReward, userCurrency, rate string) error {
+	if rate == "" {
+		return nil
+	}
 	rollback := true
 	defer func() {
 		if !rollback {
