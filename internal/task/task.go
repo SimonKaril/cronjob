@@ -2,6 +2,7 @@ package task
 
 import (
 	"fmt"
+
 	"git.168tzi.com/cash/common/utils"
 	"git.168tzi.com/cash/cronjob/base"
 	"git.168tzi.com/cash/cronjob/internal/svc"
@@ -30,7 +31,7 @@ func MemberVipTask(c *cronTask) {
 		_, err := c.AddFunc(fmt.Sprintf("CRON_TZ=%s %s", tz, "0 0 * * *"), func() {
 			defer utils.LogPanic(false)
 			l := memberVip.NewVipLogic(c.ctx)
-			l.VipLevelChange()
+			l.VipLevelChange(tz)
 		})
 		if err != nil {
 			logx.Severef("add timezone task error: %v", err)
