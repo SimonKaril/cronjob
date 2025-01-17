@@ -54,7 +54,7 @@ func (l *vipLogic) VipLevelChange(timezone string) {
 			return
 		}
 		vipMemberIds := make(map[int64]bool, len(ListUserIdsResp.UserIds))
-		stream, err := l.svcCtx.RpcCli.MemberVipRpcClient().StreamVipMember(l.ctx, &userGroup.StreamVipMemberRequest{CompanyId: company.Company.User.Id})
+		stream, err := l.svcCtx.RpcCli.MemberVipRpcClient().StreamVipMember(l.ctx, &userGroup.StreamVipMemberRequest{CompanyId: company.Company.User.Id, IncludeZero: true})
 		if err != nil {
 			logx.WithContext(l.ctx).Errorf("StreamVipMember rpc err req(%v) err(%v)", &company.Company.User.Id, err)
 			return
