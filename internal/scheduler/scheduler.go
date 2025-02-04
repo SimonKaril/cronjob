@@ -1,14 +1,12 @@
 package scheduler
 
 import (
-	"git.168tzi.com/cash/common/utils"
 	"git.168tzi.com/cash/cronjob/internal/svc"
 	"git.168tzi.com/cash/cronjob/internal/task"
+	"github.com/zeromicro/go-zero/core/logx"
 )
 
 func Start(ctx *svc.ServiceContext) {
-
-	defer utils.LogPanic(false)
 
 	c := task.NewCronTask(ctx)
 
@@ -16,5 +14,6 @@ func Start(ctx *svc.ServiceContext) {
 	task.MemberVipTask(c)
 
 	c.Start()
+	logx.Infof("cronjob started successfully")
 	select {}
 }

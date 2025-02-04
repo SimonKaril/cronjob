@@ -1,6 +1,10 @@
 package memberVip
 
 import (
+	"encoding/json"
+	"git.168tzi.com/cash/common/mq/mqMsg"
+	"git.168tzi.com/cash/common/plugin/mq/broker"
+	"git.168tzi.com/cash/common/protocol/cashFlow"
 	"git.168tzi.com/cash/common/protocol/userGroup"
 	"git.168tzi.com/cash/common/protocol/users"
 	"git.168tzi.com/cash/common/svcErr"
@@ -37,11 +41,17 @@ func (l *vipLogic) VipPromotionBonus() {
 		}
 
 		// 4. 批量获取用户最近充值的币种
-		// todo:
-
+		userIds := make([]int64, 0, len(bonusList))
+		for _, b := range bonusList {
+			userIds = append(userIds, b.UserId)
+		}
+		currencies, err := l.getUserLastDepositCurrency(userIds)
+		if err != nil {
+			continue
+		}
 		// 5. 派发晋级彩金
 		for _, reward := range bonusList {
-			l.bonusDistribution(reward, company.Company.User.DefaultCurrency, rates[company.Company.User.DefaultCurrency])
+			l.bonusDistribution(reward, company.Company.User.DefaultCurrency, rates[currencies[reward.UserId]])
 		}
 	}
 }
@@ -67,6 +77,9 @@ func (l *vipLogic) listVipReward(company *users.Company) ([]*userGroup.VipReward
 
 // 派发晋级彩金
 func (l *vipLogic) bonusDistribution(reward *userGroup.VipReward, userCurrency, rate string) error {
+	if rate == "" {
+		return nil
+	}
 	rollback := true
 	defer func() {
 		if !rollback {
@@ -109,10 +122,21 @@ func (l *vipLogic) bonusDistribution(reward *userGroup.VipReward, userCurrency, 
 	bonus := decimal.RequireFromString(reward.VipLevelConfig.LevelBonus)             // 晋级彩金
 	multiplier := decimal.NewFromInt32(int32(reward.VipLevelConfig.BonusMultiplier)) // 彩金倍数
 	// 派发金额(转换为用户最近充值币种)
-	amount := bonus.Mul(decimal.RequireFromString(rate)).String()
+	amount := bonus.Mul(decimal.RequireFromString(rate))
 	// 彩金流水要求
-	cashFlowRequire := bonus.Mul(multiplier).String()
-	err = l.SendBonusToKafka(reward.UserId, amount, userCurrency, cashFlowRequire)
+	cashFlowRequire := bonus.Mul(multiplier)
+
+	// 构建晋级彩金消息
+	award := &mqMsg.MemberAward{
+		UserId:            reward.UserId,
+		CreatorId:         reward.CompanyId,
+		OrderId:           reward.UniqueOrderId,
+		Currency:          userCurrency,
+		Amount:            amount,
+		RequireAmountFlow: cashFlowRequire,
+		DepositType:       int32(cashFlow.DepositType_DepositTypeMemberVipRewardOrder),
+	}
+	err = l.SendBonusToKafka(award)
 	if err != nil {
 		logx.WithContext(l.ctx).Errorf("SendBonusToKafka failed: %v", err)
 		return err
@@ -122,7 +146,7 @@ func (l *vipLogic) bonusDistribution(reward *userGroup.VipReward, userCurrency, 
 }
 
 // SendBonusToKafka 发送晋级彩金到kafka
-func (l *vipLogic) SendBonusToKafka(userId int64, amount, currency, cashFlowRequire string) error {
-	// TODO: 派发晋级彩金 send to kafka
-	return nil
+func (l *vipLogic) SendBonusToKafka(award *mqMsg.MemberAward) error {
+	bytes, _ := json.Marshal(award)
+	return l.svcCtx.Kafka.Publish(mqMsg.TopicMemberVipReward, &broker.Message{Body: bytes})
 }

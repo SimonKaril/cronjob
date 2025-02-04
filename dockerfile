@@ -17,7 +17,7 @@ RUN go build -ldflags="-s -w" -o /app/cronjob ./cronjob.go
 FROM public.ecr.aws/c7u5t5f2/alpine:latest
 
 COPY --from=builder /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
-COPY --from=builder /usr/share/zoneinfo/Asia/Shanghai /usr/share/zoneinfo/Asia/Shanghai
+COPY --from=builder /usr/share/zoneinfo /usr/share/zoneinfo
 ENV TZ=Asia/Shanghai
 
 WORKDIR /app
