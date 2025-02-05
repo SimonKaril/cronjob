@@ -2,6 +2,7 @@ package memberVip
 
 import (
 	"context"
+	"git.168tzi.com/cash/common/protocol/cashFlow"
 	"git.168tzi.com/cash/common/protocol/currency"
 	"git.168tzi.com/cash/common/protocol/users"
 	"git.168tzi.com/cash/common/svcErr"
@@ -50,4 +51,23 @@ func (l *vipLogic) listRate(company *users.CompanyElementInfo) (map[string]strin
 	}
 
 	return exchangeRate, nil
+}
+
+func (l *vipLogic) getUserLastDepositCurrency(userIds []int64) (map[int64]string, error) {
+	// 获取用户最近充值币种
+	req := &cashFlow.GetUsersLatestDepositCurrencyRequest{
+		UserIds: userIds,
+	}
+	userCurrencyList, err := l.svcCtx.RpcCli.CashFlowRpcClient().GetUsersLatestDepositCurrency(l.ctx, req)
+	if err != nil {
+		logx.WithContext(l.ctx).Errorf("GetUsersLatestDepositCurrency failed: %v", err)
+		return nil, err
+	}
+
+	if userCurrencyList.BaseResp.Code != svcErr.Success {
+		logx.WithContext(l.ctx).Infof("GetUsersLatestDepositCurrency failed: %v", userCurrencyList.BaseResp.Message)
+		return nil, errors.New(userCurrencyList.BaseResp.Message)
+	}
+
+	return userCurrencyList.Currencies, nil
 }

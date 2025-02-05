@@ -1,6 +1,10 @@
 package memberVip
 
 import (
+	"encoding/json"
+	"git.168tzi.com/cash/common/mq/mqMsg"
+	"git.168tzi.com/cash/common/plugin/mq/broker"
+	"git.168tzi.com/cash/common/protocol/cashFlow"
 	"git.168tzi.com/cash/common/protocol/userGroup"
 	"git.168tzi.com/cash/common/protocol/users"
 	"git.168tzi.com/cash/common/svcErr"
@@ -30,42 +34,35 @@ func (l *vipLogic) CashbackDistribution() {
 			continue
 		}
 
-		// 3. 按用户归类不同币种及返现记录
-		cashbackMap := make(map[int64]map[string]decimal.Decimal)
-		recordMap := make(map[int64][]int64)
-		for _, cashback := range cashbackList {
-			if _, ok := cashbackMap[cashback.UserId]; !ok {
-				cashbackMap[cashback.UserId] = make(map[string]decimal.Decimal)
-			}
-			cashbackMap[cashback.UserId][cashback.Currency] = decimal.RequireFromString(cashback.CashbackAmount)
-
-			recordMap[cashback.UserId] = append(recordMap[cashback.UserId], cashback.Id)
-		}
-
-		// 4. 获取公司汇率
+		// 3. 获取公司汇率
 		rates, err := l.listRate(company)
 		if err != nil {
 			continue
 		}
 
-		// 5. 合并为用户最近充值的币种
+		// 4. 转化为用户最近充值的币种
 		// 批量获取用户最近充值的币种
-		// todo:
-		userAmount := make(map[int64]decimal.Decimal)
-		for userId, cashback := range cashbackMap {
-			amount := l.mergeToOneCurrency(cashback, rates, company.Company.User.DefaultCurrency)
-			userAmount[userId] = amount
+		userIds := make([]int64, 0, len(cashbackList))
+		for _, cashback := range cashbackList {
+			userIds = append(userIds, cashback.UserId)
+		}
+		currencies, err := l.getUserLastDepositCurrency(userIds)
+		if err != nil {
+			continue
 		}
 
-		// 6. 派发返现
-		for userId, _ := range userAmount {
-			l.cashbackDistribution(userId, recordMap[userId], userAmount[userId], company.Company.User.DefaultCurrency)
+		// 5. 派发返现
+		for _, cashback := range cashbackList {
+			l.cashbackDistribution(cashback, rates, currencies[cashback.UserId])
 		}
 	}
 }
 
 // 派发返现
-func (l *vipLogic) cashbackDistribution(userId int64, records []int64, amount decimal.Decimal, userCurrency string) error {
+func (l *vipLogic) cashbackDistribution(cashback *userGroup.CashbackRecord, rates map[string]string, currency string) error {
+	if decimal.RequireFromString(cashback.CashbackAmount).Equal(decimal.Zero) {
+		return nil
+	}
 	rollback := true
 	defer func() {
 		if !rollback {
@@ -73,7 +70,7 @@ func (l *vipLogic) cashbackDistribution(userId int64, records []int64, amount de
 		}
 		// 回滚返现记录状态
 		rollbackReq := userGroup.UpdateCashbackRecordRequest{
-			Id:      records,
+			Id:      []int64{cashback.Id},
 			Claimed: new(bool),
 		}
 		rollbackResp, err := l.svcCtx.RpcCli.MemberVipRpcClient().UpdateCashbackRecord(l.ctx, &rollbackReq)
@@ -88,7 +85,7 @@ func (l *vipLogic) cashbackDistribution(userId int64, records []int64, amount de
 	}()
 	// 更新返现记录状态
 	updateReq := userGroup.UpdateCashbackRecordRequest{
-		Id:      records,
+		Id:      []int64{cashback.Id},
 		Claimed: new(bool),
 	}
 	*updateReq.Claimed = true
@@ -102,8 +99,18 @@ func (l *vipLogic) cashbackDistribution(userId int64, records []int64, amount de
 		return errors.New(updateResp.BaseResp.Message)
 	}
 	// 派发返现
-	// TODO: 派发返现 send to kafka
-	err = l.sendCashbackToKafka(userId, amount, userCurrency)
+	amount := decimal.RequireFromString(cashback.CashbackAmount).Div(decimal.RequireFromString(rates[cashback.Currency])).
+		Mul(decimal.RequireFromString(rates[currency]))
+	award := &mqMsg.MemberAward{
+		UserId:            cashback.UserId,
+		CreatorId:         cashback.CompanyId,
+		OrderId:           cashback.UniqueOrderId,
+		Currency:          currency,
+		Amount:            amount,
+		RequireAmountFlow: decimal.Zero,
+		DepositType:       int32(cashFlow.DepositType_DepositTypeMemberCashbackOrder),
+	}
+	err = l.sendCashbackToKafka(award)
 	if err != nil {
 		logx.WithContext(l.ctx).Errorf("sendCashbackToKafka failed: %v", err)
 		return err
@@ -137,18 +144,8 @@ func (l *vipLogic) listCashbackRecord(company *users.Company) ([]*userGroup.Cash
 	return cashbackList.CashbackRecords, nil
 }
 
-// 合并为用户最近投注的币种
-func (l *vipLogic) mergeToOneCurrency(cashback map[string]decimal.Decimal, rates map[string]string, targetCurrency string) decimal.Decimal {
-	res := decimal.Zero
-	for c, amount := range cashback {
-		amount = amount.Div(decimal.RequireFromString(rates[c])).
-			Mul(decimal.RequireFromString(rates[targetCurrency]))
-	}
-	return res
-}
-
 // 发送返现到kafka
-func (l *vipLogic) sendCashbackToKafka(userId int64, amount decimal.Decimal, currency string) error {
-	// todo: send to kafka
-	return nil
+func (l *vipLogic) sendCashbackToKafka(award *mqMsg.MemberAward) error {
+	bytes, _ := json.Marshal(award)
+	return l.svcCtx.Kafka.Publish(mqMsg.TopicMemberCashback, &broker.Message{Body: bytes})
 }

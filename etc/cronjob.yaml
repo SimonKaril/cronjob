@@ -1,5 +1,7 @@
 Name: cash.cronjob
 
+ListenOn:
+
 Kafka:
   Address:
     - "kafka:9092"
@@ -49,4 +51,11 @@ CashFlowRpc:
     Hosts:
       - etcd:2379
     Key: cash.cashFlow.rpc
+  Timeout: 5000 # 5秒
+
+CurrencyRpc:
+  Etcd:
+    Hosts:
+      - etcd:2379
+    Key: cash.currency.rpc
   Timeout: 5000 # 5秒

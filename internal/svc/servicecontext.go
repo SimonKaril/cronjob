@@ -18,7 +18,8 @@ func NewServiceContext(c config.Config) *ServiceContext {
 
 	bk, err := kafka.NewKafkaBroker(c.Kafka.Address, kafka.PttRandom, kafka.CnmNewest)
 	if err != nil {
-		logx.Errorf("init kafka broker err (%+v)", err)
+		logx.Infof("kafka address: %v", c.Kafka.Address)
+		logx.Severef("init kafka broker err (%+v)", err)
 		panic(0)
 	}
 
@@ -26,7 +27,7 @@ func NewServiceContext(c config.Config) *ServiceContext {
 		Config: c,
 		Kafka:  bk,
 		RpcCli: RpcClient{
-			userCfg: c.UserRpc,
+			userCfg: c.UsersRpc,
 			userMtx: new(sync.Mutex),
 			userCli: nil,
 
@@ -41,6 +42,10 @@ func NewServiceContext(c config.Config) *ServiceContext {
 			cashFlowCfg: c.CashFlowRpc,
 			cashFlowMtx: new(sync.Mutex),
 			cashFlowCli: nil,
+
+			currencyCfg: c.CurrencyRpc,
+			currencyMtx: new(sync.Mutex),
+			currencyCli: nil,
 		},
 	}
 }
