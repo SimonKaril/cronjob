@@ -156,12 +156,16 @@ func (l *vipLogic) levelRetention(vipConfigs []*userGroup.VipLevelWithConfig, me
 			if member.CurrentLevel.Level == 1 {
 				// 如果从vip降级为普通会员，更改MemberExtra中IsVip的值
 				vipMember.CurrentLevelId = 0
+				vipMember.TotalDeposit = decimal.Zero.String()
+				vipMember.TotalCashFlow = decimal.Zero.String()
 				_, err := l.changeIsVip(member.VipMember.UserId, false)
 				if err != nil {
 					return false, err
 				}
 			} else {
 				vipMember.CurrentLevelId = vipConfigs[member.CurrentLevel.Level-2].VipLevel.Id
+				vipMember.TotalDeposit = vipConfigs[member.CurrentLevel.Level-2].VipLevelConfig.TotalDeposit
+				vipMember.TotalCashFlow = vipConfigs[member.CurrentLevel.Level-2].VipLevelConfig.CashFlowRequired
 			}
 			resp, err := l.svcCtx.RpcCli.MemberVipRpcClient().SaveVipMember(l.ctx, &userGroup.SaveVipMemberRequest{VipMember: vipMember})
 			if err != nil {
@@ -268,7 +272,10 @@ func (l *vipLogic) levelPromotion(nextLevel *userGroup.VipLevelWithConfig, membe
 
 	logx.WithContext(l.ctx).Infof("Cronjob VipLevelChange member %d totalDeposit: %s", member.VipMember.UserId, totalDeposit.String())
 
-	if decimal.RequireFromString(betAmount.List[0].Amount).GreaterThanOrEqual(decimal.RequireFromString(nextLevelRequirement.CashFlowRequired)) &&
+	totalCashFlow := decimal.RequireFromString(betAmount.List[0].Amount).Add(decimal.RequireFromString(member.VipMember.TotalCashFlow))
+	totalDeposit = totalDeposit.Add(decimal.RequireFromString(member.VipMember.TotalDeposit))
+
+	if totalCashFlow.GreaterThanOrEqual(decimal.RequireFromString(nextLevelRequirement.CashFlowRequired)) &&
 		totalDeposit.GreaterThanOrEqual(decimal.RequireFromString(nextLevelRequirement.TotalDeposit)) {
 		logx.WithContext(l.ctx).Infof("Cronjob VipLevelChange for member %d level up to vipLevel %s", member.VipMember.UserId, nextLevel.VipLevel.VipType)
 		createVipRewardReq := &userGroup.CreateVipRewardRequest{
