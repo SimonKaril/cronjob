@@ -208,6 +208,9 @@ func (l *vipLogic) levelPromotion(nextLevel *userGroup.VipLevelWithConfig, membe
 	now := time.Now().UnixMilli()
 
 	for _, v := range company.User.OpenCurrency {
+		if _, exist := exchangeRate[v]; !exist {
+			continue
+		}
 		depositReq := cashFlow.SumAmountForUserDepositRequest{
 			UserId:          member.VipMember.UserId,
 			Currency:        v,
