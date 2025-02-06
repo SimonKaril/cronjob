@@ -65,6 +65,7 @@ func (l *vipLogic) VipLevelChange(timezone string) {
 		if err != nil {
 			return
 		}
+		logx.WithContext(l.ctx).Infof("ExchangeRate for company(%s) exchangeRate(%v)", company.Company.User.Account, exchangeRate)
 		for {
 			resp, err := stream.Recv()
 			if err != nil {
@@ -312,7 +313,7 @@ func (l *vipLogic) changeIsVip(userId int64, isVip bool) (*users.User, error) {
 		return nil, err
 	}
 	if putMemberBasicInfoResp.Code != svcErr.Success {
-		logx.WithContext(l.ctx).Errorf("PutMemberBasicInfo err req(%v) err(%v)", putMemberBasicInfoReq, err)
+		logx.WithContext(l.ctx).Errorf("PutMemberBasicInfo err req(%v) err(%v)", putMemberBasicInfoReq, putMemberBasicInfoResp.Message)
 		return nil, errors.New(putMemberBasicInfoResp.Message)
 	}
 	return m.User, nil
