@@ -310,11 +310,11 @@ func (l *vipLogic) changeIsVip(userId int64, isVip bool) (*users.User, error) {
 	putMemberBasicInfoResp, err := l.svcCtx.RpcCli.UserRpcClient().PutMemberBasicInfo(l.ctx, putMemberBasicInfoReq)
 	if err != nil {
 		logx.WithContext(l.ctx).Errorf("PutMemberBasicInfo err req(%v) err(%v)", putMemberBasicInfoReq, err)
-		return nil, err
+		// return nil, err
 	}
 	if putMemberBasicInfoResp.Code != svcErr.Success {
 		logx.WithContext(l.ctx).Errorf("PutMemberBasicInfo err req(%v) err(%v)", putMemberBasicInfoReq, putMemberBasicInfoResp.Message)
-		return nil, errors.New(putMemberBasicInfoResp.Message)
+		// return nil, errors.New(putMemberBasicInfoResp.Message)
 	}
 	return m.User, nil
 }
