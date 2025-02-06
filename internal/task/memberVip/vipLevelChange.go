@@ -223,7 +223,7 @@ func (l *vipLogic) levelPromotion(nextLevel *userGroup.VipLevelWithConfig, membe
 			logx.WithContext(l.ctx).Errorf("SumAmountForUserDeposit err req(%v) err(%v)", &depositReq, depositResp.BaseResp.Message)
 			return false, errors.New(depositResp.BaseResp.Message)
 		}
-		totalDeposit = totalDeposit.Add(decimal.RequireFromString(depositResp.Sum).Mul(exchangeRate[v]))
+		totalDeposit = totalDeposit.Add(decimal.RequireFromString(depositResp.Sum).Div(exchangeRate[v]))
 	}
 
 	logx.WithContext(l.ctx).Infof("Cronjob VipLevelChange member %d totalDeposit: %s", member.VipMember.UserId, totalDeposit.String())
@@ -340,7 +340,7 @@ func (l *vipLogic) getUserBetAmount(userId int64, startTimeStamp int64, endTimeS
 	}
 	betAmount := decimal.Zero
 	for _, b := range betAmountResp.List {
-		betAmount = betAmount.Add(decimal.RequireFromString(b.Amount).Mul(exchangeRate[b.Currency]))
+		betAmount = betAmount.Add(decimal.RequireFromString(b.Amount).Div(exchangeRate[b.Currency]))
 	}
 	return betAmount, nil
 }
