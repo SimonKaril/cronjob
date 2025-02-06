@@ -35,29 +35,29 @@ func MemberVipTask(c *cronTask) {
 		})
 		if err != nil {
 			logx.Severef("add timezone task error: %v", err)
-			panic(0)
+			// panic(0)
 		}
 	}
 	// 其他类型的任务
 	// 返现派发任务(每10分钟)
-	_, err := c.AddFunc("*/10 * * * *", func() {
+	_, err := c.AddFunc("*/15 * * * *", func() {
 		defer utils.LogPanic(false)
 		l := memberVip.NewVipLogic(c.ctx)
 		l.CashbackDistribution()
 	})
 	if err != nil {
 		logx.Severef("add CashbackDistribution task error: %v", err)
-		panic(0)
+		// panic(0)
 	}
 
 	// 晋级彩金派发任务(每30分钟)
-	_, err = c.AddFunc("*/12 * * * *", func() {
+	_, err = c.AddFunc("*/20 * * * *", func() {
 		defer utils.LogPanic(false)
 		l := memberVip.NewVipLogic(c.ctx)
 		l.VipPromotionBonus()
 	})
 	if err != nil {
 		logx.Severef("add VipPromotionBonus task error: %v", err)
-		panic(0)
+		// panic(0)
 	}
 }
