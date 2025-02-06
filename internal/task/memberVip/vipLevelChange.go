@@ -103,7 +103,7 @@ func (l *vipLogic) VipLevelChange(timezone string) {
 				continue
 			}
 			emptyMember := &userGroup.VipMemberWithLevelAndConfig{
-				VipMember: &userGroup.VipMember{UserId: id},
+				VipMember: &userGroup.VipMember{UserId: id, TotalDeposit: "0", TotalCashFlow: "0"},
 			}
 			for i := 0; i < len(vipConfig.VipLevelWithConfigs); i++ {
 				nextLevel := vipConfig.VipLevelWithConfigs[i]
