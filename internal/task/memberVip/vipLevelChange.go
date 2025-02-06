@@ -343,6 +343,9 @@ func (l *vipLogic) getUserBetAmount(userId int64, startTimeStamp int64, endTimeS
 	}
 	betAmount := decimal.Zero
 	for _, b := range betAmountResp.List {
+		if _, exist := exchangeRate[b.Currency]; !exist {
+			continue
+		}
 		betAmount = betAmount.Add(decimal.RequireFromString(b.Amount).Div(exchangeRate[b.Currency]))
 	}
 	return betAmount, nil
