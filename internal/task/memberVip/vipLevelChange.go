@@ -299,7 +299,6 @@ func (l *vipLogic) levelPromotion(nextLevel *userGroup.VipLevelWithConfig, membe
 		logx.WithContext(l.ctx).Infof("Cronjob VipLevelChange CreateVipReward req(%v) resp(%v)", createVipRewardReq, createVipRewardResp)
 		// 晋级
 		vipMember := member.VipMember
-		vipMember.CurrentLevelId = nextLevel.VipLevel.Id
 		vipMember.LevelUpdatedAt = now
 		vipMember.LevelMaintainAt = now
 		if createVipRewardResp.BaseResp.Code != svcErr.SvcErrorExistRecord {
@@ -317,6 +316,7 @@ func (l *vipLogic) levelPromotion(nextLevel *userGroup.VipLevelWithConfig, membe
 			vipMember.AgentId = user.AgentId
 			vipMember.AccountName = user.Account
 		}
+		vipMember.CurrentLevelId = nextLevel.VipLevel.Id
 		resp, err := l.svcCtx.RpcCli.MemberVipRpcClient().SaveVipMember(l.ctx, &userGroup.SaveVipMemberRequest{VipMember: vipMember})
 		if err != nil {
 			logx.WithContext(l.ctx).Errorf("SaveVipMember err req(%v) err(%v)", vipMember, err)
