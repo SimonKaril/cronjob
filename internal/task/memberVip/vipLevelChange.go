@@ -347,8 +347,8 @@ func (l *vipLogic) changeIsVip(userId int64, isVip bool) (*users.User, error) {
 
 	putMemberBasicInfoReq := &users.PutMemberBasicInfoRequest{
 		UserId:   m.User.Id,
-		Gender:   m.MemberExtra.Gender,
-		Birthday: m.MemberExtra.Birthday,
+		Gender:   m.User.Gender,
+		Birthday: m.User.Birthday,
 		NickName: m.User.NickName,
 		IsVip:    isVip,
 	}
