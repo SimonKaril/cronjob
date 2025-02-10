@@ -46,6 +46,9 @@ func (l *vipLogic) CashbackDistribution() {
 		for _, cashback := range cashbackList {
 			userIds = append(userIds, cashback.UserId)
 		}
+
+		logx.WithContext(l.ctx).Infof("userIds: %v", userIds)
+
 		currencies, err := l.getUserLastDepositCurrency(userIds)
 		if err != nil {
 			continue
@@ -98,6 +101,8 @@ func (l *vipLogic) cashbackDistribution(cashback *userGroup.CashbackRecord, rate
 		logx.WithContext(l.ctx).Infof("UpdateCashbackRecord failed: %v", updateResp.BaseResp.Message)
 		return errors.New(updateResp.BaseResp.Message)
 	}
+
+	logx.WithContext(l.ctx).Infof("cashback: %d", cashback.Id)
 	// 派发返现
 	amount := decimal.RequireFromString(cashback.CashbackAmount).Div(decimal.RequireFromString(rates[cashback.Currency])).
 		Mul(decimal.RequireFromString(rates[currency]))
