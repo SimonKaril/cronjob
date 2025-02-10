@@ -69,5 +69,7 @@ func (l *vipLogic) getUserLastDepositCurrency(userIds []int64) (map[int64]string
 		return nil, errors.New(userCurrencyList.BaseResp.Message)
 	}
 
+	logx.WithContext(l.ctx).Infof("userCurrencyList: %v", userCurrencyList.Currencies)
+
 	return userCurrencyList.Currencies, nil
 }
