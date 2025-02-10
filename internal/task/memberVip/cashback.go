@@ -47,7 +47,7 @@ func (l *vipLogic) CashbackDistribution() {
 			userIds = append(userIds, cashback.UserId)
 		}
 
-		logx.WithContext(l.ctx).Infof("userIds: %v", userIds)
+		logx.WithContext(l.ctx).Infof("listCashbackRecord cashbackList‘userIds: %v", userIds)
 
 		currencies, err := l.getUserLastDepositCurrency(userIds)
 		if err != nil {
@@ -63,9 +63,6 @@ func (l *vipLogic) CashbackDistribution() {
 
 // 派发返现
 func (l *vipLogic) cashbackDistribution(cashback *userGroup.CashbackRecord, rates map[string]string, currency string) error {
-	if decimal.RequireFromString(cashback.CashbackAmount).Equal(decimal.Zero) {
-		return nil
-	}
 	rollback := true
 	defer func() {
 		if !rollback {
@@ -102,7 +99,11 @@ func (l *vipLogic) cashbackDistribution(cashback *userGroup.CashbackRecord, rate
 		return errors.New(updateResp.BaseResp.Message)
 	}
 
-	logx.WithContext(l.ctx).Infof("cashback: %d", cashback.Id)
+	logx.WithContext(l.ctx).Infof("cashbackDistribution update cashback: %d", cashback.Id)
+	if decimal.RequireFromString(cashback.CashbackAmount).Equal(decimal.Zero) {
+		rollback = false
+		return nil
+	}
 	// 派发返现
 	amount := decimal.RequireFromString(cashback.CashbackAmount).Div(decimal.RequireFromString(rates[cashback.Currency])).
 		Mul(decimal.RequireFromString(rates[currency]))
