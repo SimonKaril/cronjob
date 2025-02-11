@@ -238,6 +238,7 @@ func (l *vipLogic) levelPromotion(nextLevel *userGroup.VipLevelWithConfig, membe
 		totalDeposit.GreaterThanOrEqual(decimal.RequireFromString(nextLevelRequirement.TotalDeposit)) {
 		logx.WithContext(l.ctx).Infof("Cronjob VipLevelChange for member %d level up to vipLevel %s", member.VipMember.UserId, nextLevel.VipLevel.VipType)
 		createVipRewardReq := &userGroup.CreateVipRewardRequest{
+			VipLevelId: nextLevel.VipLevel.Id,
 			VipReward: &userGroup.VipReward{
 				CompanyId:      company.User.Id,
 				UserId:         member.VipMember.UserId,
@@ -310,7 +311,7 @@ func (l *vipLogic) changeIsVip(userId int64, isVip bool) (*users.User, error) {
 		Gender:   m.User.Gender,
 		Birthday: m.User.Birthday,
 		NickName: m.User.NickName,
-		IsVip:    isVip,
+		IsVip:    &isVip,
 	}
 	putMemberBasicInfoResp, err := l.svcCtx.RpcCli.UserRpcClient().PutMemberBasicInfo(l.ctx, putMemberBasicInfoReq)
 	if err != nil {
