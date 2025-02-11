@@ -51,7 +51,8 @@ func (l *vipLogic) VipPromotionBonus() {
 		}
 		// 5. 派发晋级彩金
 		for _, reward := range bonusList {
-			l.bonusDistribution(reward, company.Company.User.DefaultCurrency, rates[currencies[reward.UserId]])
+			userCurrency := currencies[reward.UserId]
+			l.bonusDistribution(reward, userCurrency, rates[userCurrency])
 		}
 	}
 }
