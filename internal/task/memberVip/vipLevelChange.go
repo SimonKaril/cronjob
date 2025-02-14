@@ -141,7 +141,7 @@ func (l *vipLogic) levelRetention(vipConfigs []*userGroup.VipLevelWithConfig, me
 		}
 		vipMember := member.VipMember
 		vipMember.LevelMaintainAt = now
-		if betAmount.LessThan(decimal.RequireFromString(vipLevelConfig.MaintainCashFlow)) {
+		if betAmount.Round(2).LessThan(decimal.RequireFromString(vipLevelConfig.MaintainCashFlow)) {
 			logx.WithContext(l.ctx).Infof("Cronjob VipLevelChange member(%v) downgrade", member)
 			// 保级周期内流水不满足保级流水，降级
 			vipMember.LevelUpdatedAt = now
@@ -231,8 +231,8 @@ func (l *vipLogic) levelPromotion(nextLevel *userGroup.VipLevelWithConfig, membe
 
 	logx.WithContext(l.ctx).Infof("Cronjob VipLevelChange member %d totalDeposit: %s", member.VipMember.UserId, totalDeposit.String())
 
-	totalCashFlow := betAmount.Add(decimal.RequireFromString(member.VipMember.TotalCashFlow))
-	totalDeposit = totalDeposit.Add(decimal.RequireFromString(member.VipMember.TotalDeposit))
+	totalCashFlow := betAmount.Add(decimal.RequireFromString(member.VipMember.TotalCashFlow)).Round(2)
+	totalDeposit = totalDeposit.Add(decimal.RequireFromString(member.VipMember.TotalDeposit)).Round(2)
 
 	if totalCashFlow.GreaterThanOrEqual(decimal.RequireFromString(nextLevelRequirement.CashFlowRequired)) &&
 		totalDeposit.GreaterThanOrEqual(decimal.RequireFromString(nextLevelRequirement.TotalDeposit)) {
