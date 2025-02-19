@@ -143,6 +143,7 @@ func (l *vipLogic) bonusDistribution(reward *userGroup.VipReward, userCurrency, 
 		Amount:            amount,
 		RequireAmountFlow: cashFlowRequire,
 		DepositType:       int32(cashFlow.DepositType_DepositTypeMemberVipRewardOrder),
+		CreateTime:        reward.CreateTime,
 		AgentsInfo:        agentsInfo,
 	}
 	err = l.SendBonusToKafka(award)
