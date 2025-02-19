@@ -11,6 +11,7 @@ import (
 	"github.com/pkg/errors"
 	"github.com/shopspring/decimal"
 	"github.com/zeromicro/go-zero/core/logx"
+	"sort"
 )
 
 func (l *vipLogic) VipPromotionBonus() {
@@ -127,15 +128,22 @@ func (l *vipLogic) bonusDistribution(reward *userGroup.VipReward, userCurrency, 
 	// 彩金流水要求
 	cashFlowRequire := bonus.Mul(multiplier)
 
+	agentsInfo, agentId, err := l.buildAgentsInfo(reward.UserId)
+	if err != nil {
+		return err
+	}
 	// 构建晋级彩金消息
 	award := &mqMsg.MemberAward{
 		UserId:            reward.UserId,
+		AgentId:           agentId,
 		CreatorId:         reward.CompanyId,
+		CompanyId:         reward.CompanyId,
 		OrderId:           reward.UniqueOrderId,
 		Currency:          userCurrency,
 		Amount:            amount,
 		RequireAmountFlow: cashFlowRequire,
 		DepositType:       int32(cashFlow.DepositType_DepositTypeMemberVipRewardOrder),
+		AgentsInfo:        agentsInfo,
 	}
 	err = l.SendBonusToKafka(award)
 	if err != nil {
@@ -150,4 +158,78 @@ func (l *vipLogic) bonusDistribution(reward *userGroup.VipReward, userCurrency, 
 func (l *vipLogic) SendBonusToKafka(award *mqMsg.MemberAward) error {
 	bytes, _ := json.Marshal(award)
 	return l.svcCtx.Kafka.Publish(mqMsg.TopicMemberVipReward, &broker.Message{Body: bytes})
+}
+
+func (l *vipLogic) buildAgentsInfo(userId int64) (agentsInfo []mqMsg.MemberAwardAgentInfo, agentId int64, err error) {
+	// 1. 获取用户信息
+	userInfo, err := l.svcCtx.RpcCli.UserRpcClient().GetUserInfoByUserId(l.ctx, &users.GetUserInfoByUserIdRequest{UserId: userId})
+	if err != nil {
+		logx.WithContext(l.ctx).Errorf("GetUserInfoByUserId failed: %v", err)
+		return nil, 0, err
+	}
+
+	if userInfo.BaseResp.Code != svcErr.Success {
+		logx.WithContext(l.ctx).Infof("GetUserInfoByUserId failed: %v", userInfo.BaseResp.Message)
+		return nil, 0, errors.New(userInfo.BaseResp.Message)
+	}
+
+	agents := userInfo.User.Agents
+
+	// 2. 获取代理信息
+	agentUsers, err := l.svcCtx.RpcCli.UserRpcClient().ListUserWithExtra(l.ctx, &users.ListUserWithExtraRequest{UserId: agents})
+	if err != nil {
+		logx.WithContext(l.ctx).Errorf("ListUser failed: %v", err)
+		return nil, 0, err
+	}
+
+	if agentUsers.BaseResp.Code != svcErr.Success {
+		logx.WithContext(l.ctx).Infof("ListUser failed: %v", agentUsers.BaseResp.Message)
+		return nil, 0, errors.New(agentUsers.BaseResp.Message)
+	}
+
+	// 3. 获取占成信息
+	agentProportionals, err := l.svcCtx.RpcCli.UserRpcClient().GetAgentProportional(l.ctx, &users.GetAgentProportionalRequest{AgentIds: agents})
+	if err != nil {
+		logx.WithContext(l.ctx).Errorf("GetAgentProportional failed: %v", err)
+		return nil, 0, err
+	}
+
+	if agentProportionals.BaseResp.Code != svcErr.Success {
+		logx.WithContext(l.ctx).Infof("GetAgentProportional failed: %v", agentProportionals.BaseResp.Message)
+		return nil, 0, errors.New(agentProportionals.BaseResp.Message)
+	}
+
+	// 4. 构建代理信息
+	agentsInfo = make([]mqMsg.MemberAwardAgentInfo, 0, len(agents))
+
+	proportionMap := make(map[int64]*users.AgentProportional)
+	for _, v := range agentProportionals.Proportionals {
+		if v.BizType == 1 {
+			proportionMap[v.UserId] = v
+		}
+	}
+
+	for _, agent := range agentUsers.UserList {
+		if agent.User.UserType != int32(users.UserType_UserTypeAgent) {
+			continue
+		}
+		proportional, ok := proportionMap[agent.User.Id]
+		if !ok {
+			continue
+		}
+		agentsInfo = append(agentsInfo, mqMsg.MemberAwardAgentInfo{
+			AgentId:       agent.User.Id,
+			AgentLevel:    agent.User.AgentLevel,
+			DividendMode:  agent.AgentExtra.DividendMode,
+			BizType:       proportional.BizType,
+			Percent:       proportional.Percent,
+			MiniBetAmount: proportional.MinBetAmount,
+		})
+	}
+
+	sort.Slice(agentsInfo, func(i, j int) bool {
+		return agentsInfo[i].AgentLevel < agentsInfo[j].AgentLevel
+	})
+
+	return agentsInfo, userInfo.User.AgentId, nil
 }
