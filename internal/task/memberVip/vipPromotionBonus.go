@@ -151,6 +151,9 @@ func (l *vipLogic) bonusDistribution(reward *userGroup.VipReward, userCurrency, 
 		logx.WithContext(l.ctx).Errorf("SendBonusToKafka failed: %v", err)
 		return err
 	}
+
+	logx.WithContext(l.ctx).Infof("SendBonusToKafka success: %v", award)
+
 	rollback = false
 	return nil
 }
