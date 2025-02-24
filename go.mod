@@ -2,10 +2,8 @@ module git.168tzi.com/cash/cronjob
 
 go 1.22
 
-replace git.168tzi.com/cash/common => ../common
-
 require (
-	git.168tzi.com/cash/common v1.1.10-0.20250117025821-d5710aeeaeaa
+	git.168tzi.com/cash/common v1.1.30
 	github.com/pkg/errors v0.9.1
 	github.com/robfig/cron/v3 v3.0.1
 	github.com/shopspring/decimal v1.4.0
