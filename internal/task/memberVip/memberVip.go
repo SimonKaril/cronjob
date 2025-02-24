@@ -1,0 +1,75 @@
+package memberVip
+
+import (
+	"context"
+	"git.168tzi.com/cash/common/protocol/cashFlow"
+	"git.168tzi.com/cash/common/protocol/currency"
+	"git.168tzi.com/cash/common/protocol/users"
+	"git.168tzi.com/cash/common/svcErr"
+	"git.168tzi.com/cash/common/trace"
+	"git.168tzi.com/cash/cronjob/internal/svc"
+	"github.com/pkg/errors"
+	"github.com/zeromicro/go-zero/core/logx"
+)
+
+type vipLogic struct {
+	ctx    context.Context
+	svcCtx *svc.ServiceContext
+}
+
+func NewVipLogic(svcCtx *svc.ServiceContext) *vipLogic {
+	return &vipLogic{
+		ctx:    trace.RecreateTraceContext(context.Background(), trace.Params{}),
+		svcCtx: svcCtx,
+	}
+}
+
+// 获取公司汇率
+func (l *vipLogic) listRate(company *users.CompanyElementInfo) (map[string]string, error) {
+	rates, err := l.svcCtx.RpcCli.CurrencyRpcClient().ListManualExchangeRate(l.ctx, &currency.ListManualExchangeRateRequest{
+		CompanyId:    company.Company.User.Id,
+		BaseCurrency: company.Company.User.DefaultCurrency,
+		Pagination: &currency.Pagination{
+			Page:     1,
+			PageSize: 100,
+		},
+	})
+
+	if err != nil {
+		logx.WithContext(l.ctx).Errorf("ListManualExchangeRate failed: %v", err)
+		return nil, err
+	}
+
+	if rates.BaseResp.Code != svcErr.Success {
+		logx.WithContext(l.ctx).Infof("ListManualExchangeRate failed: %v", rates.BaseResp.Message)
+		return nil, errors.New(rates.BaseResp.Message)
+	}
+
+	exchangeRate := make(map[string]string)
+	for _, rate := range rates.Info {
+		exchangeRate[rate.TargetCurrency] = rate.ExchangeRate
+	}
+
+	return exchangeRate, nil
+}
+
+func (l *vipLogic) getUserLastDepositCurrency(userIds []int64) (map[int64]string, error) {
+	// 获取用户最近充值币种
+	req := &cashFlow.GetUsersLatestDepositCurrencyRequest{
+		UserIds: userIds,
+	}
+	userCurrencyList, err := l.svcCtx.RpcCli.CashFlowRpcClient().GetUsersLatestDepositCurrency(l.ctx, req)
+	if err != nil {
+		logx.WithContext(l.ctx).Errorf("GetUsersLatestDepositCurrency failed: %v", err)
+		return nil, err
+	}
+
+	if userCurrencyList.BaseResp.Code != svcErr.Success {
+		logx.WithContext(l.ctx).Infof("GetUsersLatestDepositCurrency failed: %v", userCurrencyList.BaseResp.Message)
+		return nil, errors.New(userCurrencyList.BaseResp.Message)
+	}
+
+	logx.WithContext(l.ctx).Infof("userCurrencyList: %v", userCurrencyList.Currencies)
+
+	return userCurrencyList.Currencies, nil
+}
