@@ -128,8 +128,8 @@ func (l *vipLogic) VipLevelChange(timezone string) {
 
 func (l *vipLogic) levelRetention(vipConfigs []*userGroup.VipLevelWithConfig, member *userGroup.VipMemberWithLevelAndConfig, exchangeRate map[string]decimal.Decimal) (bool, error) {
 	vipLevelConfig := member.VipLevelConfig
-	startTimeStamp := member.VipMember.LevelUpdatedAt
-	maintainPeriod := int64((vipLevelConfig.MaintainPeriod*24*60 - 10) * 60 * 1000) // 设置10分钟的缓冲时间
+	startTimeStamp := member.VipMember.LevelMaintainAt
+	maintainPeriod := int64((vipLevelConfig.MaintainPeriod*10 - 1) * 60 * 1000) // 缩短降级时间至10分钟用于测试
 	now := time.Now().UnixMilli()
 	// 如果保级周期已到，验证保级规则
 	if (now - startTimeStamp) > maintainPeriod {
@@ -208,6 +208,9 @@ func (l *vipLogic) levelPromotion(nextLevel *userGroup.VipLevelWithConfig, membe
 	now := time.Now().UnixMilli()
 
 	for _, v := range company.User.OpenCurrency {
+		if _, exist := exchangeRate[v]; !exist {
+			continue
+		}
 		depositReq := cashFlow.SumAmountForUserDepositRequest{
 			UserId:          member.VipMember.UserId,
 			Currency:        v,
@@ -257,6 +260,8 @@ func (l *vipLogic) levelPromotion(nextLevel *userGroup.VipLevelWithConfig, membe
 		vipMember := member.VipMember
 		vipMember.LevelUpdatedAt = now
 		vipMember.LevelMaintainAt = now
+		vipMember.TotalDeposit = decimal.Zero.String()
+		vipMember.TotalCashFlow = decimal.Zero.String()
 		if createVipRewardResp.BaseResp.Code != svcErr.SvcErrorExistRecord {
 			vipMember.HighestVipType = nextLevel.VipLevel.VipType
 		}
@@ -341,6 +346,9 @@ func (l *vipLogic) getUserBetAmount(userId int64, startTimeStamp int64, endTimeS
 	}
 	betAmount := decimal.Zero
 	for _, b := range betAmountResp.List {
+		if _, exist := exchangeRate[b.Currency]; !exist {
+			continue
+		}
 		betAmount = betAmount.Add(decimal.RequireFromString(b.Amount).Div(exchangeRate[b.Currency]))
 	}
 	return betAmount, nil
