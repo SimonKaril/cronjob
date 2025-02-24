@@ -205,7 +205,7 @@ func (l *vipLogic) buildAgentsInfo(userId int64) (agentsInfo []mqMsg.MemberAward
 
 	proportionMap := make(map[int64]*users.AgentProportional)
 	for _, v := range agentProportionals.Proportionals {
-		if v.BizType == 1 {
+		if v.BizType == 1 { // 活动礼金占成
 			proportionMap[v.UserId] = v
 		}
 	}
@@ -216,7 +216,7 @@ func (l *vipLogic) buildAgentsInfo(userId int64) (agentsInfo []mqMsg.MemberAward
 		}
 		proportional, ok := proportionMap[agent.User.Id]
 		if !ok {
-			continue
+			proportional = &users.AgentProportional{}
 		}
 		agentsInfo = append(agentsInfo, mqMsg.MemberAwardAgentInfo{
 			AgentId:       agent.User.Id,
