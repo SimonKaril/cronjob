@@ -17,7 +17,7 @@ import (
 
 func (l *vipLogic) VipLevelChange(timezone string) {
 	// 获取全平台公司列表
-	companies, err := l.svcCtx.RpcCli.UserRpcClient().GetCompanyList(l.ctx, &users.GetCompanyListRequest{})
+	companies, err := l.svcCtx.RpcCli.UserRpcClient().GetCompanyList(l.ctx, &users.GetCompanyListRequest{Pagination: &users.Pagination{PageSize: 10000}})
 	if err != nil {
 		logx.WithContext(l.ctx).Errorf("GetCompanyList failed: %v", err)
 		return
