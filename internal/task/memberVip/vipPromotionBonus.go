@@ -126,7 +126,7 @@ func (l *vipLogic) bonusDistribution(reward *userGroup.VipReward, userCurrency, 
 	// 派发金额(转换为用户最近充值币种)
 	amount := bonus.Mul(decimal.RequireFromString(rate))
 	// 彩金流水要求
-	cashFlowRequire := bonus.Mul(multiplier)
+	cashFlowRequire := amount.Mul(multiplier)
 
 	agentsInfo, agentId, err := l.buildAgentsInfo(reward.UserId)
 	if err != nil {
