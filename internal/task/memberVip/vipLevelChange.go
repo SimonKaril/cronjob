@@ -129,7 +129,7 @@ func (l *vipLogic) VipLevelChange(timezone string) {
 func (l *vipLogic) levelRetention(vipConfigs []*userGroup.VipLevelWithConfig, member *userGroup.VipMemberWithLevelAndConfig, exchangeRate map[string]decimal.Decimal) (bool, error) {
 	vipLevelConfig := member.VipLevelConfig
 	startTimeStamp := member.VipMember.LevelMaintainAt
-	maintainPeriod := int64((vipLevelConfig.MaintainPeriod*10 - 1) * 60 * 1000) // 缩短降级时间至10分钟用于测试
+	maintainPeriod := int64((vipLevelConfig.MaintainPeriod*24*60 - 10) * 60 * 1000)
 	now := time.Now().UnixMilli()
 	// 如果保级周期已到，验证保级规则
 	if (now - startTimeStamp) > maintainPeriod {
