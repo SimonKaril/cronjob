@@ -2,6 +2,8 @@ package memberVip
 
 import (
 	"encoding/json"
+	"sort"
+
 	"git.168tzi.com/cash/common/mq/mqMsg"
 	"git.168tzi.com/cash/common/plugin/mq/broker"
 	"git.168tzi.com/cash/common/protocol/cashFlow"
@@ -11,7 +13,6 @@ import (
 	"github.com/pkg/errors"
 	"github.com/shopspring/decimal"
 	"github.com/zeromicro/go-zero/core/logx"
-	"sort"
 )
 
 func (l *vipLogic) VipPromotionBonus() {
