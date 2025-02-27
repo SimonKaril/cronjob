@@ -1,10 +1,14 @@
 package config
 
-import "github.com/zeromicro/go-zero/zrpc"
+import (
+	"git.168tzi.com/cash/common/database/gorm"
+	"github.com/zeromicro/go-zero/zrpc"
+)
 
 type Config struct {
 	zrpc.RpcServerConf
-	Kafka struct {
+	MysqlConfig gorm.MysqlConfig
+	Kafka       struct {
 		Address []string
 	}
 	UsersRpc     zrpc.RpcClientConf

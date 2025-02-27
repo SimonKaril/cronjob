@@ -11,6 +11,7 @@ import (
 	"git.168tzi.com/cash/common/protocol/userGroup"
 	"git.168tzi.com/cash/common/protocol/users"
 	"git.168tzi.com/cash/common/svcErr"
+	"git.168tzi.com/cash/cronjob/dao/model"
 	"github.com/shopspring/decimal"
 	"github.com/zeromicro/go-zero/core/logx"
 )
@@ -122,6 +123,13 @@ func (l *vipLogic) VipLevelChange(timezone string) {
 					break
 				}
 			}
+		}
+		// 写入VipLevelChangeRecord记录
+		vipLevelChangeRecord := &model.VipLevelChangeRecord{CompanyId: company.Company.User.CompanyId, Account: company.Company.User.Account, VipLevelChangeAt: time.Now().UnixMilli()}
+		err = l.svcCtx.DBOperator.VipLevelChangeRecordDao.Save(l.ctx, vipLevelChangeRecord)
+		if err != nil {
+			logx.WithContext(l.ctx).Errorf("VipLevelChange Save .VipLevelChangeRecord err req(%v) err(%v)", &vipLevelChangeRecord, err)
+			return
 		}
 	}
 }
