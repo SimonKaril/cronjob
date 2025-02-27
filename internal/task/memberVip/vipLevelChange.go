@@ -32,70 +32,100 @@ func (l *vipLogic) VipLevelChange(timezone string) {
 		if company.Company.CompanyExtra.Timezone != timezone {
 			continue
 		}
-		// 获取公司Vip配置
-		vipConfig, err := l.svcCtx.RpcCli.MemberVipRpcClient().ListVipConfig(l.ctx, &userGroup.ListVipConfigRequest{CompanyId: company.Company.User.Id})
-		if len(vipConfig.VipLevelWithConfigs) == 0 {
-			continue
-		}
-		if err != nil {
-			logx.WithContext(l.ctx).Errorf("ListVipConfig err req(%v) err(%v): %v", company.Company.User.Id, err)
-			return
-		}
-		if vipConfig.BaseResp.Code != svcErr.Success {
-			logx.WithContext(l.ctx).Errorf("ListVipConfig err req(%v) err(%v): %v", company.Company.User.Id, vipConfig.BaseResp.Message)
-			return
-		}
-		ListUserIdsResp, err := l.svcCtx.RpcCli.UserRpcClient().ListUserIdsByCompany(l.ctx, &users.ListUserIdsByCompanyRequest{CompanyId: []int64{company.Company.User.Id}})
-		if err != nil {
-			logx.WithContext(l.ctx).Errorf("ListUserIdsByCompany rpc err req(%v) err(%v)", &company.Company.User.Id, err)
-			return
-		}
-		if ListUserIdsResp.BaseResp.Code != svcErr.Success {
-			logx.WithContext(l.ctx).Errorf("ListUserIdsByCompany rpc err req(%v) err(%v)", &company.Company.User.Id, ListUserIdsResp.BaseResp.Message)
-			return
-		}
-		logx.WithContext(l.ctx).Infof("ListUserIdsByCompany for company(%s) ListUserIdsResp UserIds(%v)", company.Company.User.Account, ListUserIdsResp.UserIds)
-		vipMemberIds := make(map[int64]bool, len(ListUserIdsResp.UserIds))
-		stream, err := l.svcCtx.RpcCli.MemberVipRpcClient().StreamVipMember(l.ctx, &userGroup.StreamVipMemberRequest{CompanyId: company.Company.User.Id, IncludeZero: true})
-		if err != nil {
-			logx.WithContext(l.ctx).Errorf("StreamVipMember rpc err req(%v) err(%v)", &company.Company.User.Id, err)
-			return
-		}
-		// 获取汇率
-		exchangeRate, err := l.getExchangeRate(company.Company)
-		if err != nil {
-			return
-		}
-		logx.WithContext(l.ctx).Infof("ExchangeRate for company(%s) exchangeRate(%v)", company.Company.User.Account, exchangeRate)
-		for {
-			resp, err := stream.Recv()
-			if err != nil {
-				if err == io.EOF {
-					break
+		func() {
+			defer func() {
+				// 写入VipLevelChangeRecord记录
+				vipLevelChangeRecord := &model.VipLevelChangeRecord{CompanyId: company.Company.User.CompanyId, Account: company.Company.User.Account, VipLevelChangeAt: time.Now().UnixMilli()}
+				err = l.svcCtx.DBOperator.VipLevelChangeRecordDao.Save(l.ctx, vipLevelChangeRecord)
+				if err != nil {
+					logx.WithContext(l.ctx).Errorf("VipLevelChange Save VipLevelChangeRecord err req(%v) err(%v)", &vipLevelChangeRecord, err)
+					return
 				}
+			}()
+			// 获取公司Vip配置
+			vipConfig, err := l.svcCtx.RpcCli.MemberVipRpcClient().ListVipConfig(l.ctx, &userGroup.ListVipConfigRequest{CompanyId: company.Company.User.Id})
+			if len(vipConfig.VipLevelWithConfigs) == 0 {
+				return
+			}
+			if err != nil {
+				logx.WithContext(l.ctx).Errorf("ListVipConfig err req(%v) err(%v): %v", company.Company.User.Id, err)
+				return
+			}
+			if vipConfig.BaseResp.Code != svcErr.Success {
+				logx.WithContext(l.ctx).Errorf("ListVipConfig err req(%v) err(%v): %v", company.Company.User.Id, vipConfig.BaseResp.Message)
+				return
+			}
+			ListUserIdsResp, err := l.svcCtx.RpcCli.UserRpcClient().ListUserIdsByCompany(l.ctx, &users.ListUserIdsByCompanyRequest{CompanyId: []int64{company.Company.User.Id}})
+			if err != nil {
+				logx.WithContext(l.ctx).Errorf("ListUserIdsByCompany rpc err req(%v) err(%v)", &company.Company.User.Id, err)
+				return
+			}
+			if ListUserIdsResp.BaseResp.Code != svcErr.Success {
+				logx.WithContext(l.ctx).Errorf("ListUserIdsByCompany rpc err req(%v) err(%v)", &company.Company.User.Id, ListUserIdsResp.BaseResp.Message)
+				return
+			}
+			logx.WithContext(l.ctx).Infof("ListUserIdsByCompany for company(%s) ListUserIdsResp UserIds(%v)", company.Company.User.Account, ListUserIdsResp.UserIds)
+			vipMemberIds := make(map[int64]bool, len(ListUserIdsResp.UserIds))
+			stream, err := l.svcCtx.RpcCli.MemberVipRpcClient().StreamVipMember(l.ctx, &userGroup.StreamVipMemberRequest{CompanyId: company.Company.User.Id, IncludeZero: true})
+			if err != nil {
 				logx.WithContext(l.ctx).Errorf("StreamVipMember rpc err req(%v) err(%v)", &company.Company.User.Id, err)
 				return
 			}
-			if resp.BaseResp.Code != svcErr.Success {
-				logx.WithContext(l.ctx).Infof("StreamVipMember rpc err resp(%v)", resp.BaseResp)
+			// 获取汇率
+			exchangeRate, err := l.getExchangeRate(company.Company)
+			if err != nil {
 				return
 			}
-			logx.WithContext(l.ctx).Infof("Recv VipMember with page(%d) and pageSize(%d)", resp.Pagination.Page, resp.Pagination.PageSize)
-			for _, member := range resp.VipMembers {
-				vipMemberIds[member.VipMember.UserId] = true
-				// 如果会员等级不为空，检查是否已到保级周期
-				if member.VipMember.CurrentLevelId != 0 {
-					retent, err := l.levelRetention(vipConfig.VipLevelWithConfigs, member, exchangeRate)
-					if err != nil {
-						return
+			logx.WithContext(l.ctx).Infof("ExchangeRate for company(%s) exchangeRate(%v)", company.Company.User.Account, exchangeRate)
+			for {
+				resp, err := stream.Recv()
+				if err != nil {
+					if err == io.EOF {
+						break
 					}
-					if !retent {
-						continue
+					logx.WithContext(l.ctx).Errorf("StreamVipMember rpc err req(%v) err(%v)", &company.Company.User.Id, err)
+					return
+				}
+				if resp.BaseResp.Code != svcErr.Success {
+					logx.WithContext(l.ctx).Infof("StreamVipMember rpc err resp(%v)", resp.BaseResp)
+					return
+				}
+				logx.WithContext(l.ctx).Infof("Recv VipMember with page(%d) and pageSize(%d)", resp.Pagination.Page, resp.Pagination.PageSize)
+				for _, member := range resp.VipMembers {
+					vipMemberIds[member.VipMember.UserId] = true
+					// 如果会员等级不为空，检查是否已到保级周期
+					if member.VipMember.CurrentLevelId != 0 {
+						retent, err := l.levelRetention(vipConfig.VipLevelWithConfigs, member, exchangeRate)
+						if err != nil {
+							return
+						}
+						if !retent {
+							continue
+						}
+					}
+					for i := int(member.CurrentLevel.Level); i < len(vipConfig.VipLevelWithConfigs); i++ {
+						nextLevel := vipConfig.VipLevelWithConfigs[i]
+						promoted, err := l.levelPromotion(nextLevel, member, company.Company, exchangeRate)
+						if err != nil {
+							return
+						}
+						if !promoted {
+							break
+						}
 					}
 				}
-				for i := int(member.CurrentLevel.Level); i < len(vipConfig.VipLevelWithConfigs); i++ {
+			}
+			for _, id := range ListUserIdsResp.UserIds {
+				if vipMemberIds[id] {
+					continue
+				}
+				emptyMember := &userGroup.VipMemberWithLevelAndConfig{
+					VipMember: &userGroup.VipMember{UserId: id, TotalDeposit: "0", TotalCashFlow: "0"},
+				}
+				for i := 0; i < len(vipConfig.VipLevelWithConfigs); i++ {
 					nextLevel := vipConfig.VipLevelWithConfigs[i]
-					promoted, err := l.levelPromotion(nextLevel, member, company.Company, exchangeRate)
+					logx.WithContext(l.ctx).Infof("VipLevelChange for member(%v) to level(%v)", emptyMember, nextLevel)
+					promoted, err := l.levelPromotion(nextLevel, emptyMember, company.Company, exchangeRate)
 					if err != nil {
 						return
 					}
@@ -104,33 +134,7 @@ func (l *vipLogic) VipLevelChange(timezone string) {
 					}
 				}
 			}
-		}
-		for _, id := range ListUserIdsResp.UserIds {
-			if vipMemberIds[id] {
-				continue
-			}
-			emptyMember := &userGroup.VipMemberWithLevelAndConfig{
-				VipMember: &userGroup.VipMember{UserId: id, TotalDeposit: "0", TotalCashFlow: "0"},
-			}
-			for i := 0; i < len(vipConfig.VipLevelWithConfigs); i++ {
-				nextLevel := vipConfig.VipLevelWithConfigs[i]
-				logx.WithContext(l.ctx).Infof("VipLevelChange for member(%v) to level(%v)", emptyMember, nextLevel)
-				promoted, err := l.levelPromotion(nextLevel, emptyMember, company.Company, exchangeRate)
-				if err != nil {
-					return
-				}
-				if !promoted {
-					break
-				}
-			}
-		}
-		// 写入VipLevelChangeRecord记录
-		vipLevelChangeRecord := &model.VipLevelChangeRecord{CompanyId: company.Company.User.CompanyId, Account: company.Company.User.Account, VipLevelChangeAt: time.Now().UnixMilli()}
-		err = l.svcCtx.DBOperator.VipLevelChangeRecordDao.Save(l.ctx, vipLevelChangeRecord)
-		if err != nil {
-			logx.WithContext(l.ctx).Errorf("VipLevelChange Save .VipLevelChangeRecord err req(%v) err(%v)", &vipLevelChangeRecord, err)
-			return
-		}
+		}()
 	}
 }
 
