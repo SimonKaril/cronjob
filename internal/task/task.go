@@ -39,8 +39,8 @@ func MemberVipTask(c *cronTask) {
 		}
 	}
 	// 其他类型的任务
-	// 返现派发任务(每30分钟)
-	_, err := c.AddFunc("*/30 * * * *", func() {
+	// 返现派发任务(每10分钟)
+	_, err := c.AddFunc("*/10 * * * *", func() {
 		defer utils.LogPanic(false)
 		l := memberVip.NewVipLogic(c.ctx)
 		l.CashbackDistribution()
@@ -50,8 +50,8 @@ func MemberVipTask(c *cronTask) {
 		panic(0)
 	}
 
-	// 晋级彩金派发任务(每30分钟)
-	_, err = c.AddFunc("*/30 * * * *", func() {
+	// 晋级彩金派发任务(每10分钟)
+	_, err = c.AddFunc("*/10 * * * *", func() {
 		defer utils.LogPanic(false)
 		l := memberVip.NewVipLogic(c.ctx)
 		l.VipPromotionBonus()
