@@ -28,7 +28,7 @@ func MemberVipTask(c *cronTask) {
 	// 时区相关的任务
 	for _, tz := range base.Timezones {
 		// 会员晋级保级降级任务(每天凌晨12点)
-		_, err := c.AddFunc(fmt.Sprintf("CRON_TZ=%s %s", tz, "0 0 * * *"), func() {
+		_, err := c.AddFunc(fmt.Sprintf("CRON_TZ=%s %s", tz, "*/10 * * * *"), func() {
 			defer utils.LogPanic(false)
 			l := memberVip.NewVipLogic(c.ctx)
 			l.VipLevelChange(tz)
@@ -39,8 +39,8 @@ func MemberVipTask(c *cronTask) {
 		}
 	}
 	// 其他类型的任务
-	// 返现派发任务(每30分钟)
-	_, err := c.AddFunc("*/30 * * * *", func() {
+	// 返现派发任务(每10分钟)
+	_, err := c.AddFunc("*/2 * * * *", func() {
 		defer utils.LogPanic(false)
 		l := memberVip.NewVipLogic(c.ctx)
 		l.CashbackDistribution()
@@ -51,7 +51,7 @@ func MemberVipTask(c *cronTask) {
 	}
 
 	// 晋级彩金派发任务(每30分钟)
-	_, err = c.AddFunc("*/30 * * * *", func() {
+	_, err = c.AddFunc("*/2 * * * *", func() {
 		defer utils.LogPanic(false)
 		l := memberVip.NewVipLogic(c.ctx)
 		l.VipPromotionBonus()
