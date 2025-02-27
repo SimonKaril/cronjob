@@ -1,17 +1,25 @@
 package svc
 
 import (
+	"sync"
+
+	"git.168tzi.com/cash/common/database/gorm"
 	"git.168tzi.com/cash/common/mq/kafka"
 	"git.168tzi.com/cash/common/plugin/mq/broker"
+	"git.168tzi.com/cash/cronjob/dao/db"
 	"git.168tzi.com/cash/cronjob/internal/config"
 	"github.com/zeromicro/go-zero/core/logx"
-	"sync"
 )
 
+type DBOperator struct {
+	VipLevelChangeRecordDao db.VipLevelChangeRecordDao
+}
+
 type ServiceContext struct {
-	Config config.Config
-	RpcCli RpcClient
-	Kafka  broker.Broker
+	Config     config.Config
+	RpcCli     RpcClient
+	Kafka      broker.Broker
+	DBOperator *DBOperator
 }
 
 func NewServiceContext(c config.Config) *ServiceContext {
@@ -21,6 +29,24 @@ func NewServiceContext(c config.Config) *ServiceContext {
 		logx.Infof("kafka address: %v", c.Kafka.Address)
 		logx.Severef("init kafka broker err (%+v)", err)
 		panic(0)
+	}
+
+	_conn, err := gorm.Connect(&c.MysqlConfig)
+	if err != nil {
+		logx.Errorf("db connection err(%+v)", err)
+		panic(0)
+	}
+	sqlDB, err := _conn.DB()
+	if err != nil {
+		logx.Errorf("db connection err(%+v)", err)
+		panic(0)
+	}
+	if sqlDB.Ping() != nil {
+		logx.Errorf("db ping err(%+v)", err)
+	}
+	conn := *_conn
+	dbOpr := &DBOperator{
+		VipLevelChangeRecordDao: db.NewVipMemberOpr(conn),
 	}
 
 	return &ServiceContext{
@@ -47,5 +73,6 @@ func NewServiceContext(c config.Config) *ServiceContext {
 			currencyMtx: new(sync.Mutex),
 			currencyCli: nil,
 		},
+		DBOperator: dbOpr,
 	}
 }
