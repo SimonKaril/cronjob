@@ -11,6 +11,7 @@ import (
 	"git.168tzi.com/cash/common/protocol/userGroup"
 	"git.168tzi.com/cash/common/protocol/users"
 	"git.168tzi.com/cash/common/svcErr"
+	"git.168tzi.com/cash/cronjob/base"
 	"git.168tzi.com/cash/cronjob/dao/model"
 	"github.com/shopspring/decimal"
 	"github.com/zeromicro/go-zero/core/logx"
@@ -141,7 +142,10 @@ func (l *vipLogic) VipLevelChange(timezone string) {
 func (l *vipLogic) levelRetention(vipConfigs []*userGroup.VipLevelWithConfig, member *userGroup.VipMemberWithLevelAndConfig, exchangeRate map[string]decimal.Decimal) (bool, error) {
 	vipLevelConfig := member.VipLevelConfig
 	startTimeStamp := member.VipMember.LevelMaintainAt
-	maintainPeriod := int64((vipLevelConfig.MaintainPeriod*10 - 1) * 60 * 1000) // 缩短降级时间至10分钟用于测试
+	maintainPeriod := int64((vipLevelConfig.MaintainPeriod*24*60 - 10) * 60 * 1000)
+	if l.svcCtx.Config.Env != base.Product {
+		maintainPeriod = int64((vipLevelConfig.MaintainPeriod*10 - 1) * 60 * 1000) // 测试环境下10分钟为一天
+	}
 	now := time.Now().UnixMilli()
 	// 如果保级周期已到，验证保级规则
 	if (now - startTimeStamp) > maintainPeriod {
