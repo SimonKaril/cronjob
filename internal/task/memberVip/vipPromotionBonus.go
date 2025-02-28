@@ -30,6 +30,7 @@ func (l *vipLogic) VipPromotionBonus() {
 
 	// 2. 按公司分批获取未派发的晋级彩金记录
 	for _, company := range companies.ElementList {
+		logx.WithContext(l.ctx).Infof("VipPromotionBonus for company(%v)", company.Company)
 		bonusList, err := l.listVipReward(company.Company)
 		if err != nil || len(bonusList) == 0 {
 			continue
@@ -79,6 +80,7 @@ func (l *vipLogic) listVipReward(company *users.Company) ([]*userGroup.VipReward
 
 // 派发晋级彩金
 func (l *vipLogic) bonusDistribution(reward *userGroup.VipReward, userCurrency, rate string) error {
+	logx.WithContext(l.ctx).Infof("VipPromotionBonus distributing vipReward(%v)", reward)
 	if rate == "" {
 		return nil
 	}
@@ -119,6 +121,7 @@ func (l *vipLogic) bonusDistribution(reward *userGroup.VipReward, userCurrency, 
 		logx.WithContext(l.ctx).Infof("UpdateVipReward failed: %v", updateResp.BaseResp.Message)
 		return errors.New(updateResp.BaseResp.Message)
 	}
+	logx.WithContext(l.ctx).Infof("VipPromotionBonus UpdateVipReward req(%v) resp(%v)", updateReq.Id, updateResp)
 
 	// 2. 派发晋级彩金
 	bonus := decimal.RequireFromString(reward.VipLevelConfig.LevelBonus)             // 晋级彩金
