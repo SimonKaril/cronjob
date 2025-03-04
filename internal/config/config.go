@@ -5,10 +5,17 @@ import (
 	"github.com/zeromicro/go-zero/zrpc"
 )
 
+type CronjobInterval struct {
+	VipLevelChangeInterval       string
+	CashbackDistributionInterval string
+	VipPromotionBonusInterval    string
+}
+
 type Config struct {
 	zrpc.RpcServerConf
-	MysqlConfig gorm.MysqlConfig
-	Kafka       struct {
+	MysqlConfig     gorm.MysqlConfig
+	CronjobInterval CronjobInterval
+	Kafka           struct {
 		Address []string
 	}
 	UsersRpc     zrpc.RpcClientConf
@@ -16,4 +23,5 @@ type Config struct {
 	UserGroupRpc zrpc.RpcClientConf
 	CashFlowRpc  zrpc.RpcClientConf
 	CurrencyRpc  zrpc.RpcClientConf
+	Env          string
 }

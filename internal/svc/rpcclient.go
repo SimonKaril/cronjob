@@ -1,6 +1,7 @@
 package svc
 
 import (
+	"git.168tzi.com/cash/cronjob/internal/config"
 	"sync"
 
 	"git.168tzi.com/cash/common/protocol/cashFlow"
@@ -32,6 +33,30 @@ type RpcClient struct {
 	cashFlowCli zrpc.Client
 	cashFlowCfg zrpc.RpcClientConf
 	cashFlowMtx *sync.Mutex
+}
+
+func newRpcClient(c config.Config) RpcClient {
+	return RpcClient{
+		userCfg: c.UsersRpc,
+		userMtx: new(sync.Mutex),
+		userCli: nil,
+
+		userGroupCfg: c.UserGroupRpc,
+		userGroupMtx: new(sync.Mutex),
+		userGroupCli: nil,
+
+		gamesCfg: c.GamesRpc,
+		gamesMtx: new(sync.Mutex),
+		gamesCli: nil,
+
+		cashFlowCfg: c.CashFlowRpc,
+		cashFlowMtx: new(sync.Mutex),
+		cashFlowCli: nil,
+
+		currencyCfg: c.CurrencyRpc,
+		currencyMtx: new(sync.Mutex),
+		currencyCli: nil,
+	}
 }
 
 func (r *RpcClient) UserRpcClient() users.UsersClient {
