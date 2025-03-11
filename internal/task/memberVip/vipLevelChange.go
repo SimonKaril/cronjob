@@ -2,6 +2,7 @@ package memberVip
 
 import (
 	"errors"
+	"git.168tzi.com/cash/common/metadata"
 	"io"
 	"time"
 
@@ -223,13 +224,10 @@ func (l *vipLogic) levelPromotion(nextLevel *userGroup.VipLevelWithConfig, membe
 	totalDeposit := decimal.NewFromInt(0)
 	now := time.Now().UnixMilli()
 
-	for _, v := range company.User.OpenCurrency {
-		if _, exist := exchangeRate[v]; !exist {
-			continue
-		}
+	for c, v := range exchangeRate {
 		depositReq := cashFlow.SumAmountForUserDepositRequest{
 			UserId:          member.VipMember.UserId,
-			Currency:        v,
+			Currency:        c,
 			CreateTimeStart: member.VipMember.DowngradeAt,
 			CreateTimeEnd:   now,
 		}
@@ -242,7 +240,7 @@ func (l *vipLogic) levelPromotion(nextLevel *userGroup.VipLevelWithConfig, membe
 			logx.WithContext(l.ctx).Errorf("SumAmountForUserDeposit err req(%v) err(%v)", &depositReq, depositResp.BaseResp.Message)
 			return false, errors.New(depositResp.BaseResp.Message)
 		}
-		totalDeposit = totalDeposit.Add(decimal.RequireFromString(depositResp.Sum).Div(exchangeRate[v]))
+		totalDeposit = totalDeposit.Add(decimal.RequireFromString(depositResp.Sum).Div(v))
 	}
 
 	logx.WithContext(l.ctx).Infof("Cronjob VipLevelChange member %d totalDeposit: %s", member.VipMember.UserId, totalDeposit.String())
@@ -373,12 +371,13 @@ func (l *vipLogic) getUserBetAmount(userId int64, startTimeStamp int64, endTimeS
 func (l *vipLogic) getExchangeRate(company *users.Company) (map[string]decimal.Decimal, error) {
 	exchangeRate := make(map[string]decimal.Decimal)
 	currencyReq := &currency.ListManualExchangeRateRequest{
-		Pagination:     &currency.Pagination{Page: 1, PageSize: 100},
-		CompanyId:      company.User.Id,
-		BaseCurrency:   company.User.DefaultCurrency,
-		TargetCurrency: company.User.OpenCurrency,
+		Pagination:   &currency.Pagination{Page: 1, PageSize: 100},
+		CompanyId:    company.User.Id,
+		BaseCurrency: company.User.DefaultCurrency,
 	}
-	currencyResp, err := l.svcCtx.RpcCli.CurrencyRpcClient().ListManualExchangeRate(l.ctx, currencyReq)
+	// 尝试使用ctx传入字段信息
+	rateCtx := metadata.SetOutgoingContextMetadataMap(l.ctx, map[string]interface{}{"Unscoped": true})
+	currencyResp, err := l.svcCtx.RpcCli.CurrencyRpcClient().ListManualExchangeRate(rateCtx, currencyReq)
 	if err != nil {
 		logx.WithContext(l.ctx).Errorf("ListVipLevel err req(%v) err(%v)", &currencyReq, err)
 		return nil, err
