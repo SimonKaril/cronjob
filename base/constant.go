@@ -6,10 +6,3 @@ var Timezones = []string{
 	"America/New_York",
 	"America/Chicago",
 }
-
-// env
-const (
-	Develop = "dev"
-	Test    = "test"
-	Product = "prod"
-)

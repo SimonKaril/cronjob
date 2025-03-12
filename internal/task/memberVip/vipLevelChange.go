@@ -3,6 +3,7 @@ package memberVip
 import (
 	"errors"
 	"git.168tzi.com/cash/common/metadata"
+	"github.com/zeromicro/go-zero/core/service"
 	"io"
 	"time"
 
@@ -12,7 +13,6 @@ import (
 	"git.168tzi.com/cash/common/protocol/userGroup"
 	"git.168tzi.com/cash/common/protocol/users"
 	"git.168tzi.com/cash/common/svcErr"
-	"git.168tzi.com/cash/cronjob/base"
 	"git.168tzi.com/cash/cronjob/dao/model"
 	"github.com/shopspring/decimal"
 	"github.com/zeromicro/go-zero/core/logx"
@@ -144,7 +144,7 @@ func (l *vipLogic) levelRetention(vipConfigs []*userGroup.VipLevelWithConfig, me
 	vipLevelConfig := member.VipLevelConfig
 	startTimeStamp := member.VipMember.LevelMaintainAt
 	maintainPeriod := int64((vipLevelConfig.MaintainPeriod*24*60 - 10) * 60 * 1000)
-	if l.svcCtx.Config.Env != base.Product {
+	if l.svcCtx.Config.Mode == service.DevMode || l.svcCtx.Config.Mode == service.TestMode {
 		maintainPeriod = int64((vipLevelConfig.MaintainPeriod*10 - 1) * 60 * 1000) // 测试环境下10分钟为一天
 	}
 	now := time.Now().UnixMilli()
