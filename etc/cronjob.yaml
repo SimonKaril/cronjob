@@ -6,7 +6,7 @@ Kafka:
   Address:
     - "localhost:9092"
 
-Env: prod
+Mode: pro
 
 CronjobInterval:
   VipLevelChangeInterval: "0 0 * * *"
