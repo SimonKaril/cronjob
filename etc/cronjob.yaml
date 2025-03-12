@@ -6,7 +6,7 @@ Kafka:
   Address:
     - "localhost:9092"
 
-Mode: pro
+Mode: test
 
 CronjobInterval:
   VipLevelChangeInterval: "0 0 * * *"
@@ -18,13 +18,6 @@ Telemetry:
   Endpoint: http://localhost:14268/api/traces
   Sampler: 1.0
   Batcher: jaeger
-
-Env: dev
-
-CronjobInterval:
-  VipLevelChangeInterval: "*/10 * * * *"
-  CashbackDistributionInterval: "*/2 * * * *"
-  VipPromotionBonusInterval: "*/2 * * * *"
 
 Prometheus:
   Host: 0.0.0.0
