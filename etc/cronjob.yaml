@@ -6,6 +6,13 @@ Kafka:
   Address:
     - "localhost:9092"
 
+Env: prod
+
+CronjobInterval:
+  VipLevelChangeInterval: "0 0 * * *"
+  CashbackDistributionInterval: "*/10 * * * *"
+  VipPromotionBonusInterval: "*/10 * * * *"
+
 Telemetry:
   Name: cash.cronjob
   Endpoint: http://localhost:14268/api/traces

@@ -4,7 +4,6 @@ import (
 	"fmt"
 
 	"git.168tzi.com/cash/common/utils"
-
 	"git.168tzi.com/cash/cronjob/base"
 	"git.168tzi.com/cash/cronjob/internal/svc"
 	"git.168tzi.com/cash/cronjob/internal/task/memberVip"
@@ -40,7 +39,7 @@ func MemberVipTask(c *cronTask) {
 		}
 	}
 	// 其他类型的任务
-	// 返现派发任务(每30分钟)
+	// 返现派发任务(每10分钟)
 	_, err := c.AddFunc(c.ctx.Config.CronjobInterval.CashbackDistributionInterval, func() {
 		defer utils.LogPanic(false)
 		l := memberVip.NewVipLogic(c.ctx)
@@ -51,7 +50,7 @@ func MemberVipTask(c *cronTask) {
 		panic(0)
 	}
 
-	// 晋级彩金派发任务(每30分钟)
+	// 晋级彩金派发任务(每10分钟)
 	_, err = c.AddFunc(c.ctx.Config.CronjobInterval.VipPromotionBonusInterval, func() {
 		defer utils.LogPanic(false)
 		l := memberVip.NewVipLogic(c.ctx)

@@ -2,6 +2,7 @@ package memberVip
 
 import (
 	"context"
+	"git.168tzi.com/cash/common/metadata"
 	"git.168tzi.com/cash/common/protocol/cashFlow"
 	"git.168tzi.com/cash/common/protocol/currency"
 	"git.168tzi.com/cash/common/protocol/users"
@@ -26,7 +27,9 @@ func NewVipLogic(svcCtx *svc.ServiceContext) *vipLogic {
 
 // 获取公司汇率
 func (l *vipLogic) listRate(company *users.CompanyElementInfo) (map[string]string, error) {
-	rates, err := l.svcCtx.RpcCli.CurrencyRpcClient().ListManualExchangeRate(l.ctx, &currency.ListManualExchangeRateRequest{
+	// 尝试使用ctx传入字段信息
+	rateCtx := metadata.SetOutgoingContextMetadataMap(l.ctx, map[string]interface{}{"Unscoped": true})
+	rates, err := l.svcCtx.RpcCli.CurrencyRpcClient().ListManualExchangeRate(rateCtx, &currency.ListManualExchangeRateRequest{
 		CompanyId:    company.Company.User.Id,
 		BaseCurrency: company.Company.User.DefaultCurrency,
 		Pagination: &currency.Pagination{
