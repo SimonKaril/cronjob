@@ -11,6 +11,7 @@ import (
 	"github.com/pkg/errors"
 	"github.com/shopspring/decimal"
 	"github.com/zeromicro/go-zero/core/logx"
+	"slices"
 	"sort"
 )
 
@@ -54,6 +55,9 @@ func (l *vipLogic) VipPromotionBonus() {
 		// 5. 派发晋级彩金
 		for _, reward := range bonusList {
 			userCurrency := currencies[reward.UserId]
+			if !slices.Contains(company.Company.User.OpenCurrency, userCurrency) { // 用户最近充值币种不在公司开放币种范围内, 需转成公司默认币种
+				userCurrency = company.Company.User.DefaultCurrency
+			}
 			l.bonusDistribution(reward, userCurrency, rates[userCurrency])
 		}
 	}

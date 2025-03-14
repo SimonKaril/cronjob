@@ -11,6 +11,7 @@ import (
 	"github.com/pkg/errors"
 	"github.com/shopspring/decimal"
 	"github.com/zeromicro/go-zero/core/logx"
+	"slices"
 )
 
 func (l *vipLogic) CashbackDistribution() {
@@ -56,7 +57,11 @@ func (l *vipLogic) CashbackDistribution() {
 
 		// 5. 派发返现
 		for _, cashback := range cashbackList {
-			l.cashbackDistribution(cashback, rates, currencies[cashback.UserId])
+			userCurrency := currencies[cashback.UserId]
+			if !slices.Contains(company.Company.User.OpenCurrency, userCurrency) { // 用户最近充值币种不在公司开放币种范围内, 需转成公司默认币种
+				userCurrency = company.Company.User.DefaultCurrency
+			}
+			l.cashbackDistribution(cashback, rates, userCurrency)
 		}
 	}
 }

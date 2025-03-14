@@ -23,5 +23,4 @@ type Config struct {
 	UserGroupRpc zrpc.RpcClientConf
 	CashFlowRpc  zrpc.RpcClientConf
 	CurrencyRpc  zrpc.RpcClientConf
-	Env          string
 }
