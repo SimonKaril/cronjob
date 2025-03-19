@@ -207,19 +207,6 @@ func (l *vipLogic) levelRetention(vipConfigs []*userGroup.VipLevelWithConfig, me
 func (l *vipLogic) levelPromotion(nextLevel *userGroup.VipLevelWithConfig, member *userGroup.VipMemberWithLevelAndConfig, company *users.Company, exchangeRate map[string]decimal.Decimal) (bool, error) {
 	nextLevelRequirement := nextLevel.VipLevelConfig
 
-	startTimeStamp := member.VipMember.DowngradeAt
-	if startTimeStamp == 0 {
-		startTimeStamp = company.User.CreateTime
-	}
-
-	// 获取累计流水
-	betAmount, err := l.getUserBetAmount(member.VipMember.UserId, startTimeStamp, 0, exchangeRate)
-	if err != nil {
-		return false, err
-	}
-
-	logx.WithContext(l.ctx).Infof("Cronjob VipLevelChange member %d ValidBet: %s", member.VipMember.UserId, betAmount.String())
-
 	// 获取累计充值
 	totalDeposit := decimal.NewFromInt(0)
 	now := time.Now().UnixMilli()
@@ -242,70 +229,84 @@ func (l *vipLogic) levelPromotion(nextLevel *userGroup.VipLevelWithConfig, membe
 		}
 		totalDeposit = totalDeposit.Add(decimal.RequireFromString(depositResp.Sum).Div(v))
 	}
+	totalDeposit = totalDeposit.Add(decimal.RequireFromString(member.VipMember.TotalDeposit)).Round(2)
 
 	logx.WithContext(l.ctx).Infof("Cronjob VipLevelChange member %d totalDeposit: %s", member.VipMember.UserId, totalDeposit.String())
 
-	totalCashFlow := betAmount.Add(decimal.RequireFromString(member.VipMember.TotalCashFlow)).Round(2)
-	totalDeposit = totalDeposit.Add(decimal.RequireFromString(member.VipMember.TotalDeposit)).Round(2)
-
-	if totalCashFlow.GreaterThanOrEqual(decimal.RequireFromString(nextLevelRequirement.CashFlowRequired)) &&
-		totalDeposit.GreaterThanOrEqual(decimal.RequireFromString(nextLevelRequirement.TotalDeposit)) {
-		logx.WithContext(l.ctx).Infof("Cronjob VipLevelChange for member %d level up to vipLevel %s", member.VipMember.UserId, nextLevel.VipLevel.VipType)
-		createVipRewardReq := &userGroup.CreateVipRewardRequest{
-			VipLevelId: nextLevel.VipLevel.Id,
-			VipReward: &userGroup.VipReward{
-				CompanyId:      company.User.Id,
-				UserId:         member.VipMember.UserId,
-				Level:          nextLevel.VipLevel.Level,
-				VipLevelConfig: nextLevelRequirement,
-			},
-		}
-		createVipRewardResp, err := l.svcCtx.RpcCli.MemberVipRpcClient().CreateVipReward(l.ctx, createVipRewardReq)
-		if err != nil {
-			logx.WithContext(l.ctx).Errorf("CreateVipReward err req(%v) err(%v)", &createVipRewardReq, err)
-			return false, err
-		}
-		if createVipRewardResp.BaseResp.Code != svcErr.Success && createVipRewardResp.BaseResp.Code != svcErr.SvcErrorExistRecord {
-			logx.WithContext(l.ctx).Errorf("CreateVipReward err req(%v) err(%v)", &createVipRewardReq, createVipRewardResp.BaseResp.Message)
-			return false, errors.New(createVipRewardResp.BaseResp.Message)
-		}
-		logx.WithContext(l.ctx).Infof("Cronjob VipLevelChange CreateVipReward req(%v) resp(%v)", createVipRewardReq, createVipRewardResp)
-		// 晋级
-		vipMember := member.VipMember
-		vipMember.LevelUpdatedAt = now
-		vipMember.LevelMaintainAt = now
-		vipMember.TotalDeposit = decimal.Zero.String()
-		vipMember.TotalCashFlow = decimal.Zero.String()
-		if createVipRewardResp.BaseResp.Code != svcErr.SvcErrorExistRecord {
-			vipMember.HighestVipType = nextLevel.VipLevel.VipType
-		}
-		if vipMember.CurrentLevelId == 0 {
-			// 更改MemberExtra中IsVip的值
-			user, err := l.changeIsVip(member.VipMember.UserId, true)
-			if err != nil {
-				return false, err
-			}
-			// 如果是从普通会员升级到Vip，需要新建VipMember记录
-			vipMember.CompanyId = company.User.Id
-			vipMember.UserId = user.Id
-			vipMember.AgentId = user.AgentId
-			vipMember.AccountName = user.Account
-		}
-		vipMember.CurrentLevelId = nextLevel.VipLevel.Id
-		resp, err := l.svcCtx.RpcCli.MemberVipRpcClient().SaveVipMember(l.ctx, &userGroup.SaveVipMemberRequest{VipMember: vipMember})
-		if err != nil {
-			logx.WithContext(l.ctx).Errorf("SaveVipMember err req(%v) err(%v)", vipMember, err)
-			return false, err
-		}
-		if resp.BaseResp.Code != svcErr.Success {
-			logx.WithContext(l.ctx).Errorf("SaveVipMember err req(%v) err(%v)", vipMember, resp.BaseResp.Message)
-			return false, errors.New(resp.BaseResp.Message)
-		}
-		logx.WithContext(l.ctx).Infof("Cronjob VipLevelChange SaveVipMember req(%v) resp(%v)", vipMember, resp)
-		member.VipMember = resp.VipMember
-		return true, nil
+	if totalDeposit.LessThan(decimal.RequireFromString(nextLevelRequirement.TotalDeposit)) {
+		return false, nil
 	}
-	return false, nil
+
+	// 获取累计流水
+	startTimeStamp := member.VipMember.DowngradeAt
+	if startTimeStamp == 0 {
+		startTimeStamp = company.User.CreateTime
+	}
+	betAmount, err := l.getUserBetAmount(member.VipMember.UserId, startTimeStamp, 0, exchangeRate)
+	if err != nil {
+		return false, err
+	}
+
+	logx.WithContext(l.ctx).Infof("Cronjob VipLevelChange member %d ValidBet: %s", member.VipMember.UserId, betAmount.String())
+
+	totalCashFlow := betAmount.Add(decimal.RequireFromString(member.VipMember.TotalCashFlow)).Round(2)
+	logx.WithContext(l.ctx).Infof("Cronjob VipLevelChange for member %d level up to vipLevel %s", member.VipMember.UserId, nextLevel.VipLevel.VipType)
+	if totalCashFlow.LessThan(decimal.RequireFromString(nextLevelRequirement.CashFlowRequired)) {
+		return false, nil
+	}
+	createVipRewardReq := &userGroup.CreateVipRewardRequest{
+		VipLevelId: nextLevel.VipLevel.Id,
+		VipReward: &userGroup.VipReward{
+			CompanyId:      company.User.Id,
+			UserId:         member.VipMember.UserId,
+			Level:          nextLevel.VipLevel.Level,
+			VipLevelConfig: nextLevelRequirement,
+		},
+	}
+	createVipRewardResp, err := l.svcCtx.RpcCli.MemberVipRpcClient().CreateVipReward(l.ctx, createVipRewardReq)
+	if err != nil {
+		logx.WithContext(l.ctx).Errorf("CreateVipReward err req(%v) err(%v)", &createVipRewardReq, err)
+		return false, err
+	}
+	if createVipRewardResp.BaseResp.Code != svcErr.Success && createVipRewardResp.BaseResp.Code != svcErr.SvcErrorExistRecord {
+		logx.WithContext(l.ctx).Errorf("CreateVipReward err req(%v) err(%v)", &createVipRewardReq, createVipRewardResp.BaseResp.Message)
+		return false, errors.New(createVipRewardResp.BaseResp.Message)
+	}
+	logx.WithContext(l.ctx).Infof("Cronjob VipLevelChange CreateVipReward req(%v) resp(%v)", createVipRewardReq, createVipRewardResp)
+	// 晋级
+	vipMember := member.VipMember
+	vipMember.LevelUpdatedAt = now
+	vipMember.LevelMaintainAt = now
+	vipMember.TotalDeposit = decimal.Zero.String()
+	vipMember.TotalCashFlow = decimal.Zero.String()
+	if createVipRewardResp.BaseResp.Code != svcErr.SvcErrorExistRecord {
+		vipMember.HighestVipType = nextLevel.VipLevel.VipType
+	}
+	if vipMember.CurrentLevelId == 0 {
+		// 更改MemberExtra中IsVip的值
+		user, err := l.changeIsVip(member.VipMember.UserId, true)
+		if err != nil {
+			return false, err
+		}
+		// 如果是从普通会员升级到Vip，需要新建VipMember记录
+		vipMember.CompanyId = company.User.Id
+		vipMember.UserId = user.Id
+		vipMember.AgentId = user.AgentId
+		vipMember.AccountName = user.Account
+	}
+	vipMember.CurrentLevelId = nextLevel.VipLevel.Id
+	resp, err := l.svcCtx.RpcCli.MemberVipRpcClient().SaveVipMember(l.ctx, &userGroup.SaveVipMemberRequest{VipMember: vipMember})
+	if err != nil {
+		logx.WithContext(l.ctx).Errorf("SaveVipMember err req(%v) err(%v)", vipMember, err)
+		return false, err
+	}
+	if resp.BaseResp.Code != svcErr.Success {
+		logx.WithContext(l.ctx).Errorf("SaveVipMember err req(%v) err(%v)", vipMember, resp.BaseResp.Message)
+		return false, errors.New(resp.BaseResp.Message)
+	}
+	logx.WithContext(l.ctx).Infof("Cronjob VipLevelChange SaveVipMember req(%v) resp(%v)", vipMember, resp)
+	member.VipMember = resp.VipMember
+	return true, nil
 }
 
 func (l *vipLogic) changeIsVip(userId int64, isVip bool) (*users.User, error) {
