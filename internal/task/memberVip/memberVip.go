@@ -11,17 +11,20 @@ import (
 	"git.168tzi.com/cash/cronjob/internal/svc"
 	"github.com/pkg/errors"
 	"github.com/zeromicro/go-zero/core/logx"
+	"time"
 )
 
 type vipLogic struct {
-	ctx    context.Context
-	svcCtx *svc.ServiceContext
+	ctx     context.Context
+	svcCtx  *svc.ServiceContext
+	nowTime int64
 }
 
 func NewVipLogic(svcCtx *svc.ServiceContext) *vipLogic {
 	return &vipLogic{
-		ctx:    trace.RecreateTraceContext(context.Background(), trace.Params{}),
-		svcCtx: svcCtx,
+		ctx:     trace.RecreateTraceContext(context.Background(), trace.Params{}),
+		svcCtx:  svcCtx,
+		nowTime: time.Now().UnixMilli(),
 	}
 }
 
