@@ -163,6 +163,9 @@ func (l *vipLogic) VipLevelChange(timezone string) {
 				return
 			}
 			bet, err := l.getUserBetAmount(nonVipMember, exchangeRate, base.Downgrade)
+			if err != nil {
+				return
+			}
 
 			for _, member := range nonVipMember {
 				for i := 0; i < len(vipConfig.VipLevelWithConfigs); i++ {
