@@ -112,6 +112,10 @@ func (l *vipLogic) VipLevelChange(timezone string) {
 				if err != nil {
 					return
 				}
+				calculateBets, err := l.getUserBetAmount(resp.VipMembers, exchangeRate, base.Downgrade)
+				if err != nil {
+					return
+				}
 				for _, member := range resp.VipMembers {
 					vipMemberIds[member.VipMember.UserId] = true
 					// 如果会员等级不为空，检查是否已到保级周期
@@ -126,7 +130,7 @@ func (l *vipLogic) VipLevelChange(timezone string) {
 					}
 					for i := int(member.CurrentLevel.Level); i < len(vipConfig.VipLevelWithConfigs); i++ {
 						nextLevel := vipConfig.VipLevelWithConfigs[i]
-						promoted, err := l.levelPromotion(nextLevel, member, exchangeRate, deposits[member.VipMember.UserId])
+						promoted, err := l.levelPromotion(nextLevel, member, deposits[member.VipMember.UserId], calculateBets[member.VipMember.UserId])
 						if err != nil {
 							return
 						}
@@ -158,12 +162,13 @@ func (l *vipLogic) VipLevelChange(timezone string) {
 			if err != nil {
 				return
 			}
+			bet, err := l.getUserBetAmount(nonVipMember, exchangeRate, base.Downgrade)
 
 			for _, member := range nonVipMember {
 				for i := 0; i < len(vipConfig.VipLevelWithConfigs); i++ {
 					nextLevel := vipConfig.VipLevelWithConfigs[i]
 					logx.WithContext(l.ctx).Infof("VipLevelChange for member(%v) to level(%v)", member, nextLevel)
-					promoted, err := l.levelPromotion(nextLevel, member, exchangeRate, deposit[member.VipMember.UserId])
+					promoted, err := l.levelPromotion(nextLevel, member, deposit[member.VipMember.UserId], bet[member.VipMember.UserId])
 					if err != nil {
 						return
 					}
@@ -234,25 +239,19 @@ func (l *vipLogic) levelRetention(vipConfigs []*userGroup.VipLevelWithConfig, me
 	return true, nil
 }
 
-func (l *vipLogic) levelPromotion(nextLevel *userGroup.VipLevelWithConfig, member *userGroup.VipMemberWithLevelAndConfig, exchangeRate map[string]decimal.Decimal, deposit decimal.Decimal) (bool, error) {
+func (l *vipLogic) levelPromotion(nextLevel *userGroup.VipLevelWithConfig, member *userGroup.VipMemberWithLevelAndConfig, deposit, betAmount decimal.Decimal) (bool, error) {
 	nextLevelRequirement := nextLevel.VipLevelConfig
 
 	now := l.nowTime
 
-	logx.WithContext(l.ctx).Infof("VipLevelChange for member(%d) to level(%d) with deposit(%s)", member.VipMember.UserId, nextLevel.VipLevel.Id, deposit.String())
+	logx.WithContext(l.ctx).Infof("VipLevelChange for member(%d) to level(%d) with deposit(%s) betAmount(%s)",
+		member.VipMember.UserId, nextLevel.VipLevel.Id, deposit.String(), betAmount.String())
 
 	if deposit.Add(decimal.RequireFromString(member.VipMember.TotalDeposit)).LessThan(decimal.RequireFromString(nextLevelRequirement.TotalDeposit)) {
 		return false, nil
 	}
 
-	betAmount, err := l.getUserBetAmount([]*userGroup.VipMemberWithLevelAndConfig{member}, exchangeRate, base.Downgrade)
-	if err != nil {
-		return false, err
-	}
-
-	logx.WithContext(l.ctx).Infof("VipLevelChange for member(%d) to level(%d) with betAmount(%s)", member.VipMember.UserId, nextLevel.VipLevel.Id, betAmount[member.VipMember.UserId].String())
-
-	if betAmount[member.VipMember.UserId].Add(decimal.RequireFromString(member.VipMember.TotalCashFlow)).LessThan(decimal.RequireFromString(nextLevelRequirement.CashFlowRequired)) {
+	if betAmount.Add(decimal.RequireFromString(member.VipMember.TotalCashFlow)).LessThan(decimal.RequireFromString(nextLevelRequirement.CashFlowRequired)) {
 		return false, nil
 	}
 
