@@ -37,7 +37,7 @@ func (l *vipLogic) VipLevelChange(timezone string) {
 		}
 		logx.WithContext(l.ctx).Infof("processCompanyVipLevelChange for company(%s)", company.Company.User.Account)
 		// 处理公司Vip等级变更
-		l.processCompanyVipLevelChange(company.Company)
+		go l.processCompanyVipLevelChange(company.Company)
 	}
 }
 
