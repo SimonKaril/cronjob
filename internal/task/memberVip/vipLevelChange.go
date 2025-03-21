@@ -35,153 +35,179 @@ func (l *vipLogic) VipLevelChange(timezone string) {
 		if company.Company.CompanyExtra.Timezone != timezone {
 			continue
 		}
-		func() {
-			defer func() {
-				// 写入VipLevelChangeRecord记录
-				vipLevelChangeRecord := &model.VipLevelChangeRecord{CompanyId: company.Company.User.CompanyId, Account: company.Company.User.Account, VipLevelChangeAt: time.Now().UnixMilli()}
-				err = l.svcCtx.DBOperator.VipLevelChangeRecordDao.Save(l.ctx, vipLevelChangeRecord)
-				if err != nil {
-					logx.WithContext(l.ctx).Errorf("VipLevelChange Save VipLevelChangeRecord err req(%v) err(%v)", &vipLevelChangeRecord, err)
-					return
+		logx.WithContext(l.ctx).Infof("processCompanyVipLevelChange for company(%s)", company.Company.User.Account)
+		// 处理公司Vip等级变更
+		l.processCompanyVipLevelChange(company.Company)
+	}
+}
+
+func (l *vipLogic) processCompanyVipLevelChange(company *users.Company) {
+	// 获取公司Vip配置
+	vipConfig, err := l.svcCtx.RpcCli.MemberVipRpcClient().ListVipConfig(l.ctx, &userGroup.ListVipConfigRequest{CompanyId: company.User.Id})
+	if err != nil {
+		logx.WithContext(l.ctx).Errorf("ListVipConfig err req(%v) err(%v): %v", company.User.Id, err)
+		return
+	}
+
+	if vipConfig.BaseResp.Code != svcErr.Success {
+		logx.WithContext(l.ctx).Errorf("ListVipConfig err req(%v) err(%v): %v", company.User.Id, vipConfig.BaseResp.Message)
+		return
+	}
+
+	if len(vipConfig.VipLevelWithConfigs) == 0 {
+		logx.WithContext(l.ctx).Infof("ListVipConfig empty for company(%s)", company.User.Account)
+		return
+	}
+
+	// 获取公司用户ID列表
+	ListUserIdsResp, err := l.svcCtx.RpcCli.UserRpcClient().ListUserIdsByCompany(l.ctx, &users.ListUserIdsByCompanyRequest{CompanyId: []int64{company.User.Id}})
+	if err != nil {
+		logx.WithContext(l.ctx).Errorf("ListUserIdsByCompany rpc err req(%v) err(%v)", &company.User.Id, err)
+		return
+	}
+	if ListUserIdsResp.BaseResp.Code != svcErr.Success {
+		logx.WithContext(l.ctx).Errorf("ListUserIdsByCompany rpc err req(%v) err(%v)", &company.User.Id, ListUserIdsResp.BaseResp.Message)
+		return
+	}
+
+	logx.WithContext(l.ctx).Infof("ListUserIdsByCompany for company(%s) ListUserIdsResp UserIds Length(%v)", company.User.Account, len(ListUserIdsResp.UserIds))
+	// 获取汇率
+	exchangeRate, err := l.getExchangeRate(company)
+	if err != nil {
+		return
+	}
+	logx.WithContext(l.ctx).Infof("ExchangeRate for company(%s) exchangeRate(%v)", company.User.Account, exchangeRate)
+
+	// 处理VIP会员
+	vipMemberIds, err := l.processVipMembers(company, vipConfig, exchangeRate)
+	if err != nil {
+		return
+	}
+
+	// 处理非VIP会员
+	err = l.processNonVipMembers(company, vipConfig, ListUserIdsResp.UserIds, vipMemberIds, exchangeRate)
+	if err != nil {
+		return
+	}
+
+	// 写入VipLevelChangeRecord记录
+	vipLevelChangeRecord := &model.VipLevelChangeRecord{CompanyId: company.User.CompanyId, Account: company.User.Account, VipLevelChangeAt: time.Now().UnixMilli()}
+	err = l.svcCtx.DBOperator.VipLevelChangeRecordDao.Save(l.ctx, vipLevelChangeRecord)
+	if err != nil {
+		logx.WithContext(l.ctx).Errorf("VipLevelChange Save VipLevelChangeRecord err req(%v) err(%v)", &vipLevelChangeRecord, err)
+		return
+	}
+}
+
+// 处理VIP会员
+func (l *vipLogic) processVipMembers(company *users.Company, vipConfig *userGroup.ListVipConfigResponse, exchangeRate map[string]decimal.Decimal) (map[int64]bool, error) {
+	vipMemberIds := make(map[int64]bool)
+	stream, err := l.svcCtx.RpcCli.MemberVipRpcClient().StreamVipMember(l.ctx, &userGroup.StreamVipMemberRequest{CompanyId: company.User.Id, IncludeZero: true})
+	if err != nil {
+		logx.WithContext(l.ctx).Errorf("StreamVipMember rpc err req(%v) err(%v)", &company.User.Id, err)
+		return nil, err
+	}
+	for {
+		resp, err := stream.Recv()
+		if err != nil {
+			if err == io.EOF {
+				break
+			}
+			logx.WithContext(l.ctx).Errorf("StreamVipMember rpc err req(%v) err(%v)", &company.User.Id, err)
+			return nil, err
+		}
+		if resp.BaseResp.Code != svcErr.Success {
+			logx.WithContext(l.ctx).Infof("StreamVipMember rpc err resp(%v)", resp.BaseResp)
+			return nil, errors.New(resp.BaseResp.Message)
+		}
+		logx.WithContext(l.ctx).Infof("Recv VipMember with page(%d) and pageSize(%d)", resp.Pagination.Page, resp.Pagination.PageSize)
+		bets, err := l.getUserBetAmount(resp.VipMembers, exchangeRate, base.Maintain)
+		if err != nil {
+			return nil, err
+		}
+		// downgrade_time处理
+		for i, member := range resp.VipMembers {
+			if member.VipMember.DowngradeAt == 0 {
+				resp.VipMembers[i].VipMember.DowngradeAt = company.User.CreateTime
+			}
+		}
+		deposits, err := l.getUserDeposit(resp.VipMembers, exchangeRate)
+		if err != nil {
+			return nil, err
+		}
+		calculateBets, err := l.getUserBetAmount(resp.VipMembers, exchangeRate, base.Downgrade)
+		if err != nil {
+			return nil, err
+		}
+		for _, member := range resp.VipMembers {
+			vipMemberIds[member.VipMember.UserId] = true
+			// 如果会员等级不为空，检查是否已到保级周期
+			if member.VipMember.CurrentLevelId != 0 {
+				retent, err := l.levelRetention(vipConfig.VipLevelWithConfigs, member, bets[member.VipMember.UserId])
+				if err != nil || !retent {
+					continue
 				}
-			}()
-			// 获取公司Vip配置
-			vipConfig, err := l.svcCtx.RpcCli.MemberVipRpcClient().ListVipConfig(l.ctx, &userGroup.ListVipConfigRequest{CompanyId: company.Company.User.Id})
-			if len(vipConfig.VipLevelWithConfigs) == 0 {
-				return
 			}
-			if err != nil {
-				logx.WithContext(l.ctx).Errorf("ListVipConfig err req(%v) err(%v): %v", company.Company.User.Id, err)
-				return
-			}
-			if vipConfig.BaseResp.Code != svcErr.Success {
-				logx.WithContext(l.ctx).Errorf("ListVipConfig err req(%v) err(%v): %v", company.Company.User.Id, vipConfig.BaseResp.Message)
-				return
-			}
-			ListUserIdsResp, err := l.svcCtx.RpcCli.UserRpcClient().ListUserIdsByCompany(l.ctx, &users.ListUserIdsByCompanyRequest{CompanyId: []int64{company.Company.User.Id}})
-			if err != nil {
-				logx.WithContext(l.ctx).Errorf("ListUserIdsByCompany rpc err req(%v) err(%v)", &company.Company.User.Id, err)
-				return
-			}
-			if ListUserIdsResp.BaseResp.Code != svcErr.Success {
-				logx.WithContext(l.ctx).Errorf("ListUserIdsByCompany rpc err req(%v) err(%v)", &company.Company.User.Id, ListUserIdsResp.BaseResp.Message)
-				return
-			}
-			logx.WithContext(l.ctx).Infof("ListUserIdsByCompany for company(%s) ListUserIdsResp UserIds Length(%v)", company.Company.User.Account, len(ListUserIdsResp.UserIds))
-			vipMemberIds := make(map[int64]bool, len(ListUserIdsResp.UserIds))
-			stream, err := l.svcCtx.RpcCli.MemberVipRpcClient().StreamVipMember(l.ctx, &userGroup.StreamVipMemberRequest{CompanyId: company.Company.User.Id, IncludeZero: true})
-			if err != nil {
-				logx.WithContext(l.ctx).Errorf("StreamVipMember rpc err req(%v) err(%v)", &company.Company.User.Id, err)
-				return
-			}
-			// 获取汇率
-			exchangeRate, err := l.getExchangeRate(company.Company)
-			if err != nil {
-				return
-			}
-			logx.WithContext(l.ctx).Infof("ExchangeRate for company(%s) exchangeRate(%v)", company.Company.User.Account, exchangeRate)
-			for {
-				resp, err := stream.Recv()
-				if err != nil {
-					if err == io.EOF {
-						break
-					}
-					logx.WithContext(l.ctx).Errorf("StreamVipMember rpc err req(%v) err(%v)", &company.Company.User.Id, err)
-					return
-				}
-				if resp.BaseResp.Code != svcErr.Success {
-					logx.WithContext(l.ctx).Infof("StreamVipMember rpc err resp(%v)", resp.BaseResp)
-					return
-				}
-				logx.WithContext(l.ctx).Infof("Recv VipMember with page(%d) and pageSize(%d)", resp.Pagination.Page, resp.Pagination.PageSize)
-				if len(resp.VipMembers) == 0 {
-					logx.WithContext(l.ctx).Infof("StreamVipMember recv empty VipMember")
+			for i := int(member.CurrentLevel.Level); i < len(vipConfig.VipLevelWithConfigs); i++ {
+				nextLevel := vipConfig.VipLevelWithConfigs[i]
+				promoted, err := l.levelPromotion(nextLevel, member, deposits[member.VipMember.UserId], calculateBets[member.VipMember.UserId])
+				if err != nil || !promoted {
 					break
 				}
-				bets, err := l.getUserBetAmount(resp.VipMembers, exchangeRate, base.Maintain)
-				if err != nil {
-					return
-				}
-				// downgrade_time处理
-				for i, member := range resp.VipMembers {
-					if member.VipMember.DowngradeAt == 0 {
-						resp.VipMembers[i].VipMember.DowngradeAt = company.Company.User.CreateTime
-					}
-				}
-				deposits, err := l.getUserDeposit(resp.VipMembers, exchangeRate)
-				if err != nil {
-					return
-				}
-				calculateBets, err := l.getUserBetAmount(resp.VipMembers, exchangeRate, base.Downgrade)
-				if err != nil {
-					return
-				}
-				for _, member := range resp.VipMembers {
-					vipMemberIds[member.VipMember.UserId] = true
-					// 如果会员等级不为空，检查是否已到保级周期
-					if member.VipMember.CurrentLevelId != 0 {
-						retent, err := l.levelRetention(vipConfig.VipLevelWithConfigs, member, bets[member.VipMember.UserId])
-						if err != nil {
-							return
-						}
-						if !retent {
-							continue
-						}
-					}
-					for i := int(member.CurrentLevel.Level); i < len(vipConfig.VipLevelWithConfigs); i++ {
-						nextLevel := vipConfig.VipLevelWithConfigs[i]
-						promoted, err := l.levelPromotion(nextLevel, member, deposits[member.VipMember.UserId], calculateBets[member.VipMember.UserId])
-						if err != nil {
-							return
-						}
-						if !promoted {
-							break
-						}
-					}
-				}
 			}
-			nonVipMember := make([]*userGroup.VipMemberWithLevelAndConfig, 0, len(ListUserIdsResp.UserIds))
-			for _, id := range ListUserIdsResp.UserIds {
-				if !vipMemberIds[id] {
-					nonVipMember = append(nonVipMember, &userGroup.VipMemberWithLevelAndConfig{
-						VipMember: &userGroup.VipMember{
-							UserId:        id,
-							CompanyId:     company.Company.User.Id,
-							TotalDeposit:  "0",
-							TotalCashFlow: "0",
-							DowngradeAt:   company.Company.User.CreateTime,
-						},
-					})
-				}
-			}
-			if len(nonVipMember) == 0 {
-				return
-			}
-
-			deposit, err := l.getUserDeposit(nonVipMember, exchangeRate)
-			if err != nil {
-				return
-			}
-			bet, err := l.getUserBetAmount(nonVipMember, exchangeRate, base.Downgrade)
-			if err != nil {
-				return
-			}
-
-			for _, member := range nonVipMember {
-				for i := 0; i < len(vipConfig.VipLevelWithConfigs); i++ {
-					nextLevel := vipConfig.VipLevelWithConfigs[i]
-					logx.WithContext(l.ctx).Infof("VipLevelChange for member(%v) to level(%v)", member, nextLevel)
-					promoted, err := l.levelPromotion(nextLevel, member, deposit[member.VipMember.UserId], bet[member.VipMember.UserId])
-					if err != nil {
-						return
-					}
-					if !promoted {
-						break
-					}
-				}
-			}
-		}()
+		}
 	}
+	return vipMemberIds, nil
+}
+
+// 处理非VIP会员
+func (l *vipLogic) processNonVipMembers(company *users.Company, vipConfig *userGroup.ListVipConfigResponse,
+	userIds []int64, vipMemberIds map[int64]bool, exchangeRate map[string]decimal.Decimal) error {
+
+	nonVipMembers := make([]*userGroup.VipMemberWithLevelAndConfig, 0, len(userIds))
+
+	// 构建非VIP会员列表
+	for _, id := range userIds {
+		if !vipMemberIds[id] {
+			nonVipMembers = append(nonVipMembers, &userGroup.VipMemberWithLevelAndConfig{
+				VipMember: &userGroup.VipMember{
+					UserId:        id,
+					CompanyId:     company.User.Id,
+					TotalDeposit:  "0",
+					TotalCashFlow: "0",
+					DowngradeAt:   company.User.CreateTime,
+				},
+			})
+		}
+	}
+
+	if len(nonVipMembers) == 0 {
+		return nil
+	}
+
+	// 获取非VIP会员的存款和投注金额
+	deposit, err := l.getUserDeposit(nonVipMembers, exchangeRate)
+	if err != nil {
+		return err
+	}
+
+	bet, err := l.getUserBetAmount(nonVipMembers, exchangeRate, base.Downgrade)
+	if err != nil {
+		return err
+	}
+
+	// 处理非VIP会员等级
+	for _, member := range nonVipMembers {
+		for i := 0; i < len(vipConfig.VipLevelWithConfigs); i++ {
+			nextLevel := vipConfig.VipLevelWithConfigs[i]
+			promoted, err := l.levelPromotion(nextLevel, member,
+				deposit[member.VipMember.UserId], bet[member.VipMember.UserId])
+			if err != nil || !promoted {
+				break
+			}
+		}
+	}
+	return nil
 }
 
 func (l *vipLogic) levelRetention(vipConfigs []*userGroup.VipLevelWithConfig, member *userGroup.VipMemberWithLevelAndConfig, betAmount decimal.Decimal) (bool, error) {
