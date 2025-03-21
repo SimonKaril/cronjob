@@ -8,16 +8,13 @@ import (
 
 func Start(ctx *svc.ServiceContext) {
 
-	// 会员vip相关任务
 	c := task.NewCronTask(ctx)
+	// 会员vip相关任务
 	task.MemberVipTask(c)
-	c.Start()
-
 	// 根据公司的时区重置信用模式的会员的余额
-	d := task.NewCronTask(ctx)
-	task.BalanceResetTask(d)
-	d.Start()
-
+	task.BalanceResetTask(c)
+	// 其他任务可继续添加task
+	c.Start()
 	logx.Infof("cronjob started successfully")
 	select {}
 }
