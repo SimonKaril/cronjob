@@ -1,6 +1,7 @@
 package svc
 
 import (
+	"git.168tzi.com/cash/common/protocol/finance"
 	"git.168tzi.com/cash/cronjob/internal/config"
 	"sync"
 
@@ -33,6 +34,10 @@ type RpcClient struct {
 	cashFlowCli zrpc.Client
 	cashFlowCfg zrpc.RpcClientConf
 	cashFlowMtx *sync.Mutex
+
+	financeCli zrpc.Client
+	financeCfg zrpc.RpcClientConf
+	financeMtx *sync.Mutex
 }
 
 func newRpcClient(c config.Config) RpcClient {
@@ -56,6 +61,10 @@ func newRpcClient(c config.Config) RpcClient {
 		currencyCfg: c.CurrencyRpc,
 		currencyMtx: new(sync.Mutex),
 		currencyCli: nil,
+
+		financeCfg: c.FinanceRpc,
+		financeMtx: new(sync.Mutex),
+		financeCli: nil,
 	}
 }
 
@@ -127,4 +136,18 @@ func (r *RpcClient) CashFlowRpcClient() cashFlow.CashFlowClient {
 		}
 	}
 	return cashFlow.NewCashFlowClient(r.cashFlowCli.Conn())
+}
+
+func (r *RpcClient) FinanceRpcClient() finance.FinanceClient {
+	r.financeMtx.Lock()
+	defer r.financeMtx.Unlock()
+	if r.financeCli == nil {
+		cli, err := zrpc.NewClient(r.financeCfg)
+		if err != nil {
+			logx.Errorf("init finance rpc client err(%+v)", err)
+		} else {
+			r.financeCli = cli
+		}
+	}
+	return finance.NewFinanceClient(r.financeCli.Conn())
 }
