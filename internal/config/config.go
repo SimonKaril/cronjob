@@ -9,6 +9,8 @@ type CronjobInterval struct {
 	VipLevelChangeInterval       string
 	CashbackDistributionInterval string
 	VipPromotionBonusInterval    string
+	BalanceResetCheckInterval    string
+	CompanyTimeZoneHourClock     int
 }
 
 type Config struct {
@@ -23,4 +25,5 @@ type Config struct {
 	UserGroupRpc zrpc.RpcClientConf
 	CashFlowRpc  zrpc.RpcClientConf
 	CurrencyRpc  zrpc.RpcClientConf
+	FinanceRpc   zrpc.RpcClientConf
 }

@@ -12,6 +12,8 @@ CronjobInterval:
   VipLevelChangeInterval: "0 0 * * *"
   CashbackDistributionInterval: "*/10 * * * *"
   VipPromotionBonusInterval: "*/10 * * * *"
+  BalanceResetCheckInterval: "0 0 * * * *"  // 每小时执行检查
+  CompanyTimeZoneHourClock: 0   // 填写0-23数值
 
 Telemetry:
   Name: cash.cronjob
