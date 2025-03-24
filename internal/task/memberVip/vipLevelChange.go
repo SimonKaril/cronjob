@@ -32,12 +32,11 @@ func (l *vipLogic) VipLevelChange(timezone string) {
 	}
 	// 遍历公司
 	for _, company := range companies.ElementList {
-		if company.Company.CompanyExtra.Timezone != timezone {
-			continue
+		if company.Company.CompanyExtra.Timezone == timezone {
+			logx.WithContext(l.ctx).Infof("processCompanyVipLevelChange for company(%s)", company.Company.User.Account)
+			// 处理公司Vip等级变更
+			go l.processCompanyVipLevelChange(company.Company)
 		}
-		logx.WithContext(l.ctx).Infof("processCompanyVipLevelChange for company(%s)", company.Company.User.Account)
-		// 处理公司Vip等级变更
-		go l.processCompanyVipLevelChange(company.Company)
 	}
 }
 
