@@ -306,8 +306,8 @@ func (l *vipLogic) levelPromotion(nextLevel *userGroup.VipLevelWithConfig, membe
 	vipMember := member.VipMember
 	vipMember.LevelUpdatedAt = now
 	vipMember.LevelMaintainAt = now
-	vipMember.TotalDeposit = decimal.Zero.String()
-	vipMember.TotalCashFlow = decimal.Zero.String()
+	vipMember.TotalDeposit = member.VipMember.TotalDeposit
+	vipMember.TotalCashFlow = member.VipMember.TotalCashFlow
 	if createVipRewardResp.BaseResp.Code != svcErr.SvcErrorExistRecord {
 		vipMember.HighestVipType = nextLevel.VipLevel.VipType
 	}
