@@ -6,11 +6,12 @@ import (
 )
 
 type CronjobInterval struct {
-	VipLevelChangeInterval       string
-	CashbackDistributionInterval string
-	VipPromotionBonusInterval    string
-	BalanceResetCheckInterval    string
-	CompanyTimeZoneHourClock     int
+	VipLevelChangeInterval              string
+	CashbackDistributionInterval        string
+	VipPromotionBonusInterval           string
+	BalanceResetCheckIntervalForTesting string
+	BalanceResetCheckInterval           string
+	CompanyTimeZoneHourClock            int
 }
 
 type Config struct {

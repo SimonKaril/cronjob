@@ -22,7 +22,7 @@ func NewBalanceResetLogic(svcCtx *svc.ServiceContext) *Logic {
 	}
 }
 
-func (l *Logic) ResetBalanceProcess() []*users.CompanyElementInfo {
+func (l *Logic) ListCompanyElementInfo() []*users.CompanyElementInfo {
 	// 1. 获取全平台公司列表
 	companies, err := l.svcCtx.RpcCli.UserRpcClient().GetCompanyList(l.ctx, &users.GetCompanyListRequest{})
 	if err != nil {
@@ -37,7 +37,7 @@ func (l *Logic) ResetBalanceProcess() []*users.CompanyElementInfo {
 	return companies.ElementList
 }
 
-func (l *Logic) ExecResetBalance(company *users.CompanyElementInfo) {
+func (l *Logic) ExecResetBalanceTask(company *users.CompanyElementInfo) {
 	var compIdList []int64
 	compIdList = append(compIdList, company.Company.CompanyExtra.Id)
 	memberList, err := l.svcCtx.RpcCli.UserRpcClient().ListAllMember(l.ctx, &users.ListAllMemberRequest{CompanyId: compIdList})
