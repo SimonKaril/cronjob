@@ -30,6 +30,7 @@ func (l *vipLogic) VipLevelChange(timezone string) {
 		logx.WithContext(l.ctx).Errorf("GetCompanyList failed: %v", companies.BaseResp.Message)
 		return
 	}
+	logx.WithContext(l.ctx).Infof("GetCompanyList Length: %d", len(companies.ElementList))
 	// 遍历公司
 	for _, company := range companies.ElementList {
 		if company.Company.CompanyExtra.Timezone == timezone {
@@ -183,6 +184,8 @@ func (l *vipLogic) processNonVipMembers(company *users.Company, vipConfig *userG
 	if len(nonVipMembers) == 0 {
 		return nil
 	}
+
+	logx.WithContext(l.ctx).Infof("processNonVipMembers for company(%s) nonVipMembers Length(%d)", company.User.Account, len(nonVipMembers))
 
 	// 获取非VIP会员的存款和投注金额
 	deposit, err := l.getUserDeposit(nonVipMembers, exchangeRate)
