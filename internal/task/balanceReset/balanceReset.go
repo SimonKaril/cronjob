@@ -40,14 +40,15 @@ func (l *Logic) ListCompanyElementInfo() []*users.CompanyElementInfo {
 }
 
 func (l *Logic) ExecResetBalanceTask(company *users.CompanyElementInfo) {
-	if company == nil || company.Company.CompanyExtra.Id <= 0 {
+	if company == nil || company.Company.User.CompanyId <= 0 {
 		logx.WithContext(l.ctx).Errorf("ExecResetBalanceTask Check Param Error")
 		return
 	}
+	logx.WithContext(l.ctx).Infof("ExecResetBalanceTask Check Param Ok, companyId=%v", company.Company.User.CompanyId)
 
-	memberIdsList, err := l.svcCtx.RpcCli.UserRpcClient().ListCreditMemberIdsByCompany(l.ctx, &users.ListCreditMemberIdsByCompanyRequest{CompanyId: company.Company.CompanyExtra.Id})
+	memberIdsList, err := l.svcCtx.RpcCli.UserRpcClient().ListCreditMemberIdsByCompany(l.ctx, &users.ListCreditMemberIdsByCompanyRequest{CompanyId: company.Company.User.CompanyId})
 	if err != nil {
-		logx.WithContext(l.ctx).Errorf("ExecResetBalanceTask rpc ListCreditMemberIdsByCompany, companyId=%v, err=%v", company.Company.CompanyExtra.Id, err)
+		logx.WithContext(l.ctx).Errorf("ExecResetBalanceTask rpc ListCreditMemberIdsByCompany, companyId=%v, err=%v", company.Company.User.CompanyId, err)
 		return
 	}
 
@@ -62,7 +63,7 @@ func (l *Logic) ExecResetBalanceTask(company *users.CompanyElementInfo) {
 	}
 
 	// 重置信用模式的会员余额
-	logx.WithContext(l.ctx).Infof("ExecResetBalanceTask rpc BatchListUserWallet, len(list)=%v", len(List.WalletList))
+	logx.WithContext(l.ctx).Infof("ExecResetBalanceTask rpc BatchListUserWallet, len(WalletList)=%v", len(List.WalletList))
 	for _, wallet := range List.WalletList {
 		if (wallet.QuotaMode != finance.WalletQuotaMode_QuotaMode_Credit) || (!wallet.IsCredit) || (wallet.Type != finance.WalletType_Cash) {
 			continue
