@@ -41,7 +41,7 @@ func (l *Logic) ListCompanyElementInfo() []*users.CompanyElementInfo {
 
 func (l *Logic) ExecResetBalanceTask(company *users.CompanyElementInfo) {
 	if company == nil || company.Company.CompanyExtra.Id <= 0 {
-		logx.WithContext(l.ctx).Errorf("ExecResetBalanceTask Param Error")
+		logx.WithContext(l.ctx).Errorf("ExecResetBalanceTask Check Param Error")
 		return
 	}
 
@@ -62,12 +62,12 @@ func (l *Logic) ExecResetBalanceTask(company *users.CompanyElementInfo) {
 	}
 
 	// 重置信用模式的会员余额
-	logx.WithContext(l.ctx).Infof("ExecResetBalanceTask List.WalletList, len(list)=%v", len(List.WalletList))
+	logx.WithContext(l.ctx).Infof("ExecResetBalanceTask rpc BatchListUserWallet, len(list)=%v", len(List.WalletList))
 	for _, wallet := range List.WalletList {
 		if (wallet.QuotaMode != finance.WalletQuotaMode_QuotaMode_Credit) || (!wallet.IsCredit) || (wallet.Type != finance.WalletType_Cash) {
 			continue
 		}
-		logx.WithContext(l.ctx).Infof("ExecResetBalanceTask rpc Reset CashWallet Balance, UserId=%v, Currency=%v, WalletType=%v", wallet.UserId, wallet.Currency, wallet.Type)
+		logx.WithContext(l.ctx).Infof("ExecResetBalanceTask List.WalletList, UserId=%v, Currency=%v, WalletType=%v", wallet.UserId, wallet.Currency, wallet.Type)
 
 		_, err = l.svcCtx.RpcCli.FinanceRpcClient().ResetWalletBalance(l.ctx, &finance.ResetWalletBalanceRequest{
 			UserId:     wallet.UserId,
@@ -75,7 +75,7 @@ func (l *Logic) ExecResetBalanceTask(company *users.CompanyElementInfo) {
 			WalletType: int32(finance.WalletType_Cash),
 		})
 		if err != nil {
-			logx.WithContext(l.ctx).Errorf("ExecResetBalanceTask rpc Reset CashWallet Balance[UserId=%v, Currency=%v, WalletType=%v] failed, error=%v",
+			logx.WithContext(l.ctx).Errorf("ExecResetBalanceTask rpc ResetWalletBalance[UserId=%v, Currency=%v, WalletType=%v] failed, error=%v",
 				wallet.UserId, wallet.Currency, wallet.Type, err)
 			return
 		}
