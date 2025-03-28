@@ -2,6 +2,7 @@ package task
 
 import (
 	"fmt"
+	"git.168tzi.com/cash/common/protocol/users"
 	"git.168tzi.com/cash/common/utils"
 	"git.168tzi.com/cash/cronjob/base"
 	"git.168tzi.com/cash/cronjob/internal/svc"
@@ -71,12 +72,13 @@ func BalanceResetTask(c *CronTask) {
 		_, err := c.AddFunc(c.ctx.Config.CronjobInterval.BalanceResetCheckIntervalForTesting, func() {
 			defer utils.LogPanic(false)
 			l := balanceReset.NewBalanceResetLogic(c.ctx)
-
 			companyList := l.ListCompanyElementInfo()
-			logx.Infof("BalanceResetTask trace, len(companyList)=%v, mode=%v", len(companyList), c.ctx.Config.Mode)
 
 			for _, company := range companyList {
-				l.ExecResetBalanceTask(company) // 无需按照公司的时区去做检查
+				if company.Company.User.CompanyMode == int32(users.CompanyMode_Credit) {
+					logx.Infof("BalanceResetTask trace, range companyList, companyId=%v, mode=%v", company.Company.User.CompanyId, c.ctx.Config.Mode)
+					l.ExecResetBalanceTask(company) // 无需按照公司的时区去做检查
+				}
 			}
 		})
 		if err != nil {
@@ -94,15 +96,17 @@ func BalanceResetTask(c *CronTask) {
 			logx.Infof("BalanceResetTask trace, mode=%v, len(companyList)=%v", c.ctx.Config.Mode, len(companyList))
 
 			for _, company := range companyList {
-				companyZone, _ := time.LoadLocation(company.Company.CompanyExtra.Timezone)
-				hours, _, _ := time.Now().In(companyZone).Clock()
+				if company.Company.User.CompanyMode == int32(users.CompanyMode_Credit) {
+					companyZone, _ := time.LoadLocation(company.Company.CompanyExtra.Timezone)
+					hours, _, _ := time.Now().In(companyZone).Clock()
 
-				if hours == c.ctx.Config.CronjobInterval.CompanyTimeZoneHourClock {
-					logx.Infof("BalanceResetTask trace [sysLoalTime=%v, mode=%v], [companyZone=%v, companyHours=%v]",
-						time.Now(), c.ctx.Config.Mode, companyZone, hours)
+					if hours == c.ctx.Config.CronjobInterval.CompanyTimeZoneHourClock {
+						logx.Infof("BalanceResetTask trace [sysLoalTime=%v, mode=%v], [companyZone=%v, companyHours=%v]",
+							time.Now(), c.ctx.Config.Mode, companyZone, hours)
 
-					// 为该公司所设置时区的时钟点，配置默认0点，需要执行该公司的余额重置操作
-					l.ExecResetBalanceTask(company)
+						// 为该公司所设置时区的时钟点，配置默认0点，需要执行该公司的余额重置操作
+						l.ExecResetBalanceTask(company)
+					}
 				}
 			}
 		})
