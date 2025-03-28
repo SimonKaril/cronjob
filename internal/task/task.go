@@ -65,6 +65,7 @@ func MemberVipTask(c *CronTask) {
 }
 
 func BalanceResetTask(c *CronTask) {
+	logx.Severef("BalanceResetTask trace, mode=%v", c.ctx.Config.Mode)
 	if c.ctx.Config.Mode == service.DevMode || c.ctx.Config.Mode == service.TestMode {
 		// 每间隔时长做一次重置操作，不区分公司
 		_, err := c.AddFunc(c.ctx.Config.CronjobInterval.BalanceResetCheckIntervalForTesting, func() {
@@ -72,13 +73,14 @@ func BalanceResetTask(c *CronTask) {
 			l := balanceReset.NewBalanceResetLogic(c.ctx)
 
 			companyList := l.ListCompanyElementInfo()
+			logx.Severef("BalanceResetTask trace, len(companyList)=%v, mode=%v", len(companyList), c.ctx.Config.Mode)
+
 			for _, company := range companyList {
-				// 无需按照公司的时区去做检查
-				l.ExecResetBalanceTask(company)
+				l.ExecResetBalanceTask(company) // 无需按照公司的时区去做检查
 			}
 		})
 		if err != nil {
-			logx.Severef("Test ResetBalanceProcess task error: %v", err)
+			logx.Severef("BalanceResetTask AddFunc failed, mode=%v, error: %v", c.ctx.Config.Mode, err)
 			panic(0)
 		}
 	} else {
@@ -89,17 +91,23 @@ func BalanceResetTask(c *CronTask) {
 
 			// 2. 获取公司的当前时区,将当前系统时间转换为对应公司所在时区
 			companyList := l.ListCompanyElementInfo()
+			logx.Severef("BalanceResetTask trace, mode=%v, len(companyList)=%v", c.ctx.Config.Mode, len(companyList))
+
 			for _, company := range companyList {
 				companyZone, _ := time.LoadLocation(company.Company.CompanyExtra.Timezone)
 				hours, _, _ := time.Now().In(companyZone).Clock()
+
 				if hours == c.ctx.Config.CronjobInterval.CompanyTimeZoneHourClock {
+					logx.Severef("BalanceResetTask trace [sysLoalTime=%v, mode=%v], [companyZone=%v, companyHours=%v]",
+						time.Now(), c.ctx.Config.Mode, companyZone, hours)
+
 					// 为该公司所设置时区的时钟点，配置默认0点，需要执行该公司的余额重置操作
 					l.ExecResetBalanceTask(company)
 				}
 			}
 		})
 		if err != nil {
-			logx.Severef("add ResetBalanceProcess task error: %v", err)
+			logx.Severef("BalanceResetTask AddFunc failed, mode=%v, error: %v", c.ctx.Config.Mode, err)
 			panic(0)
 		}
 	}
