@@ -56,7 +56,11 @@ func (l *Logic) ExecResetBalanceTask(companyId int64) {
 		logx.WithContext(l.ctx).Errorf("ExecResetBalanceTask rpc ListCreditMemberIdsByCompany, companyId=%v, err=%v", companyId, err)
 		return
 	}
-	logx.WithContext(l.ctx).Infof("ExecResetBalanceTask ListCreditMemberIdsByCompany, UserIds=%v", memberIdsList.UserIds)
+	if len(memberIdsList.UserIds) <= 0 {
+		logx.WithContext(l.ctx).Errorf("ExecResetBalanceTask ListCreditMemberIdsByCompany, companyId=%v, len(memberIdsList.UserIds)<=0", companyId)
+		return
+	}
+	logx.WithContext(l.ctx).Infof("ExecResetBalanceTask ListCreditMemberIdsByCompany, companyId=%v,UserIds=%v", companyId, memberIdsList.UserIds)
 
 	// 批量获取钱包列表
 	resWalletInfo, err := l.svcCtx.RpcCli.FinanceRpcClient().BatchListUserWallet(l.ctx, &finance.BatchListUserWalletRequest{
