@@ -51,8 +51,6 @@ func (l *Logic) ExecResetBalanceTask(companyId int64) {
 		logx.WithContext(l.ctx).Errorf("ExecResetBalanceTask Check Param Error")
 		return
 	}
-	logx.WithContext(l.ctx).Infof("ExecResetBalanceTask Check Param Ok, companyId=%v", companyId)
-
 	memberIdsList, err := l.svcCtx.RpcCli.UserRpcClient().ListCreditMemberIdsByCompany(l.ctx, &users.ListCreditMemberIdsByCompanyRequest{CompanyId: companyId})
 	if err != nil {
 		logx.WithContext(l.ctx).Errorf("ListCreditMemberIdsByCompany: companyId=%v, err=%v", companyId, err)
@@ -81,23 +79,18 @@ func (l *Logic) ExecResetBalanceTask(companyId int64) {
 			logx.WithContext(l.ctx).Errorf("ListUserWallet:len(wallets.WalletList)=0 error")
 			continue
 		}
-		// 重置信用模式的会员余额
-		for _, wallet := range wallets.WalletList {
-			logx.WithContext(l.ctx).Infof("ExecResetBalanceTask wallet.QuotaMode=%v, wallet.IsCredit=%v, wallet.Id=%v", wallet.QuotaMode, wallet.IsCredit, wallet.UserId, wallet.Id)
-			if (wallet.QuotaMode != finance.WalletQuotaMode_QuotaMode_Credit) || (!wallet.IsCredit) {
-				continue
-			}
-			_, err = l.svcCtx.RpcCli.FinanceRpcClient().ResetWalletBalance(l.ctx, &finance.ResetWalletBalanceRequest{
-				UserId:     wallet.UserId,
-				Currency:   wallet.Currency,
-				WalletType: int32(finance.WalletType_Cash),
-			})
-			if err != nil {
-				logx.WithContext(l.ctx).Errorf("ResetWalletBalance failed, Param UserId=%v, Currency=%v, WalletId=%v, error=%v",
-					wallet.UserId, wallet.Currency, wallet.Id, err)
-				return
-			}
-			logx.WithContext(l.ctx).Infof("ResetWalletBalance Ok, UserId=%v, Currency=%v, WalletId=%v", wallet.UserId, wallet.Currency, wallet.Id)
+
+		// 批量重置信用模式的会员余额
+		_, err = l.svcCtx.RpcCli.FinanceRpcClient().ResetWalletBalance(l.ctx, &finance.ResetWalletBalanceRequest{
+			UserId:     memberId,
+			Currency:   "",
+			WalletType: int32(finance.WalletType_Cash),
+		})
+
+		if err != nil {
+			logx.WithContext(l.ctx).Errorf("ResetWalletBalance failed, Param memberId=%v, error=%v", memberId, err)
+			return
 		}
+		logx.WithContext(l.ctx).Infof("ResetWalletBalance Ok, UserId=%v", memberId)
 	}
 }
