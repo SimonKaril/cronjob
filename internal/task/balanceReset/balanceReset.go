@@ -64,32 +64,14 @@ func (l *Logic) ExecResetBalanceTask(companyId int64) {
 
 	// 遍历并执行信用余额重置
 	for _, memberId := range memberIdsList.UserIds {
-		wallets, err := l.svcCtx.RpcCli.FinanceRpcClient().ListUserWallet(l.ctx, &finance.ListUserWalletRequest{
-			UserId:   memberId,
-			Currency: "",
-			Type:     finance.WalletType_Cash,
-			GameId:   0,
-		})
-		if err != nil {
-			logx.WithContext(l.ctx).Errorf("ListUserWallet: memberId=%v, err=%v", memberId, err)
-			return
-		}
-
-		if len(wallets.WalletList) <= 0 {
-			logx.WithContext(l.ctx).Errorf("ListUserWallet:len(wallets.WalletList)=0 error")
-			continue
-		}
-
 		// 批量重置信用模式的会员余额
 		_, err = l.svcCtx.RpcCli.FinanceRpcClient().ResetWalletBalance(l.ctx, &finance.ResetWalletBalanceRequest{
 			UserId:     memberId,
 			Currency:   "",
 			WalletType: int32(finance.WalletType_Cash),
 		})
-
 		if err != nil {
-			logx.WithContext(l.ctx).Errorf("ResetWalletBalance failed, Param memberId=%v, error=%v", memberId, err)
-			return
+			logx.WithContext(l.ctx).Errorf("ResetWalletBalance Error, Param memberId=%v, error=%v", memberId, err)
 		}
 		logx.WithContext(l.ctx).Infof("ResetWalletBalance Ok, UserId=%v", memberId)
 	}
