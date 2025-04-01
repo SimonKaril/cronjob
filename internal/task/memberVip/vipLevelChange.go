@@ -120,6 +120,7 @@ func (l *vipLogic) processVipMembers(company *users.Company, vipConfig *userGrou
 			return nil, errors.New(resp.BaseResp.Message)
 		}
 		logx.WithContext(l.ctx).Infof("Recv VipMember with page(%d) and pageSize(%d)", resp.Pagination.Page, resp.Pagination.PageSize)
+		// 保级流水
 		bets, err := l.getUserBetAmount(resp.VipMembers, exchangeRate, base.Maintain)
 		if err != nil {
 			return nil, err
@@ -130,10 +131,12 @@ func (l *vipLogic) processVipMembers(company *users.Company, vipConfig *userGrou
 				resp.VipMembers[i].VipMember.DowngradeAt = company.User.CreateTime
 			}
 		}
+		// 累积充值
 		deposits, err := l.getUserDeposit(resp.VipMembers, exchangeRate)
 		if err != nil {
 			return nil, err
 		}
+		// 累积流水
 		calculateBets, err := l.getUserBetAmount(resp.VipMembers, exchangeRate, base.Downgrade)
 		if err != nil {
 			return nil, err
@@ -374,16 +377,18 @@ func (l *vipLogic) getUserBetAmount(members []*userGroup.VipMemberWithLevelAndCo
 		UserList: make([]*games.BetUserList, 0, len(members)),
 	}
 	for _, member := range members {
-		var start int64
+		var start, end int64
 		if startTime == base.Maintain {
 			start = member.VipMember.LevelMaintainAt
+			end = l.getMaintainEndTime(member.VipMember.LevelMaintainAt, member.VipLevelConfig.MaintainPeriod)
 		} else if startTime == base.Downgrade {
 			start = member.VipMember.DowngradeAt
+			end = l.nowTime
 		}
 		betAmountReq.UserList = append(betAmountReq.UserList, &games.BetUserList{
 			UserId:         member.VipMember.UserId,
 			StartTimeStamp: start,
-			EndTimeStamp:   l.nowTime,
+			EndTimeStamp:   end,
 		})
 	}
 	betAmountResp, err := l.svcCtx.RpcCli.GamesRpcClient().SumValidBetAmountByUnionAll(l.ctx, betAmountReq)
@@ -476,4 +481,35 @@ func (l *vipLogic) getExchangeRate(company *users.Company) (map[string]decimal.D
 		exchangeRate[v.TargetCurrency] = decimal.RequireFromString(v.ExchangeRate)
 	}
 	return exchangeRate, nil
+}
+
+func (l *vipLogic) getMaintainEndTime(levelMaintainAt int64, maintainPeriod uint32) int64 {
+	maintainTime := int64(maintainPeriod * 24 * 60 * 60 * 1000)
+	if l.svcCtx.Config.Mode == service.DevMode || l.svcCtx.Config.Mode == service.TestMode {
+		maintainTime = int64(maintainPeriod * 10 * 60 * 1000)
+	}
+	maintainTime += levelMaintainAt
+	maintainDate := time.Unix(0, maintainTime*int64(time.Millisecond))
+	if maintainDate.Nanosecond() == 0 {
+		return maintainTime
+	}
+	if l.svcCtx.Config.Mode != service.DevMode && l.svcCtx.Config.Mode != service.TestMode {
+		// 生产环境下，调整到下一个整天的边界
+		nextDay := maintainDate.AddDate(0, 0, 1)
+		return nextDay.UnixMilli()
+	}
+	// 开发环境下，调整到下一个10分钟边界
+	// 计算下一个整10分钟的分钟数
+	nextMinuteBoundary := ((maintainDate.Minute() / 10) + 1) * 10
+	// 构造下一个10分钟边界的时间
+	nextTenMinutes := time.Date(maintainDate.Year(), maintainDate.Month(), maintainDate.Day(),
+		maintainDate.Hour(), nextMinuteBoundary, 0, 0, maintainDate.Location())
+
+	// 如果下一个10分钟时间点跨小时了
+	if nextTenMinutes.Minute() == 0 {
+		nextTenMinutes = time.Date(maintainDate.Year(), maintainDate.Month(), maintainDate.Day(),
+			maintainDate.Hour()+1, 0, 0, 0, maintainDate.Location())
+	}
+
+	return nextTenMinutes.UnixMilli()
 }
