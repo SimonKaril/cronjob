@@ -76,3 +76,10 @@ CurrencyRpc:
       - localhost:2379
     Key: cash.currency.rpc
   Timeout: 5000 # 5秒
+
+FinanceRpc:
+  Etcd:
+    Hosts:
+      - localhost:2379
+    Key: cash.finance.rpc
+  Timeout: 5000 # 5秒
