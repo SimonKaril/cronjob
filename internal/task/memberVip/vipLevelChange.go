@@ -6,6 +6,7 @@ import (
 	"git.168tzi.com/cash/cronjob/base"
 	"github.com/zeromicro/go-zero/core/service"
 	"io"
+	"sync"
 	"time"
 
 	"git.168tzi.com/cash/common/protocol/cashFlow"
@@ -19,6 +20,8 @@ import (
 	"github.com/zeromicro/go-zero/core/logx"
 )
 
+const concurrentLimit = 3
+
 func (l *vipLogic) VipLevelChange(timezone string) {
 	// 获取全平台公司列表
 	companies, err := l.svcCtx.RpcCli.UserRpcClient().GetCompanyList(l.ctx, &users.GetCompanyListRequest{})
@@ -30,14 +33,26 @@ func (l *vipLogic) VipLevelChange(timezone string) {
 		logx.WithContext(l.ctx).Errorf("GetCompanyList failed: %v", companies.BaseResp.Message)
 		return
 	}
+	var wg sync.WaitGroup
+	semaphore := make(chan struct{}, concurrentLimit) // 限制并发数为3
 	// 遍历公司
 	for _, company := range companies.ElementList {
 		if company.Company.CompanyExtra.Timezone == timezone {
+			wg.Add(1)
+			semaphore <- struct{}{} // 获取一个信号量, 限制并发数
 			logx.WithContext(l.ctx).Infof("processCompanyVipLevelChange for company(%s)", company.Company.User.Account)
 			// 处理公司Vip等级变更
-			go l.processCompanyVipLevelChange(company.Company)
+			go func(comp *users.Company) {
+				defer func() {
+					<-semaphore // 释放信号量
+					wg.Done()   // 完成任务
+				}()
+				l.processCompanyVipLevelChange(comp)
+			}(company.Company)
 		}
 	}
+
+	wg.Wait() // 等待所有任务完成
 }
 
 func (l *vipLogic) processCompanyVipLevelChange(company *users.Company) {
