@@ -28,27 +28,43 @@ func (l *vipLogic) CashbackDistribution() {
 		return
 	}
 
-	for _, company := range companies.ElementList {
-		// 2. 按公司分批获取未派发的返现记录
-		cashbackList, err := l.listCashbackRecord(company.Company)
-		if err != nil || len(cashbackList) == 0 {
-			continue
-		}
+	if len(companies.ElementList) == 0 {
+		logx.WithContext(l.ctx).Infof("GetCompanyList no company")
+		return
+	}
 
-		// 3. 获取公司汇率
+	companyList := make([]int64, len(companies.ElementList))
+	for i, company := range companies.ElementList {
+		companyList[i] = company.Company.User.Id
+	}
+
+	cashbackList, err := l.listCashbackRecord(companyList)
+	if err != nil || len(cashbackList) == 0 {
+		logx.WithContext(l.ctx).Infof("listCashbackRecord failed: %v cashbackList %v", err, len(cashbackList))
+		return
+	}
+
+	for _, company := range companies.ElementList {
+
+		// 获取公司汇率
 		rates, err := l.listRate(company)
 		if err != nil {
 			continue
 		}
 
-		// 4. 转化为用户最近充值的币种
+		// 转化为用户最近充值的币种
 		// 批量获取用户最近充值的币种
-		userIds := make([]int64, 0, len(cashbackList))
-		for _, cashback := range cashbackList {
+		cashbacks := cashbackList[company.Company.User.Id]
+		if len(cashbacks) == 0 {
+			logx.WithContext(l.ctx).Infof("listCashbackRecord no cashbackList for company(%v)", company.Company.User.Id)
+			continue
+		}
+		userIds := make([]int64, 0, len(cashbacks))
+		for _, cashback := range cashbacks {
 			userIds = append(userIds, cashback.UserId)
 		}
 
-		logx.WithContext(l.ctx).Infof("listCashbackRecord cashbackList‘userIds: %v", userIds)
+		logx.WithContext(l.ctx).Infof("listCashbackRecord cashbackList userIds: %v", userIds)
 
 		currencies, err := l.getUserLastDepositCurrency(userIds)
 		if err != nil {
@@ -56,7 +72,7 @@ func (l *vipLogic) CashbackDistribution() {
 		}
 
 		// 5. 派发返现
-		for _, cashback := range cashbackList {
+		for _, cashback := range cashbacks {
 			userCurrency := currencies[cashback.UserId]
 			if !slices.Contains(company.Company.User.OpenCurrency, userCurrency) { // 用户最近充值币种不在公司开放币种范围内, 需转成公司默认币种
 				userCurrency = company.Company.User.DefaultCurrency
@@ -132,9 +148,9 @@ func (l *vipLogic) cashbackDistribution(cashback *userGroup.CashbackRecord, rate
 }
 
 // 获取未派发的返现记录
-func (l *vipLogic) listCashbackRecord(company *users.Company) ([]*userGroup.CashbackRecord, error) {
+func (l *vipLogic) listCashbackRecord(company []int64) (map[int64][]*userGroup.CashbackRecord, error) {
 	cashbackList, err := l.svcCtx.RpcCli.MemberVipRpcClient().ListCashbackRecord(l.ctx, &userGroup.ListCashbackRecordRequest{
-		CompanyId: []int64{company.User.Id},
+		CompanyId: company,
 		Claimed:   new(bool),
 	})
 
@@ -152,7 +168,16 @@ func (l *vipLogic) listCashbackRecord(company *users.Company) ([]*userGroup.Cash
 		return nil, nil
 	}
 
-	return cashbackList.CashbackRecords, nil
+	// 处理返回的返现记录
+	res := make(map[int64][]*userGroup.CashbackRecord)
+	for _, cashback := range cashbackList.CashbackRecords {
+		if _, ok := res[cashback.CompanyId]; !ok {
+			res[cashback.CompanyId] = make([]*userGroup.CashbackRecord, 0)
+		}
+		res[cashback.CompanyId] = append(res[cashback.CompanyId], cashback)
+	}
+
+	return res, nil
 }
 
 // 发送返现到kafka
