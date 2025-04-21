@@ -2,12 +2,13 @@ package memberVip
 
 import (
 	"errors"
-	"git.168tzi.com/cash/common/metadata"
-	"git.168tzi.com/cash/cronjob/base"
-	"github.com/zeromicro/go-zero/core/service"
 	"io"
 	"sync"
 	"time"
+
+	"git.168tzi.com/cash/common/metadata"
+	"git.168tzi.com/cash/cronjob/base"
+	"github.com/zeromicro/go-zero/core/service"
 
 	"git.168tzi.com/cash/common/protocol/cashFlow"
 	"git.168tzi.com/cash/common/protocol/currency"
@@ -57,7 +58,7 @@ func (l *vipLogic) VipLevelChange(timezone string) {
 
 func (l *vipLogic) processCompanyVipLevelChange(company *users.Company) {
 	// 获取公司Vip配置
-	vipConfig, err := l.svcCtx.RpcCli.MemberVipRpcClient().ListVipConfig(l.ctx, &userGroup.ListVipConfigRequest{CompanyId: company.User.Id})
+	vipConfig, err := l.svcCtx.RpcCli.MemberVipRpcClient().ListVipConfig(l.ctx, &userGroup.ListVipConfigRequest{CompanyId: company.User.Id, ContainMemberNum: false})
 	if err != nil {
 		logx.WithContext(l.ctx).Errorf("ListVipConfig err req(%v) err(%v): %v", company.User.Id, err)
 		return

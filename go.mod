@@ -3,7 +3,7 @@ module git.168tzi.com/cash/cronjob
 go 1.22
 
 require (
-	git.168tzi.com/cash/common v1.1.41-0.20250328085040-053f7880b20c
+	git.168tzi.com/cash/common v1.1.41-0.20250417013334-d7b9dc5fc3e9
 	github.com/pkg/errors v0.9.1
 	github.com/robfig/cron/v3 v3.0.1
 	github.com/shopspring/decimal v1.4.0
