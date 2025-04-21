@@ -29,23 +29,38 @@ func (l *vipLogic) VipPromotionBonus() {
 		return
 	}
 
+	if len(companies.ElementList) == 0 {
+		logx.WithContext(l.ctx).Infof("GetCompanyList no company")
+		return
+	}
+
+	companyList := make([]int64, len(companies.ElementList))
+	for i, company := range companies.ElementList {
+		companyList[i] = company.Company.User.Id
+	}
+
+	bonusList, err := l.listVipReward(companyList)
+	if err != nil || len(bonusList) == 0 {
+		logx.WithContext(l.ctx).Infof("listVipReward failed: %v bonusList %v", err, len(bonusList))
+		return
+	}
+
 	// 2. 按公司分批获取未派发的晋级彩金记录
 	for _, company := range companies.ElementList {
-		logx.WithContext(l.ctx).Infof("VipPromotionBonus for company(%v)", company.Company)
-		bonusList, err := l.listVipReward(company.Company)
-		if err != nil || len(bonusList) == 0 {
-			continue
-		}
-
 		// 3. 获取公司汇率
 		rates, err := l.listRate(company)
 		if err != nil {
 			continue
 		}
 
+		bonus := bonusList[company.Company.User.Id]
+		if len(bonus) == 0 {
+			logx.WithContext(l.ctx).Infof("listVipReward no bonusList for company(%v)", company.Company.User.Id)
+			continue
+		}
 		// 4. 批量获取用户最近充值的币种
-		userIds := make([]int64, 0, len(bonusList))
-		for _, b := range bonusList {
+		userIds := make([]int64, 0, len(bonus))
+		for _, b := range bonus {
 			userIds = append(userIds, b.UserId)
 		}
 		currencies, err := l.getUserLastDepositCurrency(userIds)
@@ -53,7 +68,7 @@ func (l *vipLogic) VipPromotionBonus() {
 			continue
 		}
 		// 5. 派发晋级彩金
-		for _, reward := range bonusList {
+		for _, reward := range bonus {
 			userCurrency := currencies[reward.UserId]
 			if !slices.Contains(company.Company.User.OpenCurrency, userCurrency) { // 用户最近充值币种不在公司开放币种范围内, 需转成公司默认币种
 				userCurrency = company.Company.User.DefaultCurrency
@@ -64,9 +79,9 @@ func (l *vipLogic) VipPromotionBonus() {
 }
 
 // 列出晋级彩金记录
-func (l *vipLogic) listVipReward(company *users.Company) ([]*userGroup.VipReward, error) {
+func (l *vipLogic) listVipReward(company []int64) (map[int64][]*userGroup.VipReward, error) {
 	vipRewardList, err := l.svcCtx.RpcCli.MemberVipRpcClient().ListVipReward(l.ctx, &userGroup.ListVipRewardRequest{
-		CompanyId: []int64{company.User.Id},
+		CompanyId: company,
 		Claimed:   new(bool),
 	})
 	if err != nil {
@@ -79,7 +94,21 @@ func (l *vipLogic) listVipReward(company *users.Company) ([]*userGroup.VipReward
 		return nil, errors.New(vipRewardList.BaseResp.Message)
 	}
 
-	return vipRewardList.VipRewards, nil
+	if len(vipRewardList.VipRewards) == 0 {
+		logx.WithContext(l.ctx).Infof("ListVipReward no data for company(%v)", company)
+		return nil, nil
+	}
+
+	// 按公司分组
+	vipRewardMap := make(map[int64][]*userGroup.VipReward)
+	for _, reward := range vipRewardList.VipRewards {
+		if _, ok := vipRewardMap[reward.CompanyId]; !ok {
+			vipRewardMap[reward.CompanyId] = make([]*userGroup.VipReward, 0)
+		}
+		vipRewardMap[reward.CompanyId] = append(vipRewardMap[reward.CompanyId], reward)
+	}
+
+	return vipRewardMap, nil
 }
 
 // 派发晋级彩金
