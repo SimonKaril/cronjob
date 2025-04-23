@@ -230,9 +230,9 @@ func (l *vipLogic) processNonVipMembers(company *users.Company, vipConfig *userG
 func (l *vipLogic) levelRetention(vipConfigs []*userGroup.VipLevelWithConfig, member *userGroup.VipMemberWithLevelAndConfig, betAmount decimal.Decimal) (bool, error) {
 	vipLevelConfig := member.VipLevelConfig
 	startTimeStamp := member.VipMember.LevelMaintainAt
-	maintainPeriod := int64((vipLevelConfig.MaintainPeriod * 24 * 60) * 60 * 1000)
+	maintainPeriod := int64(vipLevelConfig.MaintainPeriod) * 24 * 60 * 60 * 1000
 	if l.svcCtx.Config.Mode == service.DevMode || l.svcCtx.Config.Mode == service.TestMode {
-		maintainPeriod = int64((vipLevelConfig.MaintainPeriod * 10) * 60 * 1000) // 测试环境下10分钟为一天
+		maintainPeriod = int64(vipLevelConfig.MaintainPeriod) * 10 * 60 * 1000 // 测试环境下10分钟为一天
 	}
 	now := l.nowTime
 	// 如果保级周期已到，验证保级规则
@@ -395,7 +395,7 @@ func (l *vipLogic) getUserBetAmount(members []*userGroup.VipMemberWithLevelAndCo
 		var start, end int64
 		if startTime == base.Maintain {
 			start = member.VipMember.LevelMaintainAt
-			end = l.getMaintainEndTime(member.VipMember.LevelMaintainAt, member.VipLevelConfig.MaintainPeriod, timezone)
+			end = l.getMaintainEndTime(member.VipMember.LevelMaintainAt, int64(member.VipLevelConfig.MaintainPeriod), timezone)
 		} else if startTime == base.Downgrade {
 			start = member.VipMember.DowngradeAt
 			end = l.nowTime
@@ -498,10 +498,10 @@ func (l *vipLogic) getExchangeRate(company *users.Company) (map[string]decimal.D
 	return exchangeRate, nil
 }
 
-func (l *vipLogic) getMaintainEndTime(levelMaintainAt int64, maintainPeriod uint32, timezone string) int64 {
-	maintainTime := int64(maintainPeriod * 24 * 60 * 60 * 1000)
+func (l *vipLogic) getMaintainEndTime(levelMaintainAt int64, maintainPeriod int64, timezone string) int64 {
+	maintainTime := maintainPeriod * 24 * 60 * 60 * 1000
 	if l.svcCtx.Config.Mode == service.DevMode || l.svcCtx.Config.Mode == service.TestMode {
-		maintainTime = int64(maintainPeriod * 10 * 60 * 1000)
+		maintainTime = maintainPeriod * 10 * 60 * 1000
 	}
 	maintainTime += levelMaintainAt
 	loc, err := time.LoadLocation(timezone)
