@@ -3,7 +3,6 @@ package task
 import (
 	"fmt"
 	"git.168tzi.com/cash/common/utils"
-	"git.168tzi.com/cash/cronjob/base"
 	"git.168tzi.com/cash/cronjob/internal/svc"
 	"git.168tzi.com/cash/cronjob/internal/task/balanceReset"
 	"git.168tzi.com/cash/cronjob/internal/task/memberVip"
@@ -28,7 +27,7 @@ func NewCronTask(ctx *svc.ServiceContext) *CronTask {
 func MemberVipTask(c *CronTask) {
 
 	// 时区相关的任务
-	for _, tz := range base.Timezones {
+	for _, tz := range utils.AvailableTimezone {
 		// 会员晋级保级降级任务(每天凌晨12点)
 		_, err := c.AddFunc(fmt.Sprintf("CRON_TZ=%s %s", tz, c.ctx.Config.CronjobInterval.VipLevelChangeInterval), func() {
 			defer utils.LogPanic(false)
