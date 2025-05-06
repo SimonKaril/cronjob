@@ -27,7 +27,7 @@ func NewCronTask(ctx *svc.ServiceContext) *CronTask {
 func MemberVipTask(c *CronTask) {
 
 	// 时区相关的任务
-	for _, tz := range utils.AvailableTimezone {
+	for tz := range utils.AvailableTimezone {
 		// 会员晋级保级降级任务(每天凌晨12点)
 		_, err := c.AddFunc(fmt.Sprintf("CRON_TZ=%s %s", tz, c.ctx.Config.CronjobInterval.VipLevelChangeInterval), func() {
 			defer utils.LogPanic(false)
