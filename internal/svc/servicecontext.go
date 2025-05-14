@@ -7,6 +7,7 @@ import (
 	"git.168tzi.com/cash/cronjob/dao/db"
 	"git.168tzi.com/cash/cronjob/internal/config"
 	"github.com/zeromicro/go-zero/core/logx"
+	"go.temporal.io/sdk/client"
 )
 
 type DBOperator struct {
@@ -14,10 +15,11 @@ type DBOperator struct {
 }
 
 type ServiceContext struct {
-	Config     config.Config
-	RpcCli     RpcClient
-	Kafka      broker.Broker
-	DBOperator *DBOperator
+	Config      config.Config
+	RpcCli      RpcClient
+	Kafka       broker.Broker
+	DBOperator  *DBOperator
+	TemporalCli client.Client
 }
 
 func NewServiceContext(c config.Config) *ServiceContext {
@@ -46,10 +48,16 @@ func NewServiceContext(c config.Config) *ServiceContext {
 		VipLevelChangeRecordDao: db.NewVipMemberOpr(conn),
 	}
 
+	temporalCli, err := client.Dial(client.Options{
+		HostPort:  c.Temporal.Host,
+		Namespace: c.Temporal.Namespace,
+	})
+
 	return &ServiceContext{
-		Config:     c,
-		Kafka:      bk,
-		RpcCli:     newRpcClient(c),
-		DBOperator: dbOpr,
+		Config:      c,
+		Kafka:       bk,
+		RpcCli:      newRpcClient(c),
+		DBOperator:  dbOpr,
+		TemporalCli: temporalCli,
 	}
 }

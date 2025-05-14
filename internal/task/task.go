@@ -2,6 +2,8 @@ package task
 
 import (
 	"fmt"
+	"time"
+
 	"git.168tzi.com/cash/common/utils"
 	"git.168tzi.com/cash/cronjob/internal/svc"
 	"git.168tzi.com/cash/cronjob/internal/task/balanceReset"
@@ -9,7 +11,6 @@ import (
 	"github.com/robfig/cron/v3"
 	"github.com/zeromicro/go-zero/core/logx"
 	"github.com/zeromicro/go-zero/core/service"
-	"time"
 )
 
 type CronTask struct {
@@ -55,7 +56,7 @@ func MemberVipTask(c *CronTask) {
 	_, err = c.AddFunc(c.ctx.Config.CronjobInterval.VipPromotionBonusInterval, func() {
 		defer utils.LogPanic(false)
 		l := memberVip.NewVipLogic(c.ctx)
-		l.VipPromotionBonus()
+		l.StartVipPromotionWorkflow()
 	})
 	if err != nil {
 		logx.Severef("add VipPromotionBonus task error: %v", err)

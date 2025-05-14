@@ -47,7 +47,7 @@ func (l *vipLogic) CashbackDistribution() {
 	for _, company := range companies.ElementList {
 
 		// 获取公司汇率
-		rates, err := l.listRate(company)
+		rates, err := l.ListRate(company)
 		if err != nil {
 			continue
 		}
@@ -66,7 +66,7 @@ func (l *vipLogic) CashbackDistribution() {
 
 		logx.WithContext(l.ctx).Infof("listCashbackRecord cashbackList userIds: %v", userIds)
 
-		currencies, err := l.getUserLastDepositCurrency(userIds)
+		currencies, err := l.GetUserLastDepositCurrency(userIds)
 		if err != nil {
 			continue
 		}

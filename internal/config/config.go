@@ -27,4 +27,8 @@ type Config struct {
 	CashFlowRpc  zrpc.RpcClientConf
 	CurrencyRpc  zrpc.RpcClientConf
 	FinanceRpc   zrpc.RpcClientConf
+	Temporal     struct {
+		Host      string
+		Namespace string
+	}
 }

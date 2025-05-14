@@ -30,14 +30,29 @@ func NewVipLogic(svcCtx *svc.ServiceContext) *vipLogic {
 		t = time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
 	}
 	return &vipLogic{
-		ctx:     trace.RecreateTraceContext(context.Background(), trace.Params{}),
+		ctx:     trace.NewContextWithTrace(context.Background()),
 		svcCtx:  svcCtx,
 		nowTime: t.UnixMilli(),
 	}
 }
 
+func (l *vipLogic) GetCompanyList() ([]*users.CompanyElementInfo, error) {
+	companies, err := l.svcCtx.RpcCli.UserRpcClient().GetCompanyList(l.ctx, &users.GetCompanyListRequest{})
+	if err != nil {
+		logx.WithContext(l.ctx).Errorf("GetCompanyList failed: %v", err)
+		return nil, err
+	}
+
+	if companies.BaseResp.Code != svcErr.Success {
+		logx.WithContext(l.ctx).Infof("GetCompanyList failed: %v", companies.BaseResp.Message)
+		return nil, errors.New(companies.BaseResp.Message)
+	}
+
+	return companies.ElementList, nil
+}
+
 // 获取公司汇率
-func (l *vipLogic) listRate(company *users.CompanyElementInfo) (map[string]string, error) {
+func (l *vipLogic) ListRate(company *users.CompanyElementInfo) (map[string]string, error) {
 	// 尝试使用ctx传入字段信息
 	rateCtx := metadata.SetOutgoingContextMetadataMap(l.ctx, map[string]interface{}{"Unscoped": true})
 	rates, err := l.svcCtx.RpcCli.CurrencyRpcClient().ListManualExchangeRate(rateCtx, &currency.ListManualExchangeRateRequest{
@@ -67,7 +82,7 @@ func (l *vipLogic) listRate(company *users.CompanyElementInfo) (map[string]strin
 	return exchangeRate, nil
 }
 
-func (l *vipLogic) getUserLastDepositCurrency(userIds []int64) (map[int64]string, error) {
+func (l *vipLogic) GetUserLastDepositCurrency(userIds []int64) (map[int64]string, error) {
 	// 获取用户最近充值币种
 	req := &cashFlow.GetUsersLatestDepositCurrencyRequest{
 		UserIds: userIds,
