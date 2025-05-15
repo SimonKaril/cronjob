@@ -1,7 +1,6 @@
 package task
 
 import (
-	"fmt"
 	"time"
 
 	"git.168tzi.com/cash/common/utils"
@@ -30,11 +29,8 @@ func MemberVipTask(c *CronTask) {
 	// 时区相关的任务
 	for tz := range utils.AvailableTimezone {
 		// 会员晋级保级降级任务(每天凌晨12点)
-		_, err := c.AddFunc(fmt.Sprintf("CRON_TZ=%s %s", tz, c.ctx.Config.CronjobInterval.VipLevelChangeInterval), func() {
-			defer utils.LogPanic(false)
-			// l := memberVip.NewVipLogic(c.ctx)
-			// l.VipLevelChange(tz)
-		})
+		l := memberVip.NewVipLogic(c.ctx)
+		err := l.StartVipLevelChangeWorkflow(tz)
 		if err != nil {
 			logx.Severef("add timezone task error: %v", err)
 			panic(0)
