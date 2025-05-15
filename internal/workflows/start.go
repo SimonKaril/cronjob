@@ -26,31 +26,28 @@ func NewCronTask(ctx *svc.ServiceContext) *CronTask {
 
 func MemberVipTask(c *CronTask) {
 
+	l := memberVip.NewVipLogic(c.ctx)
 	// 时区相关的任务
 	for tz := range utils.AvailableTimezone {
 		// 会员晋级保级降级任务(每天凌晨12点)
-		l := memberVip.NewVipLogic(c.ctx)
 		err := l.StartVipLevelChangeWorkflow(tz)
 		if err != nil {
 			logx.Severef("add timezone workflows error: %v", err)
-			panic(0)
+			panic(err)
 		}
 	}
-	// 其他类型的任务
+
 	// 返现派发任务(每10分钟)
-	_, err := c.AddFunc(c.ctx.Config.CronjobInterval.CashbackDistributionInterval, func() {
-		defer utils.LogPanic(false)
-		l := memberVip.NewVipLogic(c.ctx)
-		l.CashbackDistribution()
-	})
-	if err != nil {
-		logx.Severef("add CashbackDistribution workflows error: %v", err)
-		panic(0)
+	if err := l.StartCashbackWorkflow(); err != nil {
+		logx.Severef("add cashback workflows error: %v", err)
+		panic(err)
 	}
 
 	// 晋级彩金派发任务(每10分钟)
-	l := memberVip.NewVipLogic(c.ctx)
-	l.StartVipPromotionWorkflow()
+	if err := l.StartVipPromotionWorkflow(); err != nil {
+		logx.Severef("add promotion bonus workflows error: %v", err)
+		panic(err)
+	}
 }
 
 func BalanceResetTask(c *CronTask) {

@@ -3,7 +3,6 @@ package memberVip
 import (
 	"context"
 	"encoding/json"
-	"git.168tzi.com/cash/common/utils"
 	"git.168tzi.com/cash/cronjob/internal/workflows/temporal"
 	"go.temporal.io/sdk/client"
 	"slices"
@@ -22,7 +21,6 @@ import (
 )
 
 func (l *vipLogic) StartVipPromotionWorkflow() error {
-	defer utils.LogPanic(false)
 	options := client.StartWorkflowOptions{
 		TaskQueue:    VipPromotionBonusWorkflowQueue,
 		CronSchedule: l.svcCtx.Config.CronjobInterval.VipPromotionBonusInterval,
@@ -116,13 +114,13 @@ func (l *vipLogic) SingleCompanyPromotionBonus(ctx workflow.Context, company *us
 			userCurrency = company.Company.User.DefaultCurrency
 		}
 		var rollback bool
-		err = workflow.ExecuteActivity(ctx, l.BonusDistribution, reward, userCurrency, rate[userCurrency]).Get(ctx, &rollback)
+		err := workflow.ExecuteActivity(ctx, l.BonusDistribution, reward, userCurrency, rate[userCurrency]).Get(ctx, &rollback)
 		if err != nil && !rollback {
 			logx.WithContext(l.ctx).Errorf("bonusDistribution failed for user(%v): %v", reward.UserId, err)
 			return err
 		}
 		if rollback {
-			err = workflow.ExecuteActivity(ctx, l.BonusRollback, reward).Get(ctx, nil)
+			err = workflow.ExecuteActivity(ctx, l.BonusRollback, reward.Id).Get(ctx, nil)
 			if err != nil {
 				logx.WithContext(l.ctx).Errorf("BonusRollback failed for user(%v): %v", reward.UserId, err)
 				return err
@@ -225,10 +223,10 @@ func (l *vipLogic) BonusDistribution(reward *userGroup.VipReward, userCurrency, 
 	return false, nil
 }
 
-func (l *vipLogic) BonusRollback(reward *userGroup.VipReward) error {
+func (l *vipLogic) BonusRollback(id int64) error {
 	// 回滚晋级彩金记录状态
 	rollbackReq := userGroup.UpdateVipRewardRequest{
-		Id:      []int64{reward.Id},
+		Id:      []int64{id},
 		Claimed: new(bool),
 	}
 	rollbackResp, err := l.svcCtx.RpcCli.MemberVipRpcClient().UpdateVipReward(l.ctx, &rollbackReq)

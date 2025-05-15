@@ -15,6 +15,7 @@ func NewWorkers(ctx *svc.ServiceContext) {
 	// 会员晋级保级降级任务
 	levelChangeWorker := worker.New(ctx.TemporalCli, memberVip.VipLevelChangeWorkflowQueue, worker.Options{})
 	levelChangeWorker.RegisterWorkflow(vipLogic.VipLevelChangeWorkflow)
+
 	levelChangeWorker.RegisterActivity(vipLogic)
 	workers = append(workers, levelChangeWorker)
 	// 晋级彩金派发任务
@@ -26,6 +27,7 @@ func NewWorkers(ctx *svc.ServiceContext) {
 	// 返现派发任务
 	cashbackDistributionWorker := worker.New(ctx.TemporalCli, memberVip.VipCashbackDistributionWorkflowQueue, worker.Options{})
 	cashbackDistributionWorker.RegisterWorkflow(vipLogic.CashbackDistribution)
+	cashbackDistributionWorker.RegisterWorkflow(vipLogic.SingleCompanyCashbackDistribution)
 	cashbackDistributionWorker.RegisterActivity(vipLogic)
 	workers = append(workers, cashbackDistributionWorker)
 

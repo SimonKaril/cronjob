@@ -28,7 +28,7 @@ func (l *vipLogic) ListCompanyActivity(ctx context.Context) ([]*users.CompanyEle
 	return companies.ElementList, nil
 }
 
-func (l *vipLogic) saveVipMemberActivity(ctx context.Context, vipMember *userGroup.VipMember) (*userGroup.VipMember, error) {
+func (l *vipLogic) SaveVipMemberActivity(ctx context.Context, vipMember *userGroup.VipMember) (*userGroup.VipMember, error) {
 	resp, err := l.svcCtx.RpcCli.MemberVipRpcClient().SaveVipMember(l.ctx, &userGroup.SaveVipMemberRequest{VipMember: vipMember})
 	if err != nil {
 		return nil, err
@@ -39,7 +39,7 @@ func (l *vipLogic) saveVipMemberActivity(ctx context.Context, vipMember *userGro
 	return resp.VipMember, nil
 }
 
-func (l *vipLogic) createVipRewardActivity(ctx context.Context, vipReward *userGroup.CreateVipRewardRequest) (*userGroup.CreateVipRewardResponse, error) {
+func (l *vipLogic) CreateVipRewardActivity(ctx context.Context, vipReward *userGroup.CreateVipRewardRequest) (*userGroup.CreateVipRewardResponse, error) {
 	resp, err := l.svcCtx.RpcCli.MemberVipRpcClient().CreateVipReward(l.ctx, vipReward)
 	if err != nil {
 		return nil, err
@@ -50,7 +50,7 @@ func (l *vipLogic) createVipRewardActivity(ctx context.Context, vipReward *userG
 	return resp, nil
 }
 
-func (l *vipLogic) listVipConfigActivity(ctx context.Context, companyId int64) (*userGroup.ListVipConfigResponse, error) {
+func (l *vipLogic) ListVipConfigActivity(ctx context.Context, companyId int64) (*userGroup.ListVipConfigResponse, error) {
 	vipConfig, err := l.svcCtx.RpcCli.MemberVipRpcClient().ListVipConfig(l.ctx, &userGroup.ListVipConfigRequest{CompanyId: companyId, ContainMemberNum: false})
 	if err != nil {
 		return nil, err
@@ -66,7 +66,7 @@ func (l *vipLogic) listVipConfigActivity(ctx context.Context, companyId int64) (
 	return vipConfig, nil
 }
 
-func (l *vipLogic) listUserIdsByCompanyActivity(ctx context.Context, companyId int64) ([]int64, error) {
+func (l *vipLogic) ListUserIdsByCompanyActivity(ctx context.Context, companyId int64) ([]int64, error) {
 	listUserIdsResp, err := l.svcCtx.RpcCli.UserRpcClient().ListUserIdsByCompany(l.ctx, &users.ListUserIdsByCompanyRequest{CompanyId: []int64{companyId}})
 	if err != nil {
 		logx.WithContext(l.ctx).Errorf("ListUserIdsByCompany rpc err req(%v) err(%v)", companyId, err)
@@ -79,7 +79,7 @@ func (l *vipLogic) listUserIdsByCompanyActivity(ctx context.Context, companyId i
 	return listUserIdsResp.UserIds, nil
 }
 
-func (l *vipLogic) getExchangeRateActivity(ctx context.Context, company *users.Company) (map[string]decimal.Decimal, error) {
+func (l *vipLogic) GetExchangeRateActivity(ctx context.Context, company *users.Company) (map[string]decimal.Decimal, error) {
 	exchangeRate := make(map[string]decimal.Decimal)
 	currencyReq := &currency.ListManualExchangeRateRequest{
 		Pagination:   &currency.Pagination{Page: 1, PageSize: 100},
@@ -101,7 +101,7 @@ func (l *vipLogic) getExchangeRateActivity(ctx context.Context, company *users.C
 	return exchangeRate, nil
 }
 
-func (l *vipLogic) getUserDepositActivity(ctx context.Context, members []*userGroup.VipMemberWithLevelAndConfig, exchangeRate map[string]decimal.Decimal) (map[int64]decimal.Decimal, error) {
+func (l *vipLogic) GetUserDepositActivity(ctx context.Context, members []*userGroup.VipMemberWithLevelAndConfig, exchangeRate map[string]decimal.Decimal) (map[int64]decimal.Decimal, error) {
 	currencies := make([]string, 0, len(exchangeRate))
 	for c := range exchangeRate {
 		currencies = append(currencies, c)
@@ -144,7 +144,7 @@ func (l *vipLogic) getUserDepositActivity(ctx context.Context, members []*userGr
 	return res, nil
 }
 
-func (l *vipLogic) getUserBetAmountActivity(ctx context.Context, members []*userGroup.VipMemberWithLevelAndConfig, exchangeRate map[string]decimal.Decimal, startTime base.StartTimeType, timezone string) (map[int64]decimal.Decimal, error) {
+func (l *vipLogic) GetUserBetAmountActivity(ctx context.Context, members []*userGroup.VipMemberWithLevelAndConfig, exchangeRate map[string]decimal.Decimal, startTime base.StartTimeType, timezone string) (map[int64]decimal.Decimal, error) {
 	betAmountReq := &games.SumValidBetAmountByUnionAllRequest{
 		UserList: make([]*games.BetUserList, 0, len(members)),
 	}
@@ -188,7 +188,7 @@ func (l *vipLogic) getUserBetAmountActivity(ctx context.Context, members []*user
 	return res, nil
 }
 
-func (l *vipLogic) changeIsVipActivity(ctx context.Context, userId int64, isVip bool) (*users.User, error) {
+func (l *vipLogic) ChangeIsVipActivity(ctx context.Context, userId int64, isVip bool) (*users.User, error) {
 	m, err := l.svcCtx.RpcCli.UserRpcClient().GetUserInfoByUserId(l.ctx, &users.GetUserInfoByUserIdRequest{UserId: userId})
 	if err != nil {
 		logx.WithContext(l.ctx).Errorf("GetUserInfoByUserId err req(%v) err(%v)", userId, err)

@@ -10,10 +10,11 @@ import (
 
 // temporal workflow workflows queue
 const (
-	VipLevelChangeWorkflowQueue              = "vip-level-change-workflows-queue"
-	VipPromotionBonusWorkflowQueue           = "vip-promotion-bonus-workflows-queue"
-	VipCashbackDistributionWorkflowQueue     = "vip-cashback-distribution-workflows-queue"
-	SingleCompanyPromotionBonusWorkflowQueue = "single-company-promotion-bonus-workflows-queue"
+	VipLevelChangeWorkflowQueue                    = "vip-level-change-workflows-queue"
+	VipPromotionBonusWorkflowQueue                 = "vip-promotion-bonus-workflows-queue"
+	VipCashbackDistributionWorkflowQueue           = "vip-cashback-distribution-workflows-queue"
+	SingleCompanyPromotionBonusWorkflowQueue       = "single-company-promotion-bonus-workflows-queue"
+	SingleCompanyCashbackDistributionWorkflowQueue = "single-company-cashback-distribution-workflows-queue"
 )
 
 type vipLogic struct {
