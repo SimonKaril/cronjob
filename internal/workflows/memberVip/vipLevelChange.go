@@ -2,9 +2,11 @@ package memberVip
 
 import (
 	"errors"
-	"git.168tzi.com/cash/cronjob/internal/workflows/temporal"
+	"fmt"
 	"io"
 	"time"
+
+	"git.168tzi.com/cash/cronjob/internal/workflows/temporal"
 
 	"git.168tzi.com/cash/common/protocol/userGroup"
 	"git.168tzi.com/cash/common/protocol/users"
@@ -18,11 +20,18 @@ import (
 )
 
 func (l *vipLogic) StartVipLevelChangeWorkflow(timezone string) error {
-	options := client.StartWorkflowOptions{
-		TaskQueue:    VipLevelChangeWorkflowQueue,
-		CronSchedule: l.svcCtx.Config.CronjobInterval.VipLevelChangeInterval,
+	options := client.ScheduleOptions{
+		ID: fmt.Sprintf("%s-%s", VipLevelChangeWorkflowQueue, timezone),
+		Spec: client.ScheduleSpec{
+			CronExpressions: []string{l.svcCtx.Config.CronjobInterval.VipLevelChangeInterval},
+		},
+		Action: &client.ScheduleWorkflowAction{
+			TaskQueue: VipLevelChangeWorkflowQueue,
+			Workflow:  l.VipLevelChangeWorkflow,
+			Args:      []interface{}{timezone},
+		},
 	}
-	_, err := l.svcCtx.TemporalCli.ExecuteWorkflow(l.ctx, options, l.VipLevelChangeWorkflow, timezone)
+	_, err := l.svcCtx.TemporalCli.ScheduleClient().Create(l.ctx, options)
 	if err != nil {
 		logx.WithContext(l.ctx).Errorf("Unable to start VipLevelChangeWorkflow err(%+v)", err)
 	}
