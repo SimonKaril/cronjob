@@ -50,7 +50,7 @@ func MemberVipTask(c *CronTask) {
 
 	// 晋级彩金派发任务(每10分钟)
 	l := memberVip.NewVipLogic(c.ctx)
-	l.StartVipPromotionWorkflow(c.ctx.Config.CronjobInterval.VipPromotionBonusInterval)
+	l.StartVipPromotionWorkflow()
 }
 
 func BalanceResetTask(c *CronTask) {

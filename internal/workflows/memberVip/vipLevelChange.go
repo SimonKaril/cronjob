@@ -2,6 +2,7 @@ package memberVip
 
 import (
 	"errors"
+	"git.168tzi.com/cash/cronjob/internal/workflows/temporal"
 	"io"
 	"time"
 
@@ -9,7 +10,6 @@ import (
 	"git.168tzi.com/cash/common/protocol/users"
 	"git.168tzi.com/cash/common/svcErr"
 	"git.168tzi.com/cash/cronjob/base"
-	"git.168tzi.com/cash/cronjob/internal/temporal"
 	"github.com/shopspring/decimal"
 	"github.com/zeromicro/go-zero/core/logx"
 	"github.com/zeromicro/go-zero/core/service"
@@ -19,7 +19,7 @@ import (
 
 func (l *vipLogic) StartVipLevelChangeWorkflow(timezone string) error {
 	options := client.StartWorkflowOptions{
-		TaskQueue:    temporal.VipLevelChangeTaskQueue,
+		TaskQueue:    VipLevelChangeWorkflowQueue,
 		CronSchedule: l.svcCtx.Config.CronjobInterval.VipLevelChangeInterval,
 	}
 	_, err := l.svcCtx.TemporalCli.ExecuteWorkflow(l.ctx, options, l.VipLevelChangeWorkflow, timezone)

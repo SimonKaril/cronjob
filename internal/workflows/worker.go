@@ -20,6 +20,7 @@ func NewWorkers(ctx *svc.ServiceContext) {
 	// 晋级彩金派发任务
 	promotionBonusWorker := worker.New(ctx.TemporalCli, memberVip.VipPromotionBonusWorkflowQueue, worker.Options{})
 	promotionBonusWorker.RegisterWorkflow(vipLogic.VipPromotionBonus)
+	promotionBonusWorker.RegisterWorkflow(vipLogic.SingleCompanyPromotionBonus)
 	promotionBonusWorker.RegisterActivity(vipLogic)
 	workers = append(workers, promotionBonusWorker)
 	// 返现派发任务
@@ -27,6 +28,8 @@ func NewWorkers(ctx *svc.ServiceContext) {
 	cashbackDistributionWorker.RegisterWorkflow(vipLogic.CashbackDistribution)
 	cashbackDistributionWorker.RegisterActivity(vipLogic)
 	workers = append(workers, cashbackDistributionWorker)
+
+	// 其他任务可继续添加
 
 	// 启动worker
 	for _, w := range workers {

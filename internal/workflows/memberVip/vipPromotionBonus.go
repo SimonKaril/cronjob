@@ -21,11 +21,11 @@ import (
 	"go.temporal.io/sdk/workflow"
 )
 
-func (l *vipLogic) StartVipPromotionWorkflow(interval string) error {
+func (l *vipLogic) StartVipPromotionWorkflow() error {
 	defer utils.LogPanic(false)
 	options := client.StartWorkflowOptions{
 		TaskQueue:    VipPromotionBonusWorkflowQueue,
-		CronSchedule: interval,
+		CronSchedule: l.svcCtx.Config.CronjobInterval.VipPromotionBonusInterval,
 	}
 	_, err := l.svcCtx.TemporalCli.ExecuteWorkflow(l.ctx, options, l.VipPromotionBonus)
 	if err != nil {
@@ -58,50 +58,74 @@ func (l *vipLogic) VipPromotionBonus(ctx workflow.Context) error {
 		logx.WithContext(l.ctx).Infof("listVipReward failed: %v bonusList %v", err, len(bonusList))
 		return err
 	}
-
-	// 2. 按公司分批获取未派发的晋级彩金记录
-	for _, company := range companyList {
+	// 按公司分组 并行为每家公司启动子 Workflow
+	futures := make([]workflow.ChildWorkflowFuture, len(companyList))
+	for i, company := range companyList {
 		bonus := bonusList[company.Company.User.Id]
 		if len(bonus) == 0 {
 			logx.WithContext(l.ctx).Infof("listVipReward no bonusList for company(%v)", company.Company.User.Id)
 			continue
 		}
-		// 3. 获取公司汇率
-		var rate map[string]string
-		err := workflow.ExecuteActivity(ctx, l.ListRate, company).Get(ctx, &rate)
-		if err != nil {
-			logx.WithContext(l.ctx).Errorf("ListRate failed for company(%v): %v", company.Company.User.Id, err)
+		// 启动子工作流
+		cctx := workflow.WithChildOptions(ctx, workflow.ChildWorkflowOptions{
+			TaskQueue: SingleCompanyPromotionBonusWorkflowQueue,
+		})
+		futures[i] = workflow.ExecuteChildWorkflow(cctx, l.SingleCompanyPromotionBonus, company, bonus)
+	}
+
+	// 等待所有子工作流完成
+	for _, f := range futures {
+		if f == nil {
+			continue
+		}
+		if err := f.Get(ctx, nil); err != nil {
 			return err
 		}
-		// 4. 批量获取用户最近充值的币种
-		userIds := make([]int64, 0, len(bonus))
-		for _, b := range bonus {
-			userIds = append(userIds, b.UserId)
+	}
+
+	return nil
+}
+
+// SingleCompanyPromotionBonus workflow
+func (l *vipLogic) SingleCompanyPromotionBonus(ctx workflow.Context, company *users.CompanyElementInfo, bonus []*userGroup.VipReward) error {
+	logx.WithContext(l.ctx).Info("Single company promotion bonus workflow companyId:(%v)", company.Company.User.Id)
+	ctx = workflow.WithActivityOptions(ctx, temporal.DefaultActivityOptions())
+
+	// 获取公司汇率
+	var rate map[string]string
+	err := workflow.ExecuteActivity(ctx, l.ListRate, company).Get(ctx, &rate)
+	if err != nil {
+		logx.WithContext(l.ctx).Errorf("ListRate failed for company(%v): %v", company.Company.User.Id, err)
+		return err
+	}
+	// 批量获取用户最近充值的币种
+	userIds := make([]int64, 0, len(bonus))
+	for _, b := range bonus {
+		userIds = append(userIds, b.UserId)
+	}
+	var currencies map[int64]string
+	err = workflow.ExecuteActivity(ctx, l.GetUserLastDepositCurrency, userIds).Get(ctx, &currencies)
+	if err != nil {
+		logx.WithContext(l.ctx).Errorf("GetUserLastDepositCurrency failed for company(%v): %v", company.Company.User.Id, err)
+		return err
+	}
+	// 派发晋级彩金
+	for _, reward := range bonus {
+		userCurrency := currencies[reward.UserId]
+		if !slices.Contains(company.Company.User.OpenCurrency, userCurrency) { // 用户最近充值币种不在公司开放币种范围内, 需转成公司默认币种
+			userCurrency = company.Company.User.DefaultCurrency
 		}
-		var currencies map[int64]string
-		err = workflow.ExecuteActivity(ctx, l.GetUserLastDepositCurrency, userIds).Get(ctx, &currencies)
-		if err != nil {
-			logx.WithContext(l.ctx).Errorf("GetUserLastDepositCurrency failed for company(%v): %v", company.Company.User.Id, err)
+		var rollback bool
+		err = workflow.ExecuteActivity(ctx, l.BonusDistribution, reward, userCurrency, rate[userCurrency]).Get(ctx, &rollback)
+		if err != nil && !rollback {
+			logx.WithContext(l.ctx).Errorf("bonusDistribution failed for user(%v): %v", reward.UserId, err)
 			return err
 		}
-		// 5. 派发晋级彩金
-		for _, reward := range bonus {
-			userCurrency := currencies[reward.UserId]
-			if !slices.Contains(company.Company.User.OpenCurrency, userCurrency) { // 用户最近充值币种不在公司开放币种范围内, 需转成公司默认币种
-				userCurrency = company.Company.User.DefaultCurrency
-			}
-			var rollback bool
-			err = workflow.ExecuteActivity(ctx, l.BonusDistribution, reward, userCurrency, rate[userCurrency]).Get(ctx, &rollback)
-			if err != nil && !rollback {
-				logx.WithContext(l.ctx).Errorf("bonusDistribution failed for user(%v): %v", reward.UserId, err)
+		if rollback {
+			err = workflow.ExecuteActivity(ctx, l.BonusRollback, reward).Get(ctx, nil)
+			if err != nil {
+				logx.WithContext(l.ctx).Errorf("BonusRollback failed for user(%v): %v", reward.UserId, err)
 				return err
-			}
-			if rollback {
-				err = workflow.ExecuteActivity(ctx, l.BonusRollback, reward).Get(ctx, nil)
-				if err != nil {
-					logx.WithContext(l.ctx).Errorf("BonusRollback failed for user(%v): %v", reward.UserId, err)
-					return err
-				}
 			}
 		}
 	}
