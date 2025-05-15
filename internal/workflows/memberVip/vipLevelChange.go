@@ -24,6 +24,7 @@ func (l *vipLogic) StartVipLevelChangeWorkflow(timezone string) error {
 		ID: fmt.Sprintf("%s-%s", VipLevelChangeWorkflowQueue, timezone),
 		Spec: client.ScheduleSpec{
 			CronExpressions: []string{l.svcCtx.Config.CronjobInterval.VipLevelChangeInterval},
+			TimeZoneName:    timezone,
 		},
 		Action: &client.ScheduleWorkflowAction{
 			TaskQueue: VipLevelChangeWorkflowQueue,
