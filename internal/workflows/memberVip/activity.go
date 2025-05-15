@@ -1,3 +1,4 @@
+// 该文件存放会员任务公用activity, 其他各自workflow的activity存放在各自的文件中
 package memberVip
 
 import (
@@ -17,7 +18,7 @@ import (
 	"github.com/zeromicro/go-zero/core/service"
 )
 
-func (l *vipLogic) listCompanyActivity(ctx context.Context) ([]*users.CompanyElementInfo, error) {
+func (l *vipLogic) ListCompanyActivity(ctx context.Context) ([]*users.CompanyElementInfo, error) {
 	companies, err := l.svcCtx.RpcCli.UserRpcClient().GetCompanyList(l.ctx, &users.GetCompanyListRequest{})
 	if err != nil {
 		return nil, err
@@ -293,4 +294,56 @@ func (l *vipLogic) levelPromotionActivity(ctx context.Context, nextLevel *userGr
 	logx.WithContext(l.ctx).Infof("Cronjob VipLevelChange SaveVipMember req(%v) resp(%v)", vipMember, resp)
 	member.VipMember = resp.VipMember
 	return true, nil
+}
+
+// 获取公司汇率
+func (l *vipLogic) ListRate(company *users.CompanyElementInfo) (map[string]string, error) {
+	// 尝试使用ctx传入字段信息
+	rateCtx := metadata.SetOutgoingContextMetadataMap(l.ctx, map[string]interface{}{"Unscoped": true})
+	rates, err := l.svcCtx.RpcCli.CurrencyRpcClient().ListManualExchangeRate(rateCtx, &currency.ListManualExchangeRateRequest{
+		CompanyId:    company.Company.User.Id,
+		BaseCurrency: company.Company.User.DefaultCurrency,
+		Pagination: &currency.Pagination{
+			Page:     1,
+			PageSize: 100,
+		},
+	})
+
+	if err != nil {
+		logx.WithContext(l.ctx).Errorf("ListManualExchangeRate failed: %v", err)
+		return nil, err
+	}
+
+	if rates.BaseResp.Code != svcErr.Success {
+		logx.WithContext(l.ctx).Infof("ListManualExchangeRate failed: %v", rates.BaseResp.Message)
+		return nil, errors.New(rates.BaseResp.Message)
+	}
+
+	exchangeRate := make(map[string]string)
+	for _, rate := range rates.Info {
+		exchangeRate[rate.TargetCurrency] = rate.ExchangeRate
+	}
+
+	return exchangeRate, nil
+}
+
+func (l *vipLogic) GetUserLastDepositCurrency(userIds []int64) (map[int64]string, error) {
+	// 获取用户最近充值币种
+	req := &cashFlow.GetUsersLatestDepositCurrencyRequest{
+		UserIds: userIds,
+	}
+	userCurrencyList, err := l.svcCtx.RpcCli.CashFlowRpcClient().GetUsersLatestDepositCurrency(l.ctx, req)
+	if err != nil {
+		logx.WithContext(l.ctx).Errorf("GetUsersLatestDepositCurrency failed: %v", err)
+		return nil, err
+	}
+
+	if userCurrencyList.BaseResp.Code != svcErr.Success {
+		logx.WithContext(l.ctx).Infof("GetUsersLatestDepositCurrency failed: %v", userCurrencyList.BaseResp.Message)
+		return nil, errors.New(userCurrencyList.BaseResp.Message)
+	}
+
+	logx.WithContext(l.ctx).Infof("userCurrencyList: %v", userCurrencyList.Currencies)
+
+	return userCurrencyList.Currencies, nil
 }

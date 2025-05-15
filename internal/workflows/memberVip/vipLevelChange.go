@@ -31,7 +31,7 @@ func (l *vipLogic) VipLevelChangeWorkflow(ctx workflow.Context, timezone string)
 	}
 	ctx = workflow.WithActivityOptions(ctx, options)
 	var companyList []*users.CompanyElementInfo
-	err := workflow.ExecuteActivity(ctx, l.listCompanyActivity).Get(ctx, &companyList)
+	err := workflow.ExecuteActivity(ctx, l.ListCompanyActivity).Get(ctx, &companyList)
 	if err != nil {
 		logx.WithContext(l.ctx).Errorf("GetCompanyList err(%v)", err)
 		return err

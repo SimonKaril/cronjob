@@ -1,4 +1,4 @@
-package task
+package workflows
 
 import (
 	"fmt"
@@ -6,8 +6,8 @@ import (
 
 	"git.168tzi.com/cash/common/utils"
 	"git.168tzi.com/cash/cronjob/internal/svc"
-	"git.168tzi.com/cash/cronjob/internal/task/balanceReset"
-	"git.168tzi.com/cash/cronjob/internal/task/memberVip"
+	"git.168tzi.com/cash/cronjob/internal/workflows/balanceReset"
+	"git.168tzi.com/cash/cronjob/internal/workflows/memberVip"
 	"github.com/robfig/cron/v3"
 	"github.com/zeromicro/go-zero/core/logx"
 	"github.com/zeromicro/go-zero/core/service"
@@ -36,7 +36,7 @@ func MemberVipTask(c *CronTask) {
 			// l.VipLevelChange(tz)
 		})
 		if err != nil {
-			logx.Severef("add timezone task error: %v", err)
+			logx.Severef("add timezone workflows error: %v", err)
 			panic(0)
 		}
 	}
@@ -48,20 +48,13 @@ func MemberVipTask(c *CronTask) {
 		l.CashbackDistribution()
 	})
 	if err != nil {
-		logx.Severef("add CashbackDistribution task error: %v", err)
+		logx.Severef("add CashbackDistribution workflows error: %v", err)
 		panic(0)
 	}
 
 	// 晋级彩金派发任务(每10分钟)
-	_, err = c.AddFunc(c.ctx.Config.CronjobInterval.VipPromotionBonusInterval, func() {
-		defer utils.LogPanic(false)
-		l := memberVip.NewVipLogic(c.ctx)
-		l.StartVipPromotionWorkflow()
-	})
-	if err != nil {
-		logx.Severef("add VipPromotionBonus task error: %v", err)
-		panic(0)
-	}
+	l := memberVip.NewVipLogic(c.ctx)
+	l.StartVipPromotionWorkflow(c.ctx.Config.CronjobInterval.VipPromotionBonusInterval)
 }
 
 func BalanceResetTask(c *CronTask) {

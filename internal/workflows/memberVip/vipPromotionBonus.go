@@ -1,7 +1,10 @@
 package memberVip
 
 import (
+	"context"
 	"encoding/json"
+	"git.168tzi.com/cash/common/utils"
+	"git.168tzi.com/cash/cronjob/internal/workflows/temporal"
 	"go.temporal.io/sdk/client"
 	"slices"
 	"sort"
@@ -12,16 +15,17 @@ import (
 	"git.168tzi.com/cash/common/protocol/userGroup"
 	"git.168tzi.com/cash/common/protocol/users"
 	"git.168tzi.com/cash/common/svcErr"
-	"git.168tzi.com/cash/cronjob/internal/temporal"
 	"github.com/pkg/errors"
 	"github.com/shopspring/decimal"
 	"github.com/zeromicro/go-zero/core/logx"
 	"go.temporal.io/sdk/workflow"
 )
 
-func (l *vipLogic) StartVipPromotionWorkflow() error {
+func (l *vipLogic) StartVipPromotionWorkflow(interval string) error {
+	defer utils.LogPanic(false)
 	options := client.StartWorkflowOptions{
-		TaskQueue: temporal.VipPromotionBonusTaskQueue,
+		TaskQueue:    VipPromotionBonusWorkflowQueue,
+		CronSchedule: interval,
 	}
 	_, err := l.svcCtx.TemporalCli.ExecuteWorkflow(l.ctx, options, l.VipPromotionBonus)
 	if err != nil {
@@ -30,13 +34,14 @@ func (l *vipLogic) StartVipPromotionWorkflow() error {
 	return err
 }
 
+// VipPromotionBonus workflow
 func (l *vipLogic) VipPromotionBonus(ctx workflow.Context) error {
 	logx.WithContext(l.ctx).Infof("VipPromotionWorkflow start")
 
 	ctx = workflow.WithActivityOptions(ctx, temporal.DefaultActivityOptions())
 
 	var companyList []*users.CompanyElementInfo
-	err := workflow.ExecuteActivity(ctx, l.GetCompanyList).Get(ctx, &companyList)
+	err := workflow.ExecuteActivity(ctx, l.ListCompanyActivity, context.Background()).Get(ctx, &companyList)
 	if err != nil || len(companyList) == 0 {
 		logx.WithContext(l.ctx).Errorf("GetCompanyList failed: %v", err)
 		return err
@@ -103,6 +108,7 @@ func (l *vipLogic) VipPromotionBonus(ctx workflow.Context) error {
 	return nil
 }
 
+// activities
 // 列出晋级彩金记录
 func (l *vipLogic) ListVipReward(company []int64) (map[int64][]*userGroup.VipReward, error) {
 	vipRewardList, err := l.svcCtx.RpcCli.MemberVipRpcClient().ListVipReward(l.ctx, &userGroup.ListVipRewardRequest{

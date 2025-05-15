@@ -1,0 +1,37 @@
+package memberVip
+
+import (
+	"context"
+	"git.168tzi.com/cash/common/trace"
+	"git.168tzi.com/cash/cronjob/internal/svc"
+	"github.com/zeromicro/go-zero/core/service"
+	"time"
+)
+
+// temporal workflow workflows queue
+const (
+	VipLevelChangeWorkflowQueue          = "vip-level-change-workflows-queue"
+	VipPromotionBonusWorkflowQueue       = "vip-promotion-bonus-workflows-queue"
+	VipCashbackDistributionWorkflowQueue = "vip-cashback-distribution-workflows-queue"
+)
+
+type vipLogic struct {
+	ctx     context.Context
+	svcCtx  *svc.ServiceContext
+	nowTime int64
+}
+
+func NewVipLogic(svcCtx *svc.ServiceContext) *vipLogic {
+	now := time.Now()
+	var t time.Time
+	if svcCtx.Config.Mode == service.DevMode || svcCtx.Config.Mode == service.TestMode {
+		t = time.Date(now.Year(), now.Month(), now.Day(), now.Hour(), (now.Minute()/10)*10, 0, 0, now.Location())
+	} else {
+		t = time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
+	}
+	return &vipLogic{
+		ctx:     trace.NewContextWithTrace(context.Background()),
+		svcCtx:  svcCtx,
+		nowTime: t.UnixMilli(),
+	}
+}
