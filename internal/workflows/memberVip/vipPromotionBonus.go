@@ -3,10 +3,11 @@ package memberVip
 import (
 	"context"
 	"encoding/json"
-	"git.168tzi.com/cash/cronjob/internal/workflows/temporal"
-	"go.temporal.io/sdk/client"
 	"slices"
 	"sort"
+
+	"git.168tzi.com/cash/cronjob/internal/workflows/temporal"
+	"go.temporal.io/sdk/client"
 
 	"git.168tzi.com/cash/common/mq/mqMsg"
 	"git.168tzi.com/cash/common/plugin/mq/broker"
@@ -21,11 +22,17 @@ import (
 )
 
 func (l *vipLogic) StartVipPromotionWorkflow() error {
-	options := client.StartWorkflowOptions{
-		TaskQueue:    VipPromotionBonusWorkflowQueue,
-		CronSchedule: l.svcCtx.Config.CronjobInterval.VipPromotionBonusInterval,
+	options := client.ScheduleOptions{
+		ID: VipPromotionBonusWorkflowQueue,
+		Spec: client.ScheduleSpec{
+			CronExpressions: []string{l.svcCtx.Config.CronjobInterval.VipPromotionBonusInterval},
+		},
+		Action: &client.ScheduleWorkflowAction{
+			TaskQueue: VipPromotionBonusWorkflowQueue,
+			Workflow:  l.VipPromotionBonus,
+		},
 	}
-	_, err := l.svcCtx.TemporalCli.ExecuteWorkflow(l.ctx, options, l.VipPromotionBonus)
+	_, err := l.svcCtx.TemporalCli.ScheduleClient().Create(l.ctx, options)
 	if err != nil {
 		logx.WithContext(l.ctx).Errorf("Unable to start VipPromotionBonusWorkflow err(%+v)", err)
 	}

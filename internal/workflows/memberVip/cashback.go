@@ -3,6 +3,8 @@ package memberVip
 import (
 	"context"
 	"encoding/json"
+	"slices"
+
 	"git.168tzi.com/cash/common/mq/mqMsg"
 	"git.168tzi.com/cash/common/plugin/mq/broker"
 	"git.168tzi.com/cash/common/protocol/cashFlow"
@@ -15,15 +17,20 @@ import (
 	"github.com/zeromicro/go-zero/core/logx"
 	"go.temporal.io/sdk/client"
 	"go.temporal.io/sdk/workflow"
-	"slices"
 )
 
 func (l *vipLogic) StartCashbackWorkflow() error {
-	options := client.StartWorkflowOptions{
-		TaskQueue:    VipCashbackDistributionWorkflowQueue,
-		CronSchedule: l.svcCtx.Config.CronjobInterval.CashbackDistributionInterval,
+	options := client.ScheduleOptions{
+		ID: VipCashbackDistributionWorkflowQueue,
+		Spec: client.ScheduleSpec{
+			CronExpressions: []string{l.svcCtx.Config.CronjobInterval.CashbackDistributionInterval},
+		},
+		Action: &client.ScheduleWorkflowAction{
+			TaskQueue: VipCashbackDistributionWorkflowQueue,
+			Workflow:  l.CashbackDistribution,
+		},
 	}
-	_, err := l.svcCtx.TemporalCli.ExecuteWorkflow(l.ctx, options, l.CashbackDistribution)
+	_, err := l.svcCtx.TemporalCli.ScheduleClient().Create(l.ctx, options)
 	if err != nil {
 		logx.WithContext(l.ctx).Errorf("Unable to start MemberCashbackDistribution err(%+v)", err)
 	}
