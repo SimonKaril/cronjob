@@ -7,6 +7,7 @@ import (
 	"git.168tzi.com/cash/common/svcErr"
 	"git.168tzi.com/cash/cronjob/internal/svc"
 	temporalConf "git.168tzi.com/cash/cronjob/internal/workflows/temporal"
+	"github.com/pkg/errors"
 	"github.com/zeromicro/go-zero/core/logx"
 	"github.com/zeromicro/go-zero/core/service"
 	"go.temporal.io/sdk/client"
@@ -23,11 +24,11 @@ func (l *ResetBalanceLogic) ListCreditCompanyElementInfoActivity(ctx context.Con
 	resCompanyList, err := l.svcCtx.RpcCli.UserRpcClient().GetCompanyList(l.ctx, &users.GetCompanyListRequest{})
 	if err != nil {
 		logx.WithContext(l.ctx).Errorf("ListCreditCompanyElementInfoActivity failed: %v", err)
-		return nil, nil
+		return nil, errors.New(svcErr.ErrorRpcServiceTxt)
 	}
 	if resCompanyList.BaseResp.Code != svcErr.Success {
 		logx.WithContext(l.ctx).Errorf("ListCreditCompanyElementInfoActivity MsgCode error, Msg: %v", resCompanyList.BaseResp.Message)
-		return nil, nil
+		return nil, errors.New(resCompanyList.BaseResp.Message)
 	}
 
 	companyIds := make([]int64, 0)
@@ -38,6 +39,7 @@ func (l *ResetBalanceLogic) ListCreditCompanyElementInfoActivity(ctx context.Con
 			companyIds = append(companyIds, item.Company.User.CompanyId)
 		}
 	}
+
 	logx.WithContext(l.ctx).Infof("ListCreditCompanyElementInfoActivity companyIds=%v", companyIds)
 	return creditCompanyList, nil
 }
@@ -45,16 +47,16 @@ func (l *ResetBalanceLogic) ListCreditCompanyElementInfoActivity(ctx context.Con
 func (l *ResetBalanceLogic) ListCreditMemberIdsByCompanyActivity(ctx context.Context, companyId int64) ([]int64, error) {
 	if companyId <= 0 {
 		logx.WithContext(l.ctx).Errorf("ListCreditMemberIdsByCompanyActivity Check Param Error")
-		return nil, nil
+		return nil, errors.New(svcErr.ErrorParamTxt)
 	}
 	resMemberInfo, err := l.svcCtx.RpcCli.UserRpcClient().ListCreditMemberIdsByCompany(l.ctx, &users.ListCreditMemberIdsByCompanyRequest{CompanyId: companyId})
 	if err != nil {
 		logx.WithContext(l.ctx).Errorf("ListCreditMemberIdsByCompanyActivity: companyId=%v, err=%v", companyId, err)
-		return nil, nil
+		return nil, errors.New(svcErr.ErrorRpcServiceTxt)
 	}
 	if len(resMemberInfo.UserIds) <= 0 {
 		logx.WithContext(l.ctx).Errorf("ListCreditMemberIdsByCompanyActivity: companyId=%v, len(resMemberInfo.UserIds)<=0", companyId)
-		return nil, nil
+		return nil, errors.New(svcErr.ErrorNoRecordTxt)
 	}
 
 	return resMemberInfo.UserIds, nil
@@ -69,7 +71,7 @@ func (l *ResetBalanceLogic) ResetMemberWalletBalanceActivity(ctx context.Context
 	})
 	if err != nil {
 		logx.WithContext(l.ctx).Errorf("ResetMemberWalletBalanceActivity reset wallet balance error(%+v), UserId(%+v) ", err, memberId)
-		return err
+		return errors.New(svcErr.ErrorRpcServiceTxt)
 	}
 
 	logx.WithContext(l.ctx).Infof("ResetMemberWalletBalanceActivity reset wallet balance ok, UserId(%+v)", memberId)
