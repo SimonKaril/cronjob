@@ -2,6 +2,7 @@ package workflows
 
 import (
 	"git.168tzi.com/cash/cronjob/internal/svc"
+	"git.168tzi.com/cash/cronjob/internal/workflows/balanceReset"
 	"git.168tzi.com/cash/cronjob/internal/workflows/memberVip"
 	"github.com/zeromicro/go-zero/core/logx"
 	"go.temporal.io/sdk/worker"
@@ -58,6 +59,13 @@ func NewWorkers(ctx *svc.ServiceContext) {
 	singleCashbackWorker.RegisterActivity(vipLogic.MemberCashbackDistribution)
 	singleCashbackWorker.RegisterActivity(vipLogic.CashbackRollback)
 	workers = append(workers, singleCashbackWorker)
+
+	// 信用余额重置工作流程注册
+	balanceResetLogic := balanceReset.NewBalanceResetLogic(ctx)
+	balanceResetWorker := worker.New(ctx.TemporalCli, balanceReset.BalanceResetWorkflowQueue, worker.Options{})
+	balanceResetWorker.RegisterWorkflow(balanceResetLogic.ResetBalanceWorkflow)
+	balanceResetWorker.RegisterActivity(balanceResetLogic)
+	workers = append(workers, balanceResetWorker)
 
 	// 其他任务可继续添加
 
