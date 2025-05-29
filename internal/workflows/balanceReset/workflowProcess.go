@@ -92,7 +92,7 @@ func (l *ResetBalanceLogic) ResetWorkflowForCompany(ctx workflow.Context, compan
 	return nil
 }
 
-func (l *ResetBalanceLogic) ResetBalanceWorkflow(ctx workflow.Context, CompanyTimeZoneHourClock int) error {
+func (l *ResetBalanceLogic) ResetBalanceWorkflow(ctx workflow.Context, mode string, companyTimeZoneHourClock int) error {
 	var companyInfoList []*users.CompanyElementInfo
 	ctx = workflow.WithActivityOptions(ctx, temporalConf.DefaultActivityOptions())
 
@@ -105,10 +105,14 @@ func (l *ResetBalanceLogic) ResetBalanceWorkflow(ctx workflow.Context, CompanyTi
 	for _, companyInfo := range companyInfoList {
 		companyZone, _ := time.LoadLocation(companyInfo.Company.CompanyExtra.Timezone)
 		hours, _, _ := time.Now().In(companyZone).Clock()
-
-		if hours == CompanyTimeZoneHourClock {
-			logx.Infof("ResetBalanceWorkflow sysLoalZoneTime(%+v) companyZone(%+v) companyHours(%+v)", time.Now(), companyZone, hours)
-			// 为该公司所设置时区的时钟点，配置默认0点，需要执行该公司的余额重置操作
+		if mode != service.ProMode {
+			if hours == companyTimeZoneHourClock {
+				logx.Infof("ResetBalanceWorkflow sysLoalZoneTime(%+v) companyZone(%+v) companyHours(%+v)", time.Now(), companyZone, hours)
+				// 为该公司所设置时区的时钟点，配置默认0点，需要执行该公司的余额重置操作
+				future := workflow.ExecuteChildWorkflow(ctx, l.ResetWorkflowForCompany, companyInfo)
+				futures = append(futures, future)
+			}
+		} else {
 			future := workflow.ExecuteChildWorkflow(ctx, l.ResetWorkflowForCompany, companyInfo)
 			futures = append(futures, future)
 		}
@@ -129,7 +133,7 @@ func (l *ResetBalanceLogic) ResetBalanceWorkflow(ctx workflow.Context, CompanyTi
 
 func (l *ResetBalanceLogic) StartResetBalanceWorkflow(ctx *svc.ServiceContext) error {
 	var checkInterval string
-	if ctx.Config.Mode == service.DevMode || ctx.Config.Mode == service.TestMode {
+	if ctx.Config.Mode != service.ProMode {
 		checkInterval = ctx.Config.CronjobInterval.BalanceResetCheckIntervalForTesting
 	} else {
 		checkInterval = ctx.Config.CronjobInterval.BalanceResetCheckInterval
@@ -139,7 +143,7 @@ func (l *ResetBalanceLogic) StartResetBalanceWorkflow(ctx *svc.ServiceContext) e
 		TaskQueue:    BalanceResetWorkflowQueue,
 		CronSchedule: checkInterval,
 	}
-	_, err := l.svcCtx.TemporalCli.ExecuteWorkflow(l.ctx, options, l.ResetBalanceWorkflow, ctx.Config.CronjobInterval.CompanyTimeZoneHourClock)
+	_, err := l.svcCtx.TemporalCli.ExecuteWorkflow(l.ctx, options, l.ResetBalanceWorkflow, ctx.Config.Mode, ctx.Config.CronjobInterval.CompanyTimeZoneHourClock)
 	if err != nil {
 		logx.WithContext(l.ctx).Errorf("Unable to start StartResetBalanceWorkflow err(%+v)", err)
 	}
