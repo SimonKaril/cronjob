@@ -32,7 +32,7 @@ func (l *vipLogic) StartVipPromotionWorkflow() error {
 			Workflow:  l.VipPromotionBonus,
 		},
 	}
-	_, err := l.svcCtx.TemporalCli.ScheduleClient().Create(l.ctx, options)
+	err := l.Upsert(options, VipPromotionBonusWorkflowQueue)
 	if err != nil {
 		logx.WithContext(l.ctx).Errorf("Unable to start VipPromotionBonusWorkflow err(%+v)", err)
 	}

@@ -20,8 +20,9 @@ import (
 )
 
 func (l *vipLogic) StartVipLevelChangeWorkflow(timezone string) error {
+	id := fmt.Sprintf("%s-%s", VipLevelChangeWorkflowQueue, timezone)
 	options := client.ScheduleOptions{
-		ID: fmt.Sprintf("%s-%s", VipLevelChangeWorkflowQueue, timezone),
+		ID: id,
 		Spec: client.ScheduleSpec{
 			CronExpressions: []string{l.svcCtx.Config.CronjobInterval.VipLevelChangeInterval},
 			TimeZoneName:    timezone,
@@ -32,7 +33,7 @@ func (l *vipLogic) StartVipLevelChangeWorkflow(timezone string) error {
 			Args:      []interface{}{timezone},
 		},
 	}
-	_, err := l.svcCtx.TemporalCli.ScheduleClient().Create(l.ctx, options)
+	err := l.Upsert(options, id)
 	if err != nil {
 		logx.WithContext(l.ctx).Errorf("Unable to start VipLevelChangeWorkflow err(%+v)", err)
 	}
@@ -300,7 +301,7 @@ func (l *vipLogic) LevelPromotionWorkflow(ctx workflow.Context, nextLevel *userG
 		logx.WithContext(l.ctx).Errorf("CreateVipReward err req(%v) err(%v)", &createVipRewardReq, createVipRewardResp.BaseResp.Message)
 		return false, errors.New(createVipRewardResp.BaseResp.Message)
 	}
-	logx.WithContext(l.ctx).Infof("Cronjob VipLevelChange CreateVipReward req(%v) resp(%v)", createVipRewardReq, createVipRewardResp)
+	logx.WithContext(l.ctx).Infof("Cronjob VipLevelChange CreateVipReward req(%v) resp(%s)", createVipRewardReq, createVipRewardResp.BaseResp.Message)
 	// 晋级
 	vipMember := member.VipMember
 	vipMember.LevelUpdatedAt = now

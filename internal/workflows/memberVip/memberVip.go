@@ -2,10 +2,12 @@ package memberVip
 
 import (
 	"context"
+	"time"
+
 	"git.168tzi.com/cash/common/trace"
 	"git.168tzi.com/cash/cronjob/internal/svc"
 	"github.com/zeromicro/go-zero/core/service"
-	"time"
+	"go.temporal.io/sdk/client"
 )
 
 // temporal workflow workflows queue
@@ -36,4 +38,23 @@ func NewVipLogic(svcCtx *svc.ServiceContext) *vipLogic {
 		svcCtx:  svcCtx,
 		nowTime: t.UnixMilli(),
 	}
+}
+
+func (l *vipLogic) Upsert(options client.ScheduleOptions, id string) error {
+	schedule := l.svcCtx.TemporalCli.ScheduleClient().GetHandle(l.ctx, id)
+	updateOptions := client.ScheduleUpdateOptions{
+		DoUpdate: func(input client.ScheduleUpdateInput) (*client.ScheduleUpdate, error) {
+			return &client.ScheduleUpdate{
+				Schedule: &client.Schedule{
+					Spec:   &options.Spec,
+					Action: options.Action,
+				},
+			}, nil
+		},
+	}
+	if err := schedule.Update(l.ctx, updateOptions); err == nil {
+		return nil
+	}
+	_, err := l.svcCtx.TemporalCli.ScheduleClient().Create(l.ctx, options)
+	return err
 }

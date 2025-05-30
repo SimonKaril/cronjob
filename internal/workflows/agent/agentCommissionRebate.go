@@ -24,8 +24,9 @@ import (
 )
 
 func (l *agentLogic) StartAgentCommissionRebateWorkflow(timezone string) error {
+	id := fmt.Sprintf("%s-%s", AgentCommissionRebateWorkflowQueue, timezone)
 	options := client.ScheduleOptions{
-		ID: fmt.Sprintf("%s-%s", AgentCommissionRebateWorkflowQueue, timezone),
+		ID: id,
 		Spec: client.ScheduleSpec{
 			CronExpressions: []string{l.svcCtx.Config.CronjobInterval.AgentCommissionInterval},
 			TimeZoneName:    timezone,
@@ -35,6 +36,20 @@ func (l *agentLogic) StartAgentCommissionRebateWorkflow(timezone string) error {
 			Workflow:  l.AgentCommissionRebate,
 			Args:      []interface{}{timezone},
 		},
+	}
+	schedule := l.svcCtx.TemporalCli.ScheduleClient().GetHandle(l.ctx, id)
+	updateOptions := client.ScheduleUpdateOptions{
+		DoUpdate: func(input client.ScheduleUpdateInput) (*client.ScheduleUpdate, error) {
+			return &client.ScheduleUpdate{
+				Schedule: &client.Schedule{
+					Spec:   &options.Spec,
+					Action: options.Action,
+				},
+			}, nil
+		},
+	}
+	if err := schedule.Update(l.ctx, updateOptions); err == nil {
+		return nil
 	}
 	_, err := l.svcCtx.TemporalCli.ScheduleClient().Create(l.ctx, options)
 	if err != nil {
