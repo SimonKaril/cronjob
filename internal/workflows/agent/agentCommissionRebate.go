@@ -107,7 +107,7 @@ func (l *agentLogic) AgentCommissionRebateProductHandler(ctx workflow.Context, t
 	)
 
 	for ; ; page++ {
-		err := workflow.ExecuteActivity(ctx, l.fetchAgentCommissionReportPushInfo, commissionDateMilli, page, pageSize, companyId).Get(ctx, &listAgentCommissionResp)
+		err := workflow.ExecuteActivity(ctx, l.FetchAgentCommissionReportPushInfo, commissionDateMilli, page, pageSize, companyId).Get(ctx, &listAgentCommissionResp)
 		if err != nil {
 			return err
 		}
@@ -177,13 +177,13 @@ func (l *agentLogic) AgentCommissionRebateProductHandler(ctx workflow.Context, t
 
 	// 获取额外佣金配置信息
 	var settings []*userGroup.AgentLevelsCommissionRebateSetting
-	err = workflow.ExecuteActivity(ctx, l.fetchAgentLevelsCommissionRebateSetting, companyId).Get(ctx, &settings)
+	err = workflow.ExecuteActivity(ctx, l.FetchAgentLevelsCommissionRebateSetting, companyId).Get(ctx, &settings)
 	if err != nil {
 		return err
 	}
 
 	var rebateSettings []*userGroup.AgentCommissionRebateSetting
-	err = workflow.ExecuteActivity(ctx, l.fetchAgentCommissionRebateSetting, companyId).Get(ctx, &rebateSettings)
+	err = workflow.ExecuteActivity(ctx, l.FetchAgentCommissionRebateSetting, companyId).Get(ctx, &rebateSettings)
 	if err != nil {
 		return err
 	}
@@ -192,7 +192,7 @@ func (l *agentLogic) AgentCommissionRebateProductHandler(ctx workflow.Context, t
 
 	// 添加一级代理的公司信息
 	var companyUser *users.User
-	err = workflow.ExecuteActivity(ctx, l.fetchUserInfoByUserId, companyId).Get(ctx, &companyUser)
+	err = workflow.ExecuteActivity(ctx, l.FetchUserInfoByUserId, companyId).Get(ctx, &companyUser)
 	if err != nil {
 		return err
 	}
@@ -265,7 +265,7 @@ func (l *agentLogic) AgentCommissionRebateProductHandler(ctx workflow.Context, t
 			}
 			subExtraCommissionDetails := extraCommissionDetails[start:end]
 
-			err = workflow.ExecuteActivity(ctx, l.generateAgentCommissionRebatesInfo, exchangeRates,
+			err = workflow.ExecuteActivity(ctx, l.GenerateAgentCommissionRebatesInfo, exchangeRates,
 				settings,
 				rebateSettings,
 				activeNumberSetting,

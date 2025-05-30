@@ -3,6 +3,7 @@ package workflows
 import (
 	"git.168tzi.com/cash/common/utils"
 	"git.168tzi.com/cash/cronjob/internal/svc"
+	"git.168tzi.com/cash/cronjob/internal/workflows/agent"
 	"git.168tzi.com/cash/cronjob/internal/workflows/balanceReset"
 	"git.168tzi.com/cash/cronjob/internal/workflows/memberVip"
 	"github.com/robfig/cron/v3"
@@ -44,6 +45,16 @@ func MemberVipTask(c *CronTask) {
 	if err := l.StartVipPromotionWorkflow(); err != nil {
 		logx.Severef("add promotion bonus workflows error: %v", err)
 		panic(err)
+	}
+}
+
+func AgentTask(c *CronTask) {
+	l := agent.NewAgentCommission(c.ctx)
+	for tz := range utils.AvailableTimezone {
+		if err := l.StartAgentCommissionRebateWorkflow(tz); err != nil {
+			logx.Severef("add commission workflows error: %v", err)
+			panic(err)
+		}
 	}
 }
 

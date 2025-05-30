@@ -10,7 +10,7 @@ import (
 	"github.com/zeromicro/go-zero/core/logx"
 )
 
-func (l *agentLogic) fetchAgentCommissionReportPushInfo(ctx context.Context, commissionDateMilli int64, page, pageSize int64, companyId int64) (*userGroup.ListAgentCommissionReportPushInfoResponse, error) {
+func (l *agentLogic) FetchAgentCommissionReportPushInfo(ctx context.Context, commissionDateMilli int64, page, pageSize int64, companyId int64) (*userGroup.ListAgentCommissionReportPushInfoResponse, error) {
 	resp, err := l.svcCtx.RpcCli.AgentCommissionRpcClient().ListAgentCommissionReportPushInfo(l.ctx, &userGroup.ListAgentCommissionReportPushInfoRequest{
 		CommissionDate: commissionDateMilli,
 		Pagination: &userGroup.Pagination{
@@ -31,7 +31,7 @@ func (l *agentLogic) fetchAgentCommissionReportPushInfo(ctx context.Context, com
 	return resp, nil
 }
 
-func (l *agentLogic) fetchAgentLevelsCommissionRebateSetting(ctx context.Context, companyId int64) ([]*userGroup.AgentLevelsCommissionRebateSetting, error) {
+func (l *agentLogic) FetchAgentLevelsCommissionRebateSetting(ctx context.Context, companyId int64) ([]*userGroup.AgentLevelsCommissionRebateSetting, error) {
 	resp, err := l.svcCtx.RpcCli.AgentCommissionRpcClient().ListAgentLevelsCommissionRebateSetting(l.ctx, &userGroup.ListAgentLevelsCommissionRebateSettingRequest{
 		CompanyId: companyId,
 		Pagination: &userGroup.Pagination{
@@ -51,7 +51,7 @@ func (l *agentLogic) fetchAgentLevelsCommissionRebateSetting(ctx context.Context
 	return resp.List, nil
 }
 
-func (l *agentLogic) fetchAgentCommissionRebateSetting(ctx context.Context, companyId int64) ([]*userGroup.AgentCommissionRebateSetting, error) {
+func (l *agentLogic) FetchAgentCommissionRebateSetting(ctx context.Context, companyId int64) ([]*userGroup.AgentCommissionRebateSetting, error) {
 	resp, err := l.svcCtx.RpcCli.AgentCommissionRpcClient().ListAgentCommissionRebateSetting(l.ctx, &userGroup.ListAgentCommissionRebateSettingRequest{
 		CompanyId: companyId,
 		Pagination: &userGroup.Pagination{
@@ -70,7 +70,7 @@ func (l *agentLogic) fetchAgentCommissionRebateSetting(ctx context.Context, comp
 	return resp.List, nil
 }
 
-func (l *agentLogic) fetchUserInfoByUserId(ctx context.Context, userId int64) (*users.User, error) {
+func (l *agentLogic) FetchUserInfoByUserId(ctx context.Context, userId int64) (*users.User, error) {
 	resp, err := l.svcCtx.RpcCli.UserRpcClient().GetUserInfoByUserId(l.ctx, &users.GetUserInfoByUserIdRequest{UserId: userId})
 	if err != nil {
 		logx.WithContext(l.ctx).Errorf("fetchUserInfoByUserId rpc error, err: %v, userId: %v", err, userId)
@@ -83,7 +83,7 @@ func (l *agentLogic) fetchUserInfoByUserId(ctx context.Context, userId int64) (*
 	return resp.User, nil
 }
 
-func (l *agentLogic) generateAgentCommissionRebatesInfo(
+func (l *agentLogic) GenerateAgentCommissionRebatesInfo(
 	ctx context.Context,
 	exchangeRates []*userGroup.ExchageRate,
 	settings []*userGroup.AgentLevelsCommissionRebateSetting,

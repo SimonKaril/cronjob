@@ -2,6 +2,7 @@ package workflows
 
 import (
 	"git.168tzi.com/cash/cronjob/internal/svc"
+	"git.168tzi.com/cash/cronjob/internal/workflows/agent"
 	"git.168tzi.com/cash/cronjob/internal/workflows/balanceReset"
 	"git.168tzi.com/cash/cronjob/internal/workflows/memberVip"
 	"github.com/zeromicro/go-zero/core/logx"
@@ -72,6 +73,15 @@ func NewWorkers(ctx *svc.ServiceContext) {
 	workers = append(workers, balanceResetWorker)
 
 	// 其他任务可继续添加
+	agentLogic := agent.NewAgentCommission(ctx)
+	agentWorker := worker.New(ctx.TemporalCli, agent.AgentCommissionRebateWorkflowQueue, worker.Options{})
+	agentWorker.RegisterWorkflow(agentLogic.AgentCommissionRebate)
+	agentWorker.RegisterActivity(agentLogic.FetchAgentCommissionReportPushInfo)
+	agentWorker.RegisterActivity(agentLogic.FetchAgentLevelsCommissionRebateSetting)
+	agentWorker.RegisterActivity(agentLogic.FetchAgentCommissionRebateSetting)
+	agentWorker.RegisterActivity(agentLogic.FetchUserInfoByUserId)
+	agentWorker.RegisterActivity(agentLogic.GenerateAgentCommissionRebatesInfo)
+	workers = append(workers, agentWorker)
 
 	// 启动worker
 	for _, w := range workers {

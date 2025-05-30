@@ -15,6 +15,8 @@ func Start(ctx *svc.ServiceContext) {
 	workflows.MemberVipTask(c)
 	// 根据公司的时区重置信用模式的会员的余额
 	workflows.BalanceResetTask(c)
+	// 代理返佣定时任务
+	workflows.AgentTask(c)
 	// 其他任务可继续添加task
 	c.Start()
 	logx.Infof("cronjob started successfully")
