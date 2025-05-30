@@ -64,7 +64,11 @@ func NewWorkers(ctx *svc.ServiceContext) {
 	balanceResetLogic := balanceReset.NewBalanceResetLogic(ctx)
 	balanceResetWorker := worker.New(ctx.TemporalCli, balanceReset.BalanceResetWorkflowQueue, worker.Options{})
 	balanceResetWorker.RegisterWorkflow(balanceResetLogic.ResetBalanceWorkflow)
-	balanceResetWorker.RegisterActivity(balanceResetLogic)
+	balanceResetWorker.RegisterWorkflow(balanceResetLogic.ResetBalanceChildWorkflowForCompany)
+	balanceResetWorker.RegisterActivity(balanceResetLogic.ListCreditCompanyElementInfoActivity)
+	balanceResetWorker.RegisterActivity(balanceResetLogic.ListCreditMemberIdsByCompanyActivity)
+	balanceResetWorker.RegisterActivity(balanceResetLogic.ResetMemberWalletBalanceActivity)
+
 	workers = append(workers, balanceResetWorker)
 
 	// 其他任务可继续添加

@@ -50,8 +50,8 @@ func MemberVipTask(c *CronTask) {
 func BalanceResetTask(c *CronTask) {
 	l := balanceReset.NewBalanceResetLogic(c.ctx)
 	// 开启重置用户信用余额
-	if err := l.StartResetBalanceWorkflow(c.ctx); err != nil {
-		logx.Severef("StartResetBalanceWorkflow occur error: %v", err)
+	if err := l.StartResetBalanceTask(c.ctx); err != nil {
+		logx.Severef("StartResetBalanceTask occur error: %v", err)
 		panic(err)
 	}
 }
