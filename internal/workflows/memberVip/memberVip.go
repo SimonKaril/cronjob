@@ -2,6 +2,7 @@ package memberVip
 
 import (
 	"context"
+	"fmt"
 	"time"
 
 	"git.168tzi.com/cash/common/trace"
@@ -42,13 +43,13 @@ func NewVipLogic(svcCtx *svc.ServiceContext) *vipLogic {
 
 func (l *vipLogic) Upsert(options client.ScheduleOptions, id string) error {
 	schedule := l.svcCtx.TemporalCli.ScheduleClient().GetHandle(l.ctx, id)
+	fmt.Printf("schedule: %v\n", schedule)
 	updateOptions := client.ScheduleUpdateOptions{
 		DoUpdate: func(input client.ScheduleUpdateInput) (*client.ScheduleUpdate, error) {
+			input.Description.Schedule.Spec = &options.Spec
+			input.Description.Schedule.Action = options.Action
 			return &client.ScheduleUpdate{
-				Schedule: &client.Schedule{
-					Spec:   &options.Spec,
-					Action: options.Action,
-				},
+				Schedule: &input.Description.Schedule,
 			}, nil
 		},
 	}

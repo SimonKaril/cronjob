@@ -28,7 +28,7 @@ func (l *agentLogic) StartAgentCommissionRebateWorkflow(timezone string) error {
 	options := client.ScheduleOptions{
 		ID: id,
 		Spec: client.ScheduleSpec{
-			CronExpressions: []string{l.svcCtx.Config.CronjobInterval.AgentCommissionInterval},
+			CronExpressions: []string{l.svcCtx.Config.CronjobInterval.VipLevelChangeInterval},
 			TimeZoneName:    timezone,
 		},
 		Action: &client.ScheduleWorkflowAction{
@@ -40,11 +40,10 @@ func (l *agentLogic) StartAgentCommissionRebateWorkflow(timezone string) error {
 	schedule := l.svcCtx.TemporalCli.ScheduleClient().GetHandle(l.ctx, id)
 	updateOptions := client.ScheduleUpdateOptions{
 		DoUpdate: func(input client.ScheduleUpdateInput) (*client.ScheduleUpdate, error) {
+			input.Description.Schedule.Spec = &options.Spec
+			input.Description.Schedule.Action = options.Action
 			return &client.ScheduleUpdate{
-				Schedule: &client.Schedule{
-					Spec:   &options.Spec,
-					Action: options.Action,
-				},
+				Schedule: &input.Description.Schedule,
 			}, nil
 		},
 	}
@@ -58,16 +57,16 @@ func (l *agentLogic) StartAgentCommissionRebateWorkflow(timezone string) error {
 	return err
 }
 
-func (l *agentLogic) AgentCommissionRebate(ctx workflow.Context, timezone string) {
+func (l *agentLogic) AgentCommissionRebate(ctx workflow.Context, timezone string) error {
 	companyInfoList, err := l.svcCtx.RpcCli.UserRpcClient().GetCompanyList(l.ctx, &users.GetCompanyListRequest{})
 	if err != nil {
 		logx.WithContext(l.ctx).Errorf("AgentCommissionRebateProductHandler GetCompanyList error: %s", err.Error())
-		return
+		return err
 	}
 	if companyInfoList == nil || companyInfoList.BaseResp == nil ||
 		companyInfoList.BaseResp.Code != svcErr.Success ||
 		len(companyInfoList.ElementList) == 0 {
-		return
+		return err
 	}
 
 	tz, err := time.LoadLocation(timezone)
@@ -84,9 +83,10 @@ func (l *agentLogic) AgentCommissionRebate(ctx workflow.Context, timezone string
 		if err = l.AgentCommissionRebateProductHandler(ctx, tz, time.Now().In(tz), companyId, companyMode, defaultCurrency, nil); err != nil {
 			logx.Errorf("agentCommissionRebateProductCron error, "+
 				"err: %v, tz: %v, companyId: %v", err, tz.String(), companyId)
-			return
+			return err
 		}
 	}
+	return nil
 }
 
 func (l *agentLogic) AgentCommissionRebateProductHandler(ctx workflow.Context, tz *time.Location, commissionTime time.Time, companyId int64, companyMode int32, defaultCurrency string, agentLevelOnes []int64) error {
