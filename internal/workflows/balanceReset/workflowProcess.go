@@ -56,23 +56,29 @@ func (l *ResetBalanceLogic) ListCreditMemberIdsByCompanyActivity(ctx context.Con
 		return nil, errors.New(svcErr.ErrorRpcServiceTxt)
 	}
 
-	logx.WithContext(l.ctx).Infof("ListCreditMemberIdsByCompanyActivity: companyId(%+v), resMemberInfo.UserIds(%+v)<=0", companyId)
+	logx.WithContext(l.ctx).Infof("ListCreditMemberIdsByCompanyActivity: companyId(%+v), resMemberInfo.UserIds(%+v)", resMemberInfo.UserIds)
 	return resMemberInfo.UserIds, nil
 }
 
 func (l *ResetBalanceLogic) ResetMemberWalletBalanceActivity(ctx context.Context, memberId int64) error {
+	logx.WithContext(l.ctx).Infof("ResetMemberWalletBalanceActivity Param memberId(%+v)", memberId)
 	// 遍历并执行信用余额重置
-	_, err := l.svcCtx.RpcCli.FinanceRpcClient().ResetWalletBalance(l.ctx, &finance.ResetWalletBalanceRequest{
+	clientFinance := l.svcCtx.RpcCli.FinanceRpcClient()
+	if clientFinance == nil {
+		logx.WithContext(l.ctx).Errorf("ResetMemberWalletBalanceActivity clientFinance is nil")
+		return errors.New(svcErr.ErrorParamTxt)
+	}
+	_, err := clientFinance.ResetWalletBalance(l.ctx, &finance.ResetWalletBalanceRequest{
 		UserId:     memberId,
 		Currency:   "",
 		WalletType: int32(finance.WalletType_Cash),
 	})
 	if err != nil {
-		logx.WithContext(l.ctx).Errorf("ResetMemberWalletBalanceActivity reset wallet balance error(%+v), UserId(%+v) ", err, memberId)
+		logx.WithContext(l.ctx).Errorf("ResetMemberWalletBalanceActivity reset memberId(%+v) wallet balance, error(%+v)", memberId, err)
 		return errors.New(svcErr.ErrorRpcServiceTxt)
 	}
 
-	logx.WithContext(l.ctx).Infof("ResetMemberWalletBalanceActivity reset wallet balance ok, UserId(%+v)", memberId)
+	logx.WithContext(l.ctx).Infof("ResetMemberWalletBalanceActivity reset memberId(%+v) wallet balance ok", memberId)
 	return nil
 }
 
@@ -84,13 +90,21 @@ func (l *ResetBalanceLogic) ResetBalanceChildWorkflowForCompany(ctx workflow.Con
 		logx.WithContext(l.ctx).Errorf("ExecuteActivity ListCreditMemberIdsByCompanyActivity companyId(%+v) error(%+v)", companyInfo.Company.User.CompanyId, err)
 		return err
 	}
+	logx.WithContext(l.ctx).Infof("Before ResetMemberWalletBalanceActivity length memberIds is %+v", len(memberIds))
+
 	if len(memberIds) > 0 {
 		for _, memberId := range memberIds {
 			ctx = workflow.WithActivityOptions(ctx, l.ResetBalanceActivityOptions())
-			workflow.ExecuteActivity(ctx, l.ResetMemberWalletBalanceActivity, memberId)
+			logx.WithContext(l.ctx).Infof("ready for ResetMemberWalletBalanceActivity memberId(%+v)", memberId)
+			err = workflow.ExecuteActivity(ctx, l.ResetMemberWalletBalanceActivity, memberId).Get(ctx, nil)
+			if err != nil {
+				logx.WithContext(l.ctx).Errorf("ExecuteActivity ResetMemberWalletBalanceActivity memberId(%+v) error(%+v)", memberId, err)
+				return err
+			}
 		}
 	}
 
+	logx.WithContext(l.ctx).Infof("After All ResetMemberWalletBalanceActivity exec ok")
 	return nil
 }
 
@@ -107,9 +121,8 @@ func (l *ResetBalanceLogic) ResetBalanceWorkflow(ctx workflow.Context, mode stri
 	var futures []workflow.ChildWorkflowFuture
 	for _, companyInfo := range companyInfoList {
 		ctx = workflow.WithChildOptions(ctx, workflow.ChildWorkflowOptions{
-			WorkflowID:  fmt.Sprintf("balance_Reset_child_workflow_%v", companyInfo.Company.User.CompanyId),
-			TaskQueue:   BalanceResetWorkflowQueue,
-			RetryPolicy: l.ResetBalanceRetryPolicy(),
+			WorkflowID: fmt.Sprintf("balance_Reset_child_workflow_%v", companyInfo.Company.User.CompanyId),
+			TaskQueue:  BalanceResetWorkflowQueue,
 		})
 		if mode != service.ProMode {
 			// 非生产环境
@@ -145,7 +158,7 @@ func (l *ResetBalanceLogic) ResetBalanceRetryPolicy() *temporal.RetryPolicy {
 		InitialInterval:        time.Minute,
 		BackoffCoefficient:     2.0,
 		MaximumInterval:        600 * time.Second,
-		MaximumAttempts:        5,
+		MaximumAttempts:        3,
 		NonRetryableErrorTypes: []string{},
 	}
 }
@@ -170,7 +183,6 @@ func (l *ResetBalanceLogic) StartResetBalanceTask(ctx *svc.ServiceContext) error
 		ID:           fmt.Sprintf("balance_Reset_parent_workflow_%v", ctx.Config.Mode),
 		TaskQueue:    BalanceResetWorkflowQueue,
 		CronSchedule: checkInterval,
-		RetryPolicy:  l.ResetBalanceRetryPolicy(),
 	}
 	_, err := l.svcCtx.TemporalCli.ExecuteWorkflow(l.ctx, options, l.ResetBalanceWorkflow, ctx.Config.Mode, checkInterval, ctx.Config.CronjobInterval.CompanyTimeZoneHourClock)
 	if err != nil {
