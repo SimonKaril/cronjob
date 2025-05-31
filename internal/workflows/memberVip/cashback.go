@@ -3,6 +3,7 @@ package memberVip
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"slices"
 
 	"git.168tzi.com/cash/common/mq/mqMsg"
@@ -28,6 +29,7 @@ func (l *vipLogic) StartCashbackWorkflow() error {
 		Action: &client.ScheduleWorkflowAction{
 			TaskQueue: VipCashbackDistributionWorkflowQueue,
 			Workflow:  l.CashbackDistribution,
+			ID:        fmt.Sprintf("cash_back_workflow_%v", l.nowTime),
 		},
 	}
 	err := l.Upsert(options, VipCashbackDistributionWorkflowQueue)

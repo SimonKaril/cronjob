@@ -3,6 +3,7 @@ package memberVip
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"slices"
 	"sort"
 
@@ -30,6 +31,7 @@ func (l *vipLogic) StartVipPromotionWorkflow() error {
 		Action: &client.ScheduleWorkflowAction{
 			TaskQueue: VipPromotionBonusWorkflowQueue,
 			Workflow:  l.VipPromotionBonus,
+			ID:        fmt.Sprintf("vip_promotion_bonus_workflow_%v", l.nowTime),
 		},
 	}
 	err := l.Upsert(options, VipPromotionBonusWorkflowQueue)
