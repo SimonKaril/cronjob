@@ -121,7 +121,7 @@ func (l *ResetBalanceLogic) ResetBalanceWorkflow(ctx workflow.Context, mode stri
 	var futures []workflow.ChildWorkflowFuture
 	for _, companyInfo := range companyInfoList {
 		ctx = workflow.WithChildOptions(ctx, workflow.ChildWorkflowOptions{
-			WorkflowID: fmt.Sprintf("balance_Reset_child_workflow_%v", companyInfo.Company.User.CompanyId),
+			WorkflowID: fmt.Sprintf("balance_reset_child_workflow_companyId_%v", companyInfo.Company.User.CompanyId),
 			TaskQueue:  BalanceResetWorkflowQueue,
 		})
 		if mode != service.ProMode {
@@ -180,7 +180,7 @@ func (l *ResetBalanceLogic) StartResetBalanceTask(ctx *svc.ServiceContext) error
 	}
 
 	options := client.StartWorkflowOptions{
-		ID:           fmt.Sprintf("balance_Reset_parent_workflow_%v", ctx.Config.Mode),
+		ID:           fmt.Sprintf("balance_reset_parent_workflow_mode_%v", ctx.Config.Mode),
 		TaskQueue:    BalanceResetWorkflowQueue,
 		CronSchedule: checkInterval,
 	}
