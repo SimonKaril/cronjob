@@ -72,7 +72,7 @@ func NewWorkers(ctx *svc.ServiceContext) {
 
 	workers = append(workers, balanceResetWorker)
 
-	// 其他任务可继续添加
+	// 代理返佣
 	agentLogic := agent.NewAgentCommission(ctx)
 	agentWorker := worker.New(ctx.TemporalCli, agent.AgentCommissionRebateWorkflowQueue, worker.Options{})
 	agentWorker.RegisterWorkflow(agentLogic.AgentCommissionRebate)
@@ -82,6 +82,8 @@ func NewWorkers(ctx *svc.ServiceContext) {
 	agentWorker.RegisterActivity(agentLogic.FetchUserInfoByUserId)
 	agentWorker.RegisterActivity(agentLogic.GenerateAgentCommissionRebatesInfo)
 	workers = append(workers, agentWorker)
+
+	// 其他任务可继续添加
 
 	// 启动worker
 	for _, w := range workers {

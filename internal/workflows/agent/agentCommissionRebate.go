@@ -28,7 +28,7 @@ func (l *agentLogic) StartAgentCommissionRebateWorkflow(timezone string) error {
 	options := client.ScheduleOptions{
 		ID: id,
 		Spec: client.ScheduleSpec{
-			CronExpressions: []string{l.svcCtx.Config.CronjobInterval.VipLevelChangeInterval},
+			CronExpressions: []string{l.svcCtx.Config.CronjobInterval.AgentCommissionInterval},
 			TimeZoneName:    timezone,
 		},
 		Action: &client.ScheduleWorkflowAction{
