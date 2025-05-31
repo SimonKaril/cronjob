@@ -7,11 +7,11 @@ import (
 	"git.168tzi.com/cash/common/protocol/users"
 	"git.168tzi.com/cash/common/svcErr"
 	"git.168tzi.com/cash/cronjob/internal/svc"
-	temporalConf "git.168tzi.com/cash/cronjob/internal/workflows/temporal"
 	"github.com/pkg/errors"
 	"github.com/zeromicro/go-zero/core/logx"
 	"github.com/zeromicro/go-zero/core/service"
 	"go.temporal.io/sdk/client"
+	"go.temporal.io/sdk/temporal"
 	"go.temporal.io/sdk/workflow"
 	"time"
 )
@@ -52,14 +52,11 @@ func (l *ResetBalanceLogic) ListCreditMemberIdsByCompanyActivity(ctx context.Con
 	}
 	resMemberInfo, err := l.svcCtx.RpcCli.UserRpcClient().ListCreditMemberIdsByCompany(l.ctx, &users.ListCreditMemberIdsByCompanyRequest{CompanyId: companyId})
 	if err != nil {
-		logx.WithContext(l.ctx).Errorf("ListCreditMemberIdsByCompanyActivity: companyId=%v, err=%v", companyId, err)
+		logx.WithContext(l.ctx).Errorf("ListCreditMemberIdsByCompanyActivity: companyId(%+v), err(%+v)", companyId, err)
 		return nil, errors.New(svcErr.ErrorRpcServiceTxt)
 	}
-	if len(resMemberInfo.UserIds) <= 0 {
-		logx.WithContext(l.ctx).Errorf("ListCreditMemberIdsByCompanyActivity: companyId=%v, len(resMemberInfo.UserIds)<=0", companyId)
-		return nil, errors.New(svcErr.ErrorNoRecordTxt)
-	}
 
+	logx.WithContext(l.ctx).Infof("ListCreditMemberIdsByCompanyActivity: companyId(%+v), resMemberInfo.UserIds(%+v)<=0", companyId)
 	return resMemberInfo.UserIds, nil
 }
 
@@ -81,14 +78,17 @@ func (l *ResetBalanceLogic) ResetMemberWalletBalanceActivity(ctx context.Context
 
 func (l *ResetBalanceLogic) ResetBalanceChildWorkflowForCompany(ctx workflow.Context, companyInfo *users.CompanyElementInfo) error {
 	var memberIds []int64
+	ctx = workflow.WithActivityOptions(ctx, l.ResetBalanceActivityOptions())
 	err := workflow.ExecuteActivity(ctx, l.ListCreditMemberIdsByCompanyActivity, companyInfo.Company.User.CompanyId).Get(ctx, &memberIds)
 	if err != nil {
 		logx.WithContext(l.ctx).Errorf("ExecuteActivity ListCreditMemberIdsByCompanyActivity companyId(%+v) error(%+v)", companyInfo.Company.User.CompanyId, err)
 		return err
 	}
-
-	for _, memberId := range memberIds {
-		workflow.ExecuteActivity(ctx, l.ResetMemberWalletBalanceActivity, memberId)
+	if len(memberIds) > 0 {
+		for _, memberId := range memberIds {
+			ctx = workflow.WithActivityOptions(ctx, l.ResetBalanceActivityOptions())
+			workflow.ExecuteActivity(ctx, l.ResetMemberWalletBalanceActivity, memberId)
+		}
 	}
 
 	return nil
@@ -96,7 +96,7 @@ func (l *ResetBalanceLogic) ResetBalanceChildWorkflowForCompany(ctx workflow.Con
 
 func (l *ResetBalanceLogic) ResetBalanceWorkflow(ctx workflow.Context, mode string, checkInterval string, companyTimeZoneHourClock int) error {
 	var companyInfoList []*users.CompanyElementInfo
-	ctx = workflow.WithActivityOptions(ctx, temporalConf.DefaultActivityOptions())
+	ctx = workflow.WithActivityOptions(ctx, l.ResetBalanceActivityOptions())
 
 	err := workflow.ExecuteActivity(ctx, l.ListCreditCompanyElementInfoActivity).Get(ctx, &companyInfoList)
 	if err != nil {
@@ -106,19 +106,18 @@ func (l *ResetBalanceLogic) ResetBalanceWorkflow(ctx workflow.Context, mode stri
 
 	var futures []workflow.ChildWorkflowFuture
 	for _, companyInfo := range companyInfoList {
-		companyZone, _ := time.LoadLocation(companyInfo.Company.CompanyExtra.Timezone)
-		hours, _, _ := time.Now().In(companyZone).Clock()
-
 		ctx = workflow.WithChildOptions(ctx, workflow.ChildWorkflowOptions{
-			WorkflowID:   fmt.Sprintf("balance_Reset_child_workflow_%v", companyInfo.Company.User.CompanyId),
-			TaskQueue:    BalanceResetWorkflowQueue,
-			CronSchedule: checkInterval,
+			WorkflowID:  fmt.Sprintf("balance_Reset_child_workflow_%v", companyInfo.Company.User.CompanyId),
+			TaskQueue:   BalanceResetWorkflowQueue,
+			RetryPolicy: l.ResetBalanceRetryPolicy(),
 		})
-
 		if mode != service.ProMode {
+			// 非生产环境
 			future := workflow.ExecuteChildWorkflow(ctx, l.ResetBalanceChildWorkflowForCompany, companyInfo)
 			futures = append(futures, future)
 		} else {
+			companyZone, _ := time.LoadLocation(companyInfo.Company.CompanyExtra.Timezone)
+			hours, _, _ := time.Now().In(companyZone).Clock()
 			if hours == companyTimeZoneHourClock {
 				logx.Infof("ResetBalanceWorkflow sysLoalZoneTime(%+v) companyZone(%+v) companyHours(%+v)", time.Now(), companyZone, hours)
 				// 为该公司所设置时区的时钟点，配置默认0点，需要执行该公司的余额重置操作
@@ -141,6 +140,24 @@ func (l *ResetBalanceLogic) ResetBalanceWorkflow(ctx workflow.Context, mode stri
 	return nil
 }
 
+func (l *ResetBalanceLogic) ResetBalanceRetryPolicy() *temporal.RetryPolicy {
+	return &temporal.RetryPolicy{
+		InitialInterval:        time.Minute,
+		BackoffCoefficient:     2.0,
+		MaximumInterval:        600 * time.Second,
+		MaximumAttempts:        5,
+		NonRetryableErrorTypes: []string{},
+	}
+}
+
+func (l *ResetBalanceLogic) ResetBalanceActivityOptions() workflow.ActivityOptions {
+	return workflow.ActivityOptions{
+		ScheduleToCloseTimeout: 5 * time.Minute,
+		StartToCloseTimeout:    time.Minute,
+		RetryPolicy:            l.ResetBalanceRetryPolicy(),
+	}
+}
+
 func (l *ResetBalanceLogic) StartResetBalanceTask(ctx *svc.ServiceContext) error {
 	var checkInterval string
 	if ctx.Config.Mode != service.ProMode {
@@ -153,10 +170,11 @@ func (l *ResetBalanceLogic) StartResetBalanceTask(ctx *svc.ServiceContext) error
 		ID:           fmt.Sprintf("balance_Reset_parent_workflow_%v", ctx.Config.Mode),
 		TaskQueue:    BalanceResetWorkflowQueue,
 		CronSchedule: checkInterval,
+		RetryPolicy:  l.ResetBalanceRetryPolicy(),
 	}
 	_, err := l.svcCtx.TemporalCli.ExecuteWorkflow(l.ctx, options, l.ResetBalanceWorkflow, ctx.Config.Mode, checkInterval, ctx.Config.CronjobInterval.CompanyTimeZoneHourClock)
 	if err != nil {
-		logx.WithContext(l.ctx).Errorf("Unable to start StartResetBalanceWorkflow err(%+v)", err)
+		logx.WithContext(l.ctx).Errorf("Unable to start ResetBalanceWorkflow err(%+v)", err)
 	}
 
 	return err
