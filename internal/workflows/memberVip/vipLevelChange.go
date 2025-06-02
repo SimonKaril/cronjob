@@ -63,7 +63,7 @@ func (l *vipLogic) VipLevelChangeWorkflow(ctx workflow.Context, timezone string)
 			}
 
 			var userIds []int64
-			err = workflow.ExecuteActivity(ctx, l.ListUserIdsByCompanyActivity, company.Company.User.Id).Get(ctx, userIds)
+			err = workflow.ExecuteActivity(ctx, l.ListUserIdsByCompanyActivity, company.Company.User.Id).Get(ctx, &userIds)
 			if err != nil {
 				logx.WithContext(l.ctx).Errorf("ListUserIdsByCompany err req(%v) err(%v)", company.Company.User.Id, err)
 				return err
@@ -71,7 +71,7 @@ func (l *vipLogic) VipLevelChangeWorkflow(ctx workflow.Context, timezone string)
 			logx.WithContext(l.ctx).Infof("ListUserIdsByCompany for company(%s) ListUserIdsResp UserIds Length(%v)", company.Company.User.Account, len(userIds))
 
 			var exchangeRate map[string]decimal.Decimal
-			err = workflow.ExecuteActivity(ctx, l.GetExchangeRateActivity, company.Company).Get(ctx, exchangeRate)
+			err = workflow.ExecuteActivity(ctx, l.GetExchangeRateActivity, company.Company).Get(ctx, &exchangeRate)
 			if err != nil {
 				logx.WithContext(l.ctx).Errorf("ListManualExchangeRate err req(%v) err(%v)", company.Company, err)
 				return err
@@ -79,7 +79,7 @@ func (l *vipLogic) VipLevelChangeWorkflow(ctx workflow.Context, timezone string)
 			logx.WithContext(l.ctx).Infof("ExchangeRate for company(%s) exchangeRate(%v)", company.Company.User.Account, exchangeRate)
 
 			var vipMemberIds map[int64]bool
-			err = workflow.ExecuteChildWorkflow(ctx, l.VipMembersWorkflow, company, vipConfig, exchangeRate).Get(ctx, vipMemberIds)
+			err = workflow.ExecuteChildWorkflow(ctx, l.VipMembersWorkflow, company, vipConfig, exchangeRate).Get(ctx, &vipMemberIds)
 			if err != nil {
 				return err
 			}
