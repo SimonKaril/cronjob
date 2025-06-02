@@ -17,6 +17,7 @@ import (
 	"git.168tzi.com/cash/common/svcErr"
 	"git.168tzi.com/cash/common/utils"
 	"git.168tzi.com/cash/cronjob/base"
+	"git.168tzi.com/cash/cronjob/internal/workflows/temporal"
 	"github.com/shopspring/decimal"
 	"github.com/zeromicro/go-zero/core/logx"
 	"go.temporal.io/sdk/client"
@@ -58,6 +59,7 @@ func (l *agentLogic) StartAgentCommissionRebateWorkflow(timezone string) error {
 }
 
 func (l *agentLogic) AgentCommissionRebate(ctx workflow.Context, timezone string) error {
+	ctx = workflow.WithActivityOptions(ctx, temporal.DefaultActivityOptions())
 	companyInfoList, err := l.svcCtx.RpcCli.UserRpcClient().GetCompanyList(l.ctx, &users.GetCompanyListRequest{})
 	if err != nil {
 		logx.WithContext(l.ctx).Errorf("AgentCommissionRebateProductHandler GetCompanyList error: %s", err.Error())
