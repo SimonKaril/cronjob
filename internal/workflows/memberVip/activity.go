@@ -61,7 +61,7 @@ func (l *vipLogic) ListVipConfigActivity(ctx context.Context, companyId int64) (
 
 	if len(vipConfig.VipLevelWithConfigs) == 0 {
 		logx.WithContext(l.ctx).Infof("ListVipConfig empty for company(%s)", companyId)
-		return nil, errors.New("")
+		return nil, nil
 	}
 	return vipConfig, nil
 }

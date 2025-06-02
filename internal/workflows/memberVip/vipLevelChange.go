@@ -53,10 +53,13 @@ func (l *vipLogic) VipLevelChangeWorkflow(ctx workflow.Context, timezone string)
 		if company.Company.CompanyExtra.Timezone == timezone {
 			logx.WithContext(l.ctx).Infof("processCompanyVipLevelChange for company(%s)", company.Company.User.Account)
 			var vipConfig *userGroup.ListVipConfigResponse
-			err := workflow.ExecuteActivity(ctx, l.ListVipConfigActivity, company.Company.User.Id).Get(ctx, vipConfig)
+			err := workflow.ExecuteActivity(ctx, l.ListVipConfigActivity, company.Company.User.Id).Get(ctx, &vipConfig)
 			if err != nil {
 				logx.WithContext(l.ctx).Errorf("ListVipConfig err req(%v) err(%v): %v", company.Company.User.Id, err)
 				return err
+			}
+			if vipConfig == nil {
+				continue
 			}
 
 			var userIds []int64
