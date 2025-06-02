@@ -33,6 +33,7 @@ func (l *agentLogic) StartAgentCommissionRebateWorkflow(timezone string) error {
 			TimeZoneName:    timezone,
 		},
 		Action: &client.ScheduleWorkflowAction{
+			ID:        fmt.Sprintf("agent_commission_rebate_workflow_time_zone_%v", timezone),
 			TaskQueue: AgentCommissionRebateWorkflowQueue,
 			Workflow:  l.AgentCommissionRebate,
 			Args:      []interface{}{timezone},
