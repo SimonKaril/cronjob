@@ -28,9 +28,12 @@ func (l *vipLogic) StartVipLevelChangeWorkflow(timezone string) error {
 			TimeZoneName:    timezone,
 		},
 		Action: &client.ScheduleWorkflowAction{
-			TaskQueue: VipLevelChangeWorkflowQueue,
-			Workflow:  l.VipLevelChangeWorkflow,
-			Args:      []interface{}{timezone},
+			TaskQueue:                VipLevelChangeWorkflowQueue,
+			Workflow:                 l.VipLevelChangeWorkflow,
+			Args:                     []interface{}{timezone},
+			WorkflowExecutionTimeout: time.Minute * 30,
+			WorkflowTaskTimeout:      time.Minute * 2,
+			RetryPolicy:              temporal.DefaultRetryPolicy(),
 		},
 	}
 	err := l.Upsert(options, id)
@@ -42,6 +45,7 @@ func (l *vipLogic) StartVipLevelChangeWorkflow(timezone string) error {
 
 func (l *vipLogic) VipLevelChangeWorkflow(ctx workflow.Context, timezone string) error {
 	ctx = workflow.WithActivityOptions(ctx, temporal.DefaultActivityOptions())
+	ctx = workflow.WithChildOptions(ctx, temporal.DefaultChildWorkflowOptions())
 	var companyList []*users.CompanyElementInfo
 	err := workflow.ExecuteActivity(ctx, l.ListCompanyActivity).Get(ctx, &companyList)
 	if err != nil {
@@ -79,12 +83,31 @@ func (l *vipLogic) VipLevelChangeWorkflow(ctx workflow.Context, timezone string)
 			logx.WithContext(l.ctx).Infof("ExchangeRate for company(%s) exchangeRate(%v)", company.Company.User.Account, exchangeRate)
 
 			var vipMemberIds map[int64]bool
-			err = workflow.ExecuteChildWorkflow(ctx, l.VipMembersWorkflow, company, vipConfig, exchangeRate).Get(ctx, &vipMemberIds)
+			err = workflow.ExecuteChildWorkflow(ctx, l.VipMembersWorkflow, company.Company, vipConfig, exchangeRate).Get(ctx, &vipMemberIds)
 			if err != nil {
 				return err
 			}
 
-			err = workflow.ExecuteChildWorkflow(ctx, l.NonVipMembersWorkflow, company, vipConfig, userIds, vipMemberIds, exchangeRate).Get(ctx, nil)
+			// 构建非VIP会员列表
+			nonVipMembers := make([]*userGroup.VipMemberWithLevelAndConfig, 0, len(userIds))
+			for _, id := range userIds {
+				if !vipMemberIds[id] {
+					nonVipMembers = append(nonVipMembers, &userGroup.VipMemberWithLevelAndConfig{
+						VipMember: &userGroup.VipMember{
+							UserId:        id,
+							CompanyId:     company.Company.User.Id,
+							TotalDeposit:  "0",
+							TotalCashFlow: "0",
+							DowngradeAt:   company.Company.User.CreateTime,
+						},
+					})
+				}
+			}
+			if len(nonVipMembers) == 0 {
+				continue
+			}
+
+			err = workflow.ExecuteChildWorkflow(ctx, l.NonVipMembersWorkflow, company.Company, vipConfig, nonVipMembers, exchangeRate).Get(ctx, nil)
 			if err != nil {
 				return err
 			}
@@ -94,6 +117,8 @@ func (l *vipLogic) VipLevelChangeWorkflow(ctx workflow.Context, timezone string)
 }
 
 func (l *vipLogic) VipMembersWorkflow(ctx workflow.Context, company *users.Company, vipConfig *userGroup.ListVipConfigResponse, exchangeRate map[string]decimal.Decimal) (map[int64]bool, error) {
+	ctx = workflow.WithActivityOptions(ctx, temporal.DefaultActivityOptions())
+	ctx = workflow.WithChildOptions(ctx, temporal.DefaultChildWorkflowOptions())
 	vipMemberIds := make(map[int64]bool)
 	stream, err := l.svcCtx.RpcCli.MemberVipRpcClient().StreamVipMember(l.ctx, &userGroup.StreamVipMemberRequest{CompanyId: company.User.Id, IncludeZero: true})
 	if err != nil {
@@ -163,30 +188,9 @@ func (l *vipLogic) VipMembersWorkflow(ctx workflow.Context, company *users.Compa
 
 // 处理非VIP会员
 func (l *vipLogic) NonVipMembersWorkflow(ctx workflow.Context, company *users.Company, vipConfig *userGroup.ListVipConfigResponse,
-	userIds []int64, vipMemberIds map[int64]bool, exchangeRate map[string]decimal.Decimal) error {
-
-	nonVipMembers := make([]*userGroup.VipMemberWithLevelAndConfig, 0, len(userIds))
-
-	// 构建非VIP会员列表
-	for _, id := range userIds {
-		if !vipMemberIds[id] {
-			nonVipMembers = append(nonVipMembers, &userGroup.VipMemberWithLevelAndConfig{
-				VipMember: &userGroup.VipMember{
-					UserId:        id,
-					CompanyId:     company.User.Id,
-					TotalDeposit:  "0",
-					TotalCashFlow: "0",
-					DowngradeAt:   company.User.CreateTime,
-				},
-			})
-		}
-	}
-
-	if len(nonVipMembers) == 0 {
-		return nil
-	}
-
-	logx.WithContext(l.ctx).Infof("processNonVipMembers for company(%s) nonVipMembers Length(%d)", company.User.Account, len(nonVipMembers))
+	nonVipMembers []*userGroup.VipMemberWithLevelAndConfig, exchangeRate map[string]decimal.Decimal) error {
+	ctx = workflow.WithActivityOptions(ctx, temporal.DefaultActivityOptions())
+	ctx = workflow.WithChildOptions(ctx, temporal.DefaultChildWorkflowOptions())
 
 	// 获取非VIP会员的存款和投注金额
 	var deposit map[int64]decimal.Decimal
@@ -218,6 +222,7 @@ func (l *vipLogic) NonVipMembersWorkflow(ctx workflow.Context, company *users.Co
 }
 
 func (l *vipLogic) LevelRetentionWorkflow(ctx workflow.Context, vipConfigs []*userGroup.VipLevelWithConfig, member *userGroup.VipMemberWithLevelAndConfig, betAmount decimal.Decimal) (bool, error) {
+	ctx = workflow.WithActivityOptions(ctx, temporal.DefaultActivityOptions())
 	vipLevelConfig := member.VipLevelConfig
 	startTimeStamp := member.VipMember.LevelMaintainAt
 	maintainPeriod := int64(vipLevelConfig.MaintainPeriod) * 24 * 60 * 60 * 1000
@@ -270,6 +275,7 @@ func (l *vipLogic) LevelRetentionWorkflow(ctx workflow.Context, vipConfigs []*us
 }
 
 func (l *vipLogic) LevelPromotionWorkflow(ctx workflow.Context, nextLevel *userGroup.VipLevelWithConfig, member *userGroup.VipMemberWithLevelAndConfig, deposit, betAmount decimal.Decimal) (bool, error) {
+	ctx = workflow.WithActivityOptions(ctx, temporal.DefaultActivityOptions())
 	nextLevelRequirement := nextLevel.VipLevelConfig
 
 	now := l.nowTime

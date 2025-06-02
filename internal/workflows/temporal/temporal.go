@@ -1,9 +1,10 @@
 package temporal
 
 import (
+	"time"
+
 	"go.temporal.io/sdk/temporal"
 	"go.temporal.io/sdk/workflow"
-	"time"
 )
 
 func DefaultRetryPolicy() *temporal.RetryPolicy {
@@ -20,5 +21,13 @@ func DefaultActivityOptions() workflow.ActivityOptions {
 	return workflow.ActivityOptions{
 		StartToCloseTimeout: time.Minute,
 		RetryPolicy:         DefaultRetryPolicy(),
+	}
+}
+
+func DefaultChildWorkflowOptions() workflow.ChildWorkflowOptions {
+	return workflow.ChildWorkflowOptions{
+		WorkflowExecutionTimeout: time.Minute * 15,
+		WorkflowTaskTimeout:      time.Minute,
+		RetryPolicy:              DefaultRetryPolicy(),
 	}
 }
