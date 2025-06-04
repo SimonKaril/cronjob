@@ -126,7 +126,7 @@ func (r *RpcClient) SystemRpcClient() system.SystemClient {
 	if r.systemCli == nil {
 		cli, err := zrpc.NewClient(r.systemCfg)
 		if err != nil {
-			logx.Errorf("init userGroup rpc client err(%+v)", err)
+			logx.Errorf("init system rpc client err(%+v)", err)
 		} else {
 			r.systemCli = cli
 		}

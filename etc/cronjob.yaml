@@ -17,6 +17,7 @@ CronjobInterval:
   CompanyTimeZoneHourClock: 0   # 填写0-23数值
   AgentCommissionInterval: "0 2 2 * *"
   CommissionAccumulationMonths: 2
+  BatchMemberSize: 5000 # 会员升降级每次处理会员的数量
 
 Temporal:
   Host: "localhost:7233"

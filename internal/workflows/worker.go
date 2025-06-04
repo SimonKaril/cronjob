@@ -19,8 +19,6 @@ func NewWorkers(ctx *svc.ServiceContext) {
 	levelChangeWorker.RegisterWorkflow(vipLogic.VipLevelChangeWorkflow)
 	levelChangeWorker.RegisterWorkflow(vipLogic.NonVipMembersWorkflow)
 	levelChangeWorker.RegisterWorkflow(vipLogic.VipMembersWorkflow)
-	levelChangeWorker.RegisterWorkflow(vipLogic.LevelPromotionWorkflow)
-	levelChangeWorker.RegisterWorkflow(vipLogic.LevelRetentionWorkflow)
 
 	levelChangeWorker.RegisterActivity(vipLogic.ListCompanyActivity)
 	levelChangeWorker.RegisterActivity(vipLogic.ChangeIsVipActivity)

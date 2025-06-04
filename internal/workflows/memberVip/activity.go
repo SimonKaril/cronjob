@@ -18,6 +18,8 @@ import (
 )
 
 func (l *vipLogic) ListCompanyActivity(ctx context.Context) ([]*users.CompanyElementInfo, error) {
+	logx.WithContext(l.ctx).Infof("ListCompanyActivity start")
+	defer logx.WithContext(l.ctx).Infof("ListCompanyActivity end")
 	companies, err := l.svcCtx.RpcCli.UserRpcClient().GetCompanyList(l.ctx, &users.GetCompanyListRequest{})
 	if err != nil {
 		return nil, err
@@ -29,6 +31,8 @@ func (l *vipLogic) ListCompanyActivity(ctx context.Context) ([]*users.CompanyEle
 }
 
 func (l *vipLogic) SaveVipMemberActivity(ctx context.Context, vipMember *userGroup.VipMember) (*userGroup.VipMember, error) {
+	logx.WithContext(l.ctx).Infof("SaveVipMemberActivity start for member(%d)", vipMember.UserId)
+	defer logx.WithContext(l.ctx).Infof("SaveVipMemberActivity end for member(%d)", vipMember.UserId)
 	resp, err := l.svcCtx.RpcCli.MemberVipRpcClient().SaveVipMember(l.ctx, &userGroup.SaveVipMemberRequest{VipMember: vipMember})
 	if err != nil {
 		return nil, err
@@ -40,6 +44,8 @@ func (l *vipLogic) SaveVipMemberActivity(ctx context.Context, vipMember *userGro
 }
 
 func (l *vipLogic) CreateVipRewardActivity(ctx context.Context, vipReward *userGroup.CreateVipRewardRequest) (*userGroup.CreateVipRewardResponse, error) {
+	logx.WithContext(l.ctx).Infof("CreateVipRewardActivity start for member(%d)", vipReward.VipReward.UserId)
+	defer logx.WithContext(l.ctx).Infof("CreateVipRewardActivity end for member(%d)", vipReward.VipReward.UserId)
 	resp, err := l.svcCtx.RpcCli.MemberVipRpcClient().CreateVipReward(l.ctx, vipReward)
 	if err != nil {
 		return nil, err
@@ -51,6 +57,8 @@ func (l *vipLogic) CreateVipRewardActivity(ctx context.Context, vipReward *userG
 }
 
 func (l *vipLogic) ListVipConfigActivity(ctx context.Context, companyId int64) (*userGroup.ListVipConfigResponse, error) {
+	logx.WithContext(l.ctx).Infof("ListVipConfigActivity start for company(%d)", companyId)
+	defer logx.WithContext(l.ctx).Infof("ListVipConfigActivity end for company(%d)", companyId)
 	vipConfig, err := l.svcCtx.RpcCli.MemberVipRpcClient().ListVipConfig(l.ctx, &userGroup.ListVipConfigRequest{CompanyId: companyId, ContainMemberNum: false})
 	if err != nil {
 		return nil, err
@@ -67,6 +75,8 @@ func (l *vipLogic) ListVipConfigActivity(ctx context.Context, companyId int64) (
 }
 
 func (l *vipLogic) ListUserIdsByCompanyActivity(ctx context.Context, companyId int64) ([]int64, error) {
+	logx.WithContext(l.ctx).Infof("ListUserIdsByCompanyActivity start for company(%d)", companyId)
+	defer logx.WithContext(l.ctx).Infof("ListUserIdsByCompanyActivity end for company(%d)", companyId)
 	listUserIdsResp, err := l.svcCtx.RpcCli.UserRpcClient().ListUserIdsByCompany(l.ctx, &users.ListUserIdsByCompanyRequest{CompanyId: []int64{companyId}})
 	if err != nil {
 		logx.WithContext(l.ctx).Errorf("ListUserIdsByCompany rpc err req(%v) err(%v)", companyId, err)
@@ -80,6 +90,8 @@ func (l *vipLogic) ListUserIdsByCompanyActivity(ctx context.Context, companyId i
 }
 
 func (l *vipLogic) GetExchangeRateActivity(ctx context.Context, company *users.Company) (map[string]decimal.Decimal, error) {
+	logx.WithContext(l.ctx).Infof("GetExchangeRateActivity start for company(%s)", company.User.Account)
+	defer logx.WithContext(l.ctx).Infof("GetExchangeRateActivity end for company(%s)", company.User.Account)
 	exchangeRate := make(map[string]decimal.Decimal)
 	currencyReq := &currency.ListManualExchangeRateRequest{
 		Pagination:   &currency.Pagination{Page: 1, PageSize: 100},
@@ -102,6 +114,8 @@ func (l *vipLogic) GetExchangeRateActivity(ctx context.Context, company *users.C
 }
 
 func (l *vipLogic) GetUserDepositActivity(ctx context.Context, members []*userGroup.VipMemberWithLevelAndConfig, exchangeRate map[string]decimal.Decimal) (map[int64]decimal.Decimal, error) {
+	logx.WithContext(l.ctx).Infof("GetUserDepositActivity start for %d members", len(members))
+	defer logx.WithContext(l.ctx).Infof("GetUserDepositActivity end for %d members", len(members))
 	currencies := make([]string, 0, len(exchangeRate))
 	for c := range exchangeRate {
 		currencies = append(currencies, c)
@@ -116,7 +130,7 @@ func (l *vipLogic) GetUserDepositActivity(ctx context.Context, members []*userGr
 			UserId:          member.VipMember.UserId,
 			Currency:        currencies,
 			CreateTimeStart: member.VipMember.DowngradeAt,
-			CreateTimeEnd:   l.nowTime,
+			CreateTimeEnd:   l.nowTime(),
 		})
 	}
 	depositResp, err := l.svcCtx.RpcCli.CashFlowRpcClient().SumAmountForUserDepositList(l.ctx, sumDepositReq)
@@ -145,6 +159,8 @@ func (l *vipLogic) GetUserDepositActivity(ctx context.Context, members []*userGr
 }
 
 func (l *vipLogic) GetUserBetAmountActivity(ctx context.Context, members []*userGroup.VipMemberWithLevelAndConfig, exchangeRate map[string]decimal.Decimal, startTime base.StartTimeType, timezone string) (map[int64]decimal.Decimal, error) {
+	logx.WithContext(l.ctx).Infof("GetUserBetAmountActivity start for %d members", len(members))
+	defer logx.WithContext(l.ctx).Infof("GetUserBetAmountActivity end for %d members", len(members))
 	betAmountReq := &games.SumValidBetAmountByUnionAllRequest{
 		UserList: make([]*games.BetUserList, 0, len(members)),
 	}
@@ -155,7 +171,7 @@ func (l *vipLogic) GetUserBetAmountActivity(ctx context.Context, members []*user
 			end = l.getMaintainEndTime(member.VipMember.LevelMaintainAt, int64(member.VipLevelConfig.MaintainPeriod), timezone)
 		} else if startTime == base.Downgrade {
 			start = member.VipMember.DowngradeAt
-			end = l.nowTime
+			end = l.nowTime()
 		}
 		betAmountReq.UserList = append(betAmountReq.UserList, &games.BetUserList{
 			UserId:         member.VipMember.UserId,
@@ -189,6 +205,8 @@ func (l *vipLogic) GetUserBetAmountActivity(ctx context.Context, members []*user
 }
 
 func (l *vipLogic) ChangeIsVipActivity(ctx context.Context, userId int64, isVip bool) (*users.User, error) {
+	logx.WithContext(l.ctx).Infof("ChangeIsVipActivity start for user(%d) isVip(%v)", userId, isVip)
+	defer logx.WithContext(l.ctx).Infof("ChangeIsVipActivity end for user(%d) isVip(%v)", userId, isVip)
 	m, err := l.svcCtx.RpcCli.UserRpcClient().GetUserInfoByUserId(l.ctx, &users.GetUserInfoByUserIdRequest{UserId: userId})
 	if err != nil {
 		logx.WithContext(l.ctx).Errorf("GetUserInfoByUserId err req(%v) err(%v)", userId, err)
@@ -221,6 +239,8 @@ func (l *vipLogic) ChangeIsVipActivity(ctx context.Context, userId int64, isVip 
 
 // 获取公司汇率
 func (l *vipLogic) ListRate(company *users.CompanyElementInfo) (map[string]string, error) {
+	logx.WithContext(l.ctx).Infof("ListRate start for company(%s)", company.Company.User.Account)
+	defer logx.WithContext(l.ctx).Infof("ListRate end for company(%s)", company.Company.User.Account)
 	// 尝试使用ctx传入字段信息
 	rateCtx := metadata.SetOutgoingContextMetadataMap(l.ctx, map[string]interface{}{"Unscoped": true})
 	rates, err := l.svcCtx.RpcCli.CurrencyRpcClient().ListManualExchangeRate(rateCtx, &currency.ListManualExchangeRateRequest{
@@ -251,6 +271,8 @@ func (l *vipLogic) ListRate(company *users.CompanyElementInfo) (map[string]strin
 }
 
 func (l *vipLogic) GetUserLastDepositCurrency(userIds []int64) (map[int64]string, error) {
+	logx.WithContext(l.ctx).Infof("GetUserLastDepositCurrency start for %d users", len(userIds))
+	defer logx.WithContext(l.ctx).Infof("GetUserLastDepositCurrency end for %d users", len(userIds))
 	// 获取用户最近充值币种
 	req := &cashFlow.GetUsersLatestDepositCurrencyRequest{
 		UserIds: userIds,

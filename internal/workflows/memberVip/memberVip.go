@@ -21,23 +21,14 @@ const (
 )
 
 type vipLogic struct {
-	ctx     context.Context
-	svcCtx  *svc.ServiceContext
-	nowTime int64
+	ctx    context.Context
+	svcCtx *svc.ServiceContext
 }
 
 func NewVipLogic(svcCtx *svc.ServiceContext) *vipLogic {
-	now := time.Now()
-	var t time.Time
-	if svcCtx.Config.Mode == service.DevMode || svcCtx.Config.Mode == service.TestMode {
-		t = time.Date(now.Year(), now.Month(), now.Day(), now.Hour(), (now.Minute()/10)*10, 0, 0, now.Location())
-	} else {
-		t = time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
-	}
 	return &vipLogic{
-		ctx:     trace.NewContextWithTrace(context.Background()),
-		svcCtx:  svcCtx,
-		nowTime: t.UnixMilli(),
+		ctx:    trace.NewContextWithTrace(context.Background()),
+		svcCtx: svcCtx,
 	}
 }
 
@@ -58,4 +49,15 @@ func (l *vipLogic) Upsert(options client.ScheduleOptions, id string) error {
 	}
 	_, err := l.svcCtx.TemporalCli.ScheduleClient().Create(l.ctx, options)
 	return err
+}
+
+func (l *vipLogic) nowTime() int64 {
+	now := time.Now()
+	var t time.Time
+	if l.svcCtx.Config.Mode == service.DevMode || l.svcCtx.Config.Mode == service.TestMode {
+		t = time.Date(now.Year(), now.Month(), now.Day(), now.Hour(), (now.Minute()/10)*10, 0, 0, now.Location())
+	} else {
+		t = time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
+	}
+	return t.UnixMilli()
 }
