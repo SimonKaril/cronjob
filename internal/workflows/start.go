@@ -6,25 +6,12 @@ import (
 	"git.168tzi.com/cash/cronjob/internal/workflows/agent"
 	"git.168tzi.com/cash/cronjob/internal/workflows/balanceReset"
 	"git.168tzi.com/cash/cronjob/internal/workflows/memberVip"
-	"github.com/robfig/cron/v3"
 	"github.com/zeromicro/go-zero/core/logx"
 )
 
-type CronTask struct {
-	*cron.Cron
-	ctx *svc.ServiceContext
-}
+func MemberVipTask(ctx *svc.ServiceContext) {
 
-func NewCronTask(ctx *svc.ServiceContext) *CronTask {
-	return &CronTask{
-		Cron: cron.New(),
-		ctx:  ctx,
-	}
-}
-
-func MemberVipTask(c *CronTask) {
-
-	l := memberVip.NewVipLogic(c.ctx)
+	l := memberVip.NewVipLogic(ctx)
 	// 时区相关的任务
 	for tz := range utils.AvailableTimezone {
 		// 会员晋级保级降级任务(每天凌晨12点)
@@ -48,8 +35,8 @@ func MemberVipTask(c *CronTask) {
 	}
 }
 
-func AgentTask(c *CronTask) {
-	l := agent.NewAgentCommission(c.ctx)
+func AgentTask(ctx *svc.ServiceContext) {
+	l := agent.NewAgentCommission(ctx)
 	for tz := range utils.AvailableTimezone {
 		if err := l.StartAgentCommissionRebateWorkflow(tz); err != nil {
 			logx.Severef("add commission workflows error: %v", err)
@@ -58,10 +45,10 @@ func AgentTask(c *CronTask) {
 	}
 }
 
-func BalanceResetTask(c *CronTask) {
-	l := balanceReset.NewBalanceResetLogic(c.ctx)
+func BalanceResetTask(ctx *svc.ServiceContext) {
+	l := balanceReset.NewBalanceResetLogic(ctx)
 	// 开启重置用户信用余额
-	if err := l.StartResetBalanceTask(c.ctx); err != nil {
+	if err := l.StartResetBalanceTask(ctx); err != nil {
 		logx.Severef("StartResetBalanceTask occur error: %v", err)
 		panic(err)
 	}
