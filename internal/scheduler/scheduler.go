@@ -10,15 +10,13 @@ func Start(ctx *svc.ServiceContext) {
 
 	// 启动worker
 	workflows.NewWorkers(ctx)
-	c := workflows.NewCronTask(ctx)
 	// 会员vip相关任务
-	workflows.MemberVipTask(c)
+	workflows.MemberVipTask(ctx)
 	// 根据公司的时区重置信用模式的会员的余额
-	workflows.BalanceResetTask(c)
+	workflows.BalanceResetTask(ctx)
 	// 代理返佣定时任务
-	workflows.AgentTask(c)
+	workflows.AgentTask(ctx)
 	// 其他任务可继续添加task
-	c.Start()
 	logx.Infof("cronjob started successfully")
 	select {}
 }
