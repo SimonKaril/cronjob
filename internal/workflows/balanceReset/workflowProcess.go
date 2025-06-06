@@ -84,13 +84,14 @@ func (l *ResetBalanceLogic) ResetMemberWalletBalanceActivity(ctx context.Context
 
 func (l *ResetBalanceLogic) ResetBalanceChildWorkflowForCompany(ctx workflow.Context, companyInfo *users.CompanyElementInfo) error {
 	var memberIds []int64
+	logger := workflow.GetLogger(ctx)
 	ctx = workflow.WithActivityOptions(ctx, l.ResetBalanceActivityOptions())
 	err := workflow.ExecuteActivity(ctx, l.ListCreditMemberIdsByCompanyActivity, companyInfo.Company.User.CompanyId).Get(ctx, &memberIds)
 	if err != nil {
-		logx.WithContext(l.ctx).Errorf("ExecuteActivity ListCreditMemberIdsByCompanyActivity companyId(%+v) error(%+v)", companyInfo.Company.User.CompanyId, err)
+		logger.Error("ExecuteActivity ListCreditMemberIdsByCompanyActivity companyId(%+v) error(%+v)", companyInfo.Company.User.CompanyId, err)
 		return err
 	}
-	logx.WithContext(l.ctx).Infof("Before ResetMemberWalletBalanceActivity length memberIds is %+v", len(memberIds))
+	logger.Info("Before ResetMemberWalletBalanceActivity length memberIds is %+v", len(memberIds))
 
 	if len(memberIds) > 0 {
 		for _, memberId := range memberIds {
@@ -98,23 +99,24 @@ func (l *ResetBalanceLogic) ResetBalanceChildWorkflowForCompany(ctx workflow.Con
 			logx.WithContext(l.ctx).Infof("ready for ResetMemberWalletBalanceActivity memberId(%+v)", memberId)
 			err = workflow.ExecuteActivity(ctx, l.ResetMemberWalletBalanceActivity, memberId).Get(ctx, nil)
 			if err != nil {
-				logx.WithContext(l.ctx).Errorf("ExecuteActivity ResetMemberWalletBalanceActivity memberId(%+v) error(%+v)", memberId, err)
+				logger.Error("ExecuteActivity ResetMemberWalletBalanceActivity memberId(%+v) error(%+v)", memberId, err)
 				return err
 			}
 		}
 	}
 
-	logx.WithContext(l.ctx).Infof("After All ResetMemberWalletBalanceActivity exec ok")
+	logger.Info("After All ResetMemberWalletBalanceActivity exec ok")
 	return nil
 }
 
 func (l *ResetBalanceLogic) ResetBalanceWorkflow(ctx workflow.Context, mode string, checkInterval string, companyTimeZoneHourClock int) error {
 	var companyInfoList []*users.CompanyElementInfo
 	ctx = workflow.WithActivityOptions(ctx, l.ResetBalanceActivityOptions())
+	logger := workflow.GetLogger(ctx)
 
 	err := workflow.ExecuteActivity(ctx, l.ListCreditCompanyElementInfoActivity).Get(ctx, &companyInfoList)
 	if err != nil {
-		logx.Errorf("ExecuteActivity ListCreditCompanyElementInfoActivity error(%+v)", err)
+		logger.Error("ExecuteActivity ListCreditCompanyElementInfoActivity error(%+v)", err)
 		return err
 	}
 
@@ -132,7 +134,7 @@ func (l *ResetBalanceLogic) ResetBalanceWorkflow(ctx workflow.Context, mode stri
 			companyZone, _ := time.LoadLocation(companyInfo.Company.CompanyExtra.Timezone)
 			hours, _, _ := time.Now().In(companyZone).Clock()
 			if hours == companyTimeZoneHourClock {
-				logx.Infof("ResetBalanceWorkflow sysLoalZoneTime(%+v) companyZone(%+v) companyHours(%+v)", time.Now(), companyZone, hours)
+				logger.Info("ResetBalanceWorkflow sysLoalZoneTime(%+v) companyZone(%+v) companyHours(%+v)", time.Now(), companyZone, hours)
 				// 为该公司所设置时区的时钟点，配置默认0点，需要执行该公司的余额重置操作
 				future := workflow.ExecuteChildWorkflow(ctx, l.ResetBalanceChildWorkflowForCompany, companyInfo)
 				futures = append(futures, future)
@@ -146,7 +148,7 @@ func (l *ResetBalanceLogic) ResetBalanceWorkflow(ctx workflow.Context, mode stri
 			continue
 		}
 		if err = f.Get(ctx, nil); err != nil {
-			logx.WithContext(l.ctx).Errorf("ResetBalanceWorkflow failed: %v", err)
+			logger.Error("ResetBalanceWorkflow failed: %v", err)
 			return err
 		}
 	}
