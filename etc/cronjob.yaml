@@ -20,8 +20,8 @@ CronjobInterval:
   BatchMemberSize: 5000 # 会员升降级每次处理会员的数量
 
 Temporal:
-  Host: "localhost:7233"
-  Namespace: "default"
+  Host: "temporal-frontend.temporal.svc.cluster.local:7233"
+  Namespace: "test"
 
 Telemetry:
   Name: cash.cronjob
