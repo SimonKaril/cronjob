@@ -60,10 +60,11 @@ func (l *agentLogic) StartAgentCommissionRebateWorkflow(timezone string) error {
 }
 
 func (l *agentLogic) AgentCommissionRebate(ctx workflow.Context, timezone string) error {
+	logger := workflow.GetLogger(ctx)
 	ctx = workflow.WithActivityOptions(ctx, temporal.DefaultActivityOptions())
 	companyInfoList, err := l.svcCtx.RpcCli.UserRpcClient().GetCompanyList(l.ctx, &users.GetCompanyListRequest{})
 	if err != nil {
-		logx.WithContext(l.ctx).Errorf("AgentCommissionRebateProductHandler GetCompanyList error: %s", err.Error())
+		logger.Error("AgentCommissionRebateProductHandler GetCompanyList error", "error", err.Error())
 		return err
 	}
 	if companyInfoList == nil || companyInfoList.BaseResp == nil ||
@@ -84,8 +85,10 @@ func (l *agentLogic) AgentCommissionRebate(ctx workflow.Context, timezone string
 		companyMode := companyInfo.Company.User.CompanyMode
 		defaultCurrency := companyInfo.Company.User.DefaultCurrency
 		if err = l.AgentCommissionRebateProductHandler(ctx, tz, time.Now().In(tz), companyId, companyMode, defaultCurrency, nil); err != nil {
-			logx.Errorf("agentCommissionRebateProductCron error, "+
-				"err: %v, tz: %v, companyId: %v", err, tz.String(), companyId)
+			logger.Error("agentCommissionRebateProductCron error",
+				"error", err,
+				"tz", tz.String(),
+				"companyId", companyId)
 			return err
 		}
 	}
@@ -93,29 +96,38 @@ func (l *agentLogic) AgentCommissionRebate(ctx workflow.Context, timezone string
 }
 
 func (l *agentLogic) AgentCommissionRebateProductHandler(ctx workflow.Context, tz *time.Location, commissionTime time.Time, companyId int64, companyMode int32, defaultCurrency string, agentLevelOnes []int64) error {
-	logx.WithContext(l.ctx).Infof("AgentCommissionRebateProductHandler commissionTime: %v, tz: %v, companyId: %v,companyMode: %v, defaultCurrency: %v",
-		commissionTime, tz.String(), companyId, companyMode, defaultCurrency)
+	logger := workflow.GetLogger(ctx)
+	logger.Info("AgentCommissionRebateProductHandler",
+		"commissionTime", commissionTime,
+		"tz", tz.String(),
+		"companyId", companyId,
+		"companyMode", companyMode,
+		"defaultCurrency", defaultCurrency)
+
 	lasterMonthStr := commissionTime.AddDate(0, -1, 0).In(tz).Format(base.YearMonthFormat)
 	commissionDate, err := time.ParseInLocation(base.YearMonthFormat, lasterMonthStr, tz)
 	if err != nil {
-		logx.WithContext(l.ctx).Errorf("AgentCommissionRebateProductHandler commissionDate parse timezone error: %s", err.Error())
+		logger.Error("AgentCommissionRebateProductHandler commissionDate parse timezone error", "error", err.Error())
 		return err
 	}
 	commissionDateMilli := commissionDate.In(tz).UnixMilli()
-	logx.Infof("AgentCommissionRebateProductHandler commissionTime: %v, lasterMonthStr: %v, commissionDate: %v, tz: %v",
-		commissionTime, lasterMonthStr, commissionDate, tz.String())
+	logger.Info("AgentCommissionRebateProductHandler time info",
+		"commissionTime", commissionTime,
+		"lasterMonthStr", lasterMonthStr,
+		"commissionDate", commissionDate,
+		"tz", tz.String())
 
 	endTimeStr := commissionTime.In(tz).Format(base.YearMonthFormat)
 	endTime, err := time.ParseInLocation(base.YearMonthFormat, endTimeStr, tz)
 	if err != nil {
-		logx.WithContext(l.ctx).Errorf("AgentCommissionRebateProductHandler endTime parse timezone error: %s", err.Error())
+		logger.Error("AgentCommissionRebateProductHandler endTime parse timezone error", "error", err.Error())
 		return err
 	}
 	endTimestampMilli := endTime.UnixMilli() - 1
 
 	// 1. 获取公司上个月所有币种
 	currencys := l.getCurrencies(companyId, commissionDateMilli, endTimestampMilli)
-	logx.WithContext(l.ctx).Infof("AgentCommissionRebateProductHandler currencys: %v", currencys)
+	logger.Info("AgentCommissionRebateProductHandler currencys", "currencys", currencys)
 
 	var (
 		page                    int64 = 1
@@ -136,8 +148,10 @@ func (l *agentLogic) AgentCommissionRebateProductHandler(ctx workflow.Context, t
 	}
 
 	if len(details) == 0 {
-		logx.WithContext(l.ctx).Infof("AgentCommissionRebateProductHandler list agent commission report details is nil. "+
-			"companyID: %d, commissionDate: %v, commissionDateMilli: %v", companyId, commissionDate, commissionDateMilli)
+		logger.Info("AgentCommissionRebateProductHandler list agent commission report details is nil",
+			"companyID", companyId,
+			"commissionDate", commissionDate,
+			"commissionDateMilli", commissionDateMilli)
 		return nil
 	}
 	detailsMap, _ := l.groupByAgentId(details)
@@ -145,14 +159,17 @@ func (l *agentLogic) AgentCommissionRebateProductHandler(ctx workflow.Context, t
 	// 2. 获取公司上月汇率
 	exchangeRates, err := l.getExchengeRates(companyId, endTimestampMilli)
 	if err != nil {
-		logx.WithContext(l.ctx).Errorf("AgentCommissionRebateProductHandler fail to get exchengeRates, err: %v, "+
-			"companyId: %v, endTimestampMilli: %v", err, companyId, endTimestampMilli)
+		logger.Error("AgentCommissionRebateProductHandler fail to get exchengeRates",
+			"error", err,
+			"companyId", companyId,
+			"endTimestampMilli", endTimestampMilli)
 		return err
 	}
 
 	if companyMode == int32(users.CompanyMode_Cash) && len(exchangeRates) == 0 {
-		logx.WithContext(l.ctx).Errorf("AgentCommissionRebateProductHandler exchange rates is empty, "+
-			"companyId: %v, endTimestampMilli: %v", companyId, endTimestampMilli)
+		logger.Error("AgentCommissionRebateProductHandler exchange rates is empty",
+			"companyId", companyId,
+			"endTimestampMilli", endTimestampMilli)
 		return fmt.Errorf("exchange rates not found, companyId: %v, endTimestampMilli: %v", companyId, endTimestampMilli)
 	}
 
@@ -168,12 +185,12 @@ func (l *agentLogic) AgentCommissionRebateProductHandler(ctx workflow.Context, t
 		}
 	}
 
-	logx.WithContext(l.ctx).Infof("AgentCommissionRebateProductHandler exchangeRates: %+v", exchangeRates)
+	logger.Info("AgentCommissionRebateProductHandler exchangeRates", "exchangeRates", exchangeRates)
 
 	// 获取该公司下所有分成模式为'返佣金'模式代理账号信息, 并按照总代分组
 	agentLevelOneMap, err := l.getUserInfosByCompanyId(companyId)
 	if err != nil {
-		logx.WithContext(l.ctx).Errorf("AgentCommissionRebateProductHandler get userInfosByCompanyId error: %s", err.Error())
+		logger.Error("AgentCommissionRebateProductHandler get userInfosByCompanyId error", "error", err.Error())
 		return err
 	}
 
@@ -186,7 +203,7 @@ func (l *agentLogic) AgentCommissionRebateProductHandler(ctx workflow.Context, t
 			}
 		}
 
-		logx.WithContext(l.ctx).Errorf("AgentCommissionRebateProductHandler deleted: %v", deleted)
+		logger.Error("AgentCommissionRebateProductHandler deleted", "deleted", deleted)
 
 		for _, agentLevelOne := range deleted {
 			delete(agentLevelOneMap, agentLevelOne)
@@ -206,7 +223,7 @@ func (l *agentLogic) AgentCommissionRebateProductHandler(ctx workflow.Context, t
 		return err
 	}
 
-	logx.WithContext(l.ctx).Infof("AgentCommissionRebateProductHandler agentLevelOneMap: %v", agentLevelOneMap)
+	logger.Info("AgentCommissionRebateProductHandler agentLevelOneMap", "agentLevelOneMap", agentLevelOneMap)
 
 	// 添加一级代理的公司信息
 	var companyUser *users.User
@@ -220,21 +237,24 @@ func (l *agentLogic) AgentCommissionRebateProductHandler(ctx workflow.Context, t
 		// 校验是否已推送所有数据
 		userBetInfo, depositInfo, err := l.checkCommissionDetails(currencys, commissionDate, detailsMap, agentsInfo)
 		if err != nil {
-			logx.WithContext(l.ctx).Errorf("AgentCommissionRebateProductHandler error: %s, currencys: %v, "+
-				"commissionDate: %v", err.Error(), currencys, commissionDate)
+			logger.Error("AgentCommissionRebateProductHandler error",
+				"error", err.Error(),
+				"currencys", currencys,
+				"commissionDate", commissionDate)
 			return err
 		}
 		if len(userBetInfo) > 0 || len(depositInfo) > 0 {
-			logx.WithContext(l.ctx).Errorf("AgentCommissionRebateProductHandler report service not push all agent data, "+
-				"userBetInfo: %+v, depositInfo: %+v", userBetInfo, depositInfo)
+			logger.Error("AgentCommissionRebateProductHandler report service not push all agent data",
+				"userBetInfo", userBetInfo,
+				"depositInfo", depositInfo)
 			return errors.New("report rpc service not push all agent data")
 		}
 
-		logx.WithContext(l.ctx).Infof("AgentCommissionRebateProductHandler detailsMap: %v", detailsMap)
-		logx.WithContext(l.ctx).Infof("AgentCommissionRebateProductHandler agentsInfo: %v", agentsInfo)
-		logx.WithContext(l.ctx).Infof("AgentCommissionRebateProductHandler commissionDateMilli: %v", commissionDateMilli)
-		logx.WithContext(l.ctx).Infof("AgentCommissionRebateProductHandler exchangeRates: %v", exchangeRates)
-		logx.WithContext(l.ctx).Infof("AgentCommissionRebateProductHandler rebateSettings: %v", rebateSettings)
+		logger.Info("AgentCommissionRebateProductHandler detailsMap", "detailsMap", detailsMap)
+		logger.Info("AgentCommissionRebateProductHandler agentsInfo", "agentsInfo", agentsInfo)
+		logger.Info("AgentCommissionRebateProductHandler commissionDateMilli", "commissionDateMilli", commissionDateMilli)
+		logger.Info("AgentCommissionRebateProductHandler exchangeRates", "exchangeRates", exchangeRates)
+		logger.Info("AgentCommissionRebateProductHandler rebateSettings", "rebateSettings", rebateSettings)
 
 		agentsInfo = append(agentsInfo, companyUser)
 
@@ -242,26 +262,26 @@ func (l *agentLogic) AgentCommissionRebateProductHandler(ctx workflow.Context, t
 		rebateTotals, userMap, ActiveNumberSettingMap, err := l.generateRebateModel(detailsMap, agentsInfo, companyId,
 			commissionDateMilli, exchangeRates, rebateSettings, defaultCurrency)
 		if err != nil {
-			logx.WithContext(l.ctx).Errorf("AgentCommissionRebateProductHandler generate rebate model error: %s", err.Error())
+			logger.Error("AgentCommissionRebateProductHandler generate rebate model error", "error", err.Error())
 			return err
 		}
 		if len(rebateTotals) == 0 {
-			logx.WithContext(l.ctx).Infof("AgentCommissionRebateProductHandler rebateTotals is empty, companyId: %v, commissionDateMilli: %v", companyId, commissionDateMilli)
+			logger.Info("AgentCommissionRebateProductHandler rebateTotals is empty", "companyId", companyId, "commissionDateMilli", commissionDateMilli)
 			return nil
 		}
-		logx.WithContext(l.ctx).Infof("AgentCommissionRebateProductHandler generateRebateModel successful, rebateTotals: %+v", rebateTotals)
+		logger.Info("AgentCommissionRebateProductHandler generateRebateModel successful", "rebateTotals", rebateTotals)
 
 		// 计算额外佣金,总佣金
 		var extraCommissionDetails = []*userGroup.ExtraCommissionDetail{}
 		rebateTotals, extraCommissionDetails, err = l.calculateExtraCommission(rebateTotals, settings, userMap, exchangeRates)
 		if err != nil {
-			logx.WithContext(l.ctx).Errorf("AgentCommissionRebateProductHandler fail to calculate extra commission err: %v", err)
+			logger.Error("AgentCommissionRebateProductHandler fail to calculate extra commission err", "error", err)
 			return err
 		}
-		logx.WithContext(l.ctx).Infof("AgentCommissionRebateProductHandler calculateExtraCommission successful,"+
-			" extraCommissionDetails: %+v", extraCommissionDetails)
-		logx.WithContext(l.ctx).Infof("AgentCommissionRebateProductHandler calculateExtraCommission rebateTotals successful,"+
-			" rebateTotals: %+v", rebateTotals)
+		logger.Info("AgentCommissionRebateProductHandler calculateExtraCommission successful",
+			"extraCommissionDetails", extraCommissionDetails)
+		logger.Info("AgentCommissionRebateProductHandler calculateExtraCommission rebateTotals successful",
+			"rebateTotals", rebateTotals)
 
 		activeNumberSetting, _ := ActiveNumberSettingMap[companyId]
 
