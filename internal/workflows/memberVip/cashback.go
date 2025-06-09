@@ -1,0 +1,241 @@
+package memberVip
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"slices"
+
+	"git.168tzi.com/cash/common/mq/mqMsg"
+	"git.168tzi.com/cash/common/plugin/mq/broker"
+	"git.168tzi.com/cash/common/protocol/cashFlow"
+	"git.168tzi.com/cash/common/protocol/userGroup"
+	"git.168tzi.com/cash/common/protocol/users"
+	"git.168tzi.com/cash/common/svcErr"
+	temporal "git.168tzi.com/cash/cronjob/internal/workflows/temporal"
+	"github.com/pkg/errors"
+	"github.com/shopspring/decimal"
+	"github.com/zeromicro/go-zero/core/logx"
+	"go.temporal.io/sdk/client"
+	"go.temporal.io/sdk/workflow"
+)
+
+func (l *vipLogic) StartCashbackWorkflow() error {
+	options := client.ScheduleOptions{
+		ID: VipCashbackDistributionWorkflowQueue,
+		Spec: client.ScheduleSpec{
+			CronExpressions: []string{l.svcCtx.Config.CronjobInterval.CashbackDistributionInterval},
+		},
+		Action: &client.ScheduleWorkflowAction{
+			TaskQueue: VipCashbackDistributionWorkflowQueue,
+			Workflow:  l.CashbackDistribution,
+			ID:        fmt.Sprintf("cash_back_workflow_%v", l.nowTime),
+		},
+	}
+	err := l.Upsert(options, VipCashbackDistributionWorkflowQueue)
+	if err != nil {
+		logx.WithContext(l.ctx).Errorf("Unable to start MemberCashbackDistribution err(%+v)", err)
+	}
+	return err
+}
+
+// CashbackDistribution workflow
+func (l *vipLogic) CashbackDistribution(ctx workflow.Context) error {
+	logx.WithContext(l.ctx).Infof("MemberCashbackDistribution start")
+	ctx = workflow.WithActivityOptions(ctx, temporal.DefaultActivityOptions())
+
+	var companyList []*users.CompanyElementInfo
+	err := workflow.ExecuteActivity(ctx, l.ListCompanyActivity, context.Background()).Get(ctx, &companyList)
+	if err != nil || len(companyList) == 0 {
+		logx.WithContext(l.ctx).Errorf("GetCompanyList failed: %v", err)
+		return err
+	}
+
+	companyIDs := make([]int64, len(companyList))
+	for i, company := range companyList {
+		companyIDs[i] = company.Company.User.Id
+	}
+	var cashbackList map[int64][]*userGroup.CashbackRecord
+	err = workflow.ExecuteActivity(ctx, l.ListCashbackRecord, companyIDs).Get(ctx, &cashbackList)
+	if err != nil || len(cashbackList) == 0 {
+		logx.WithContext(l.ctx).Infof("listCashbackRecord failed: %v cashbackList %v", err, len(cashbackList))
+		return err
+	}
+	// 按公司分组 并行为每家公司启动子 Workflow
+	futures := make([]workflow.ChildWorkflowFuture, len(companyList))
+	for i, company := range companyList {
+		cashbacks := cashbackList[company.Company.User.Id]
+		if len(cashbacks) == 0 {
+			logx.WithContext(l.ctx).Infof("listCashbackRecord no cashbackList for company(%v)", company.Company.User.Id)
+			continue
+		}
+		cctx := workflow.WithChildOptions(ctx, workflow.ChildWorkflowOptions{
+			TaskQueue: SingleCompanyCashbackDistributionWorkflowQueue,
+		})
+		futures[i] = workflow.ExecuteChildWorkflow(cctx, l.SingleCompanyCashbackDistribution, company, cashbacks)
+	}
+
+	// 等待所有子 Workflow 完成
+	for _, f := range futures {
+		if f == nil {
+			continue
+		}
+		if err := f.Get(ctx, nil); err != nil {
+			logx.WithContext(l.ctx).Errorf("SingleCompanyCashbackDistribution failed: %v", err)
+			return err
+		}
+	}
+	return nil
+}
+
+// SingleCompanyCashbackDistribution workflow
+func (l *vipLogic) SingleCompanyCashbackDistribution(ctx workflow.Context, company *users.CompanyElementInfo, cashbacks []*userGroup.CashbackRecord) error {
+	logx.WithContext(l.ctx).Infof("SingleCompanyCashbackDistribution start")
+	ctx = workflow.WithActivityOptions(ctx, temporal.DefaultActivityOptions())
+
+	// 获取公司汇率
+	var rate map[string]string
+	err := workflow.ExecuteActivity(ctx, l.ListRate, company).Get(ctx, &rate)
+	if err != nil {
+		logx.WithContext(l.ctx).Errorf("ListRate failed for company(%v): %v", company.Company.User.Id, err)
+		return err
+	}
+
+	// 转化为用户最近充值的币种
+	// 批量获取用户最近充值的币种
+	userIds := make([]int64, 0, len(cashbacks))
+	for _, cashback := range cashbacks {
+		userIds = append(userIds, cashback.UserId)
+	}
+
+	logx.WithContext(l.ctx).Infof("listCashbackRecord cashbackList userIds: %v", userIds)
+
+	var currencies map[int64]string
+	err = workflow.ExecuteActivity(ctx, l.GetUserLastDepositCurrency, userIds).Get(ctx, &currencies)
+	if err != nil {
+		logx.WithContext(l.ctx).Errorf("GetUserLastDepositCurrency failed for company(%v): %v", company.Company.User.Id, err)
+		return err
+	}
+
+	// 5. 派发返现
+	for _, cashback := range cashbacks {
+		userCurrency := currencies[cashback.UserId]
+		if !slices.Contains(company.Company.User.OpenCurrency, userCurrency) { // 用户最近充值币种不在公司开放币种范围内, 需转成公司默认币种
+			userCurrency = company.Company.User.DefaultCurrency
+		}
+		var rollback bool
+		err := workflow.ExecuteActivity(ctx, l.MemberCashbackDistribution, cashback, rate, userCurrency).Get(ctx, &rollback)
+		if err != nil && !rollback {
+			logx.WithContext(l.ctx).Errorf("MemberCashbackDistribution failed for company(%v): %v", company.Company.User.Id, err)
+			return err
+		}
+		if rollback {
+			err = workflow.ExecuteActivity(ctx, l.CashbackRollback, cashback.Id).Get(ctx, nil)
+			if err != nil {
+				logx.WithContext(l.ctx).Errorf("CashbackRollback failed for company(%v): %v", company.Company.User.Id, err)
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// 派发返现
+func (l *vipLogic) MemberCashbackDistribution(cashback *userGroup.CashbackRecord, rates map[string]string, currency string) (rollback bool, err error) {
+	// 更新返现记录状态
+	updateReq := userGroup.UpdateCashbackRecordRequest{
+		Id:      []int64{cashback.Id},
+		Claimed: new(bool),
+	}
+	*updateReq.Claimed = true
+	updateResp, err := l.svcCtx.RpcCli.MemberVipRpcClient().UpdateCashbackRecord(l.ctx, &updateReq)
+	if err != nil {
+		logx.WithContext(l.ctx).Errorf("UpdateCashbackRecord failed: %v", err)
+		return false, err
+	}
+	if updateResp.BaseResp.Code != svcErr.Success {
+		logx.WithContext(l.ctx).Infof("UpdateCashbackRecord failed: %v", updateResp.BaseResp.Message)
+		return false, errors.New(updateResp.BaseResp.Message)
+	}
+
+	logx.WithContext(l.ctx).Infof("MemberCashbackDistribution update cashback: %d", cashback.Id)
+	if decimal.RequireFromString(cashback.CashbackAmount).Equal(decimal.Zero) {
+		return false, nil
+	}
+	// 派发返现
+	amount := decimal.RequireFromString(cashback.CashbackAmount).Div(decimal.RequireFromString(rates[cashback.Currency])).
+		Mul(decimal.RequireFromString(rates[currency]))
+	award := &mqMsg.MemberAward{
+		UserId:            cashback.UserId,
+		CreatorId:         cashback.CompanyId,
+		OrderId:           cashback.UniqueOrderId,
+		Currency:          currency,
+		Amount:            amount,
+		RequireAmountFlow: decimal.Zero,
+		DepositType:       int32(cashFlow.DepositType_DepositTypeMemberCashbackOrder),
+	}
+	err = l.sendCashbackToKafka(award)
+	if err != nil {
+		logx.WithContext(l.ctx).Errorf("sendCashbackToKafka failed: %v", err)
+		return true, err
+	}
+
+	return false, nil
+}
+
+func (l *vipLogic) CashbackRollback(id int64) error {
+	// 回滚返现记录状态
+	rollbackReq := userGroup.UpdateCashbackRecordRequest{
+		Id:      []int64{id},
+		Claimed: new(bool),
+	}
+	rollbackResp, err := l.svcCtx.RpcCli.MemberVipRpcClient().UpdateCashbackRecord(l.ctx, &rollbackReq)
+	if err != nil {
+		logx.WithContext(l.ctx).Errorf("UpdateCashbackRecord failed: %v", err)
+		return err
+	}
+	if rollbackResp.BaseResp.Code != svcErr.Success {
+		logx.WithContext(l.ctx).Infof("UpdateCashbackRecord failed: %v", rollbackResp.BaseResp.Message)
+		return errors.New(rollbackResp.BaseResp.Message)
+	}
+	return nil
+}
+
+// 获取未派发的返现记录
+func (l *vipLogic) ListCashbackRecord(company []int64) (map[int64][]*userGroup.CashbackRecord, error) {
+	cashbackList, err := l.svcCtx.RpcCli.MemberVipRpcClient().ListCashbackRecord(l.ctx, &userGroup.ListCashbackRecordRequest{
+		CompanyId: company,
+		Claimed:   new(bool),
+	})
+
+	if err != nil {
+		logx.WithContext(l.ctx).Errorf("ListCashbackRecord failed: %v", err)
+		return nil, err
+	}
+
+	if cashbackList.BaseResp.Code != svcErr.Success {
+		logx.WithContext(l.ctx).Infof("ListCashbackRecord failed: %v", cashbackList.BaseResp.Message)
+		return nil, errors.New(cashbackList.BaseResp.Message)
+	}
+
+	if len(cashbackList.CashbackRecords) == 0 {
+		return nil, nil
+	}
+
+	// 处理返回的返现记录
+	res := make(map[int64][]*userGroup.CashbackRecord)
+	for _, cashback := range cashbackList.CashbackRecords {
+		if _, ok := res[cashback.CompanyId]; !ok {
+			res[cashback.CompanyId] = make([]*userGroup.CashbackRecord, 0)
+		}
+		res[cashback.CompanyId] = append(res[cashback.CompanyId], cashback)
+	}
+
+	return res, nil
+}
+
+// 发送返现到kafka
+func (l *vipLogic) sendCashbackToKafka(award *mqMsg.MemberAward) error {
+	bytes, _ := json.Marshal(award)
+	return l.svcCtx.Kafka.Publish(mqMsg.TopicMemberCashback, &broker.Message{Body: bytes})
+}
