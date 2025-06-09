@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math/rand/v2"
 	"slices"
 	"strings"
 	"time"
@@ -91,6 +92,7 @@ func (l *agentLogic) AgentCommissionRebate(ctx workflow.Context, timezone string
 				"companyId", companyId)
 			return err
 		}
+		workflow.Sleep(ctx, time.Duration(rand.Int32N(100))*time.Millisecond)
 	}
 	return nil
 }
@@ -145,6 +147,7 @@ func (l *agentLogic) AgentCommissionRebateProductHandler(ctx workflow.Context, t
 		if page*pageSize > listAgentCommissionResp.Pagination.Total {
 			break
 		}
+		workflow.Sleep(ctx, time.Duration(rand.Int32N(100))*time.Millisecond)
 	}
 
 	if len(details) == 0 {

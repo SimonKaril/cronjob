@@ -50,7 +50,7 @@ func (l *vipLogic) CreateVipRewardActivity(ctx context.Context, vipReward *userG
 	if err != nil {
 		return nil, err
 	}
-	if resp.BaseResp.Code != svcErr.Success {
+	if resp.BaseResp.Code != svcErr.Success && resp.BaseResp.Code != svcErr.SvcErrorExistRecord {
 		return nil, errors.New(resp.BaseResp.Message)
 	}
 	return resp, nil
