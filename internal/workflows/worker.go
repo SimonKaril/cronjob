@@ -1,0 +1,93 @@
+package workflows
+
+import (
+	"git.168tzi.com/cash/cronjob/internal/svc"
+	"git.168tzi.com/cash/cronjob/internal/workflows/agent"
+	"git.168tzi.com/cash/cronjob/internal/workflows/balanceReset"
+	"git.168tzi.com/cash/cronjob/internal/workflows/memberVip"
+	"github.com/zeromicro/go-zero/core/logx"
+	"go.temporal.io/sdk/worker"
+)
+
+func NewWorkers(ctx *svc.ServiceContext) {
+	workers := make([]worker.Worker, 0)
+	// 注册工作流及活动
+
+	vipLogic := memberVip.NewVipLogic(ctx)
+	// 会员晋级保级降级任务
+	levelChangeWorker := worker.New(ctx.TemporalCli, memberVip.VipLevelChangeWorkflowQueue, worker.Options{})
+	levelChangeWorker.RegisterWorkflow(vipLogic.VipLevelChangeWorkflow)
+	levelChangeWorker.RegisterWorkflow(vipLogic.NonVipMembersWorkflow)
+	levelChangeWorker.RegisterWorkflow(vipLogic.VipMembersWorkflow)
+
+	levelChangeWorker.RegisterActivity(vipLogic.ListCompanyActivity)
+	levelChangeWorker.RegisterActivity(vipLogic.ChangeIsVipActivity)
+	levelChangeWorker.RegisterActivity(vipLogic.CreateVipRewardActivity)
+	levelChangeWorker.RegisterActivity(vipLogic.GetExchangeRateActivity)
+	levelChangeWorker.RegisterActivity(vipLogic.GetUserBetAmountActivity)
+	levelChangeWorker.RegisterActivity(vipLogic.GetUserDepositActivity)
+	levelChangeWorker.RegisterActivity(vipLogic.ListUserIdsByCompanyActivity)
+	levelChangeWorker.RegisterActivity(vipLogic.ListVipConfigActivity)
+	levelChangeWorker.RegisterActivity(vipLogic.SaveVipMemberActivity)
+	workers = append(workers, levelChangeWorker)
+	// 晋级彩金派发任务
+	promotionBonusWorker := worker.New(ctx.TemporalCli, memberVip.VipPromotionBonusWorkflowQueue, worker.Options{})
+	promotionBonusWorker.RegisterWorkflow(vipLogic.VipPromotionBonus)
+	promotionBonusWorker.RegisterActivity(vipLogic.ListCompanyActivity)
+	promotionBonusWorker.RegisterActivity(vipLogic.ListVipReward)
+
+	workers = append(workers, promotionBonusWorker)
+	singleBonusWorker := worker.New(ctx.TemporalCli, memberVip.SingleCompanyPromotionBonusWorkflowQueue, worker.Options{})
+	singleBonusWorker.RegisterWorkflow(vipLogic.SingleCompanyPromotionBonus)
+	singleBonusWorker.RegisterActivity(vipLogic.ListRate)
+	singleBonusWorker.RegisterActivity(vipLogic.GetUserLastDepositCurrency)
+	singleBonusWorker.RegisterActivity(vipLogic.BonusDistribution)
+	singleBonusWorker.RegisterActivity(vipLogic.BonusRollback)
+
+	workers = append(workers, singleBonusWorker)
+	// 返现派发任务
+	cashbackDistributionWorker := worker.New(ctx.TemporalCli, memberVip.VipCashbackDistributionWorkflowQueue, worker.Options{})
+	cashbackDistributionWorker.RegisterWorkflow(vipLogic.CashbackDistribution)
+	cashbackDistributionWorker.RegisterActivity(vipLogic.ListCompanyActivity)
+	cashbackDistributionWorker.RegisterActivity(vipLogic.ListCashbackRecord)
+	workers = append(workers, cashbackDistributionWorker)
+	singleCashbackWorker := worker.New(ctx.TemporalCli, memberVip.SingleCompanyCashbackDistributionWorkflowQueue, worker.Options{})
+	singleCashbackWorker.RegisterWorkflow(vipLogic.SingleCompanyCashbackDistribution)
+	singleCashbackWorker.RegisterActivity(vipLogic.ListRate)
+	singleCashbackWorker.RegisterActivity(vipLogic.GetUserLastDepositCurrency)
+	singleCashbackWorker.RegisterActivity(vipLogic.MemberCashbackDistribution)
+	singleCashbackWorker.RegisterActivity(vipLogic.CashbackRollback)
+	workers = append(workers, singleCashbackWorker)
+
+	// 信用余额重置工作流程注册
+	balanceResetLogic := balanceReset.NewBalanceResetLogic(ctx)
+	balanceResetWorker := worker.New(ctx.TemporalCli, balanceReset.BalanceResetWorkflowQueue, worker.Options{})
+	balanceResetWorker.RegisterWorkflow(balanceResetLogic.ResetBalanceWorkflow)
+	balanceResetWorker.RegisterWorkflow(balanceResetLogic.ResetBalanceChildWorkflowForCompany)
+	balanceResetWorker.RegisterActivity(balanceResetLogic.ListCreditCompanyElementInfoActivity)
+	balanceResetWorker.RegisterActivity(balanceResetLogic.ListCreditMemberIdsByCompanyActivity)
+	balanceResetWorker.RegisterActivity(balanceResetLogic.ResetMemberWalletBalanceActivity)
+
+	workers = append(workers, balanceResetWorker)
+
+	// 代理返佣
+	agentLogic := agent.NewAgentCommission(ctx)
+	agentWorker := worker.New(ctx.TemporalCli, agent.AgentCommissionRebateWorkflowQueue, worker.Options{})
+	agentWorker.RegisterWorkflow(agentLogic.AgentCommissionRebate)
+	agentWorker.RegisterActivity(agentLogic.FetchAgentCommissionReportPushInfo)
+	agentWorker.RegisterActivity(agentLogic.FetchAgentLevelsCommissionRebateSetting)
+	agentWorker.RegisterActivity(agentLogic.FetchAgentCommissionRebateSetting)
+	agentWorker.RegisterActivity(agentLogic.FetchUserInfoByUserId)
+	agentWorker.RegisterActivity(agentLogic.GenerateAgentCommissionRebatesInfo)
+	workers = append(workers, agentWorker)
+
+	// 其他任务可继续添加
+
+	// 启动worker
+	for _, w := range workers {
+		if err := w.Start(); err != nil {
+			logx.Severe("start worker error: %v", err)
+			panic(err)
+		}
+	}
+}

@@ -1,7 +1,15 @@
 package memberVip
 
 import (
+	"context"
 	"encoding/json"
+	"fmt"
+	"slices"
+	"sort"
+
+	"git.168tzi.com/cash/cronjob/internal/workflows/temporal"
+	"go.temporal.io/sdk/client"
+
 	"git.168tzi.com/cash/common/mq/mqMsg"
 	"git.168tzi.com/cash/common/plugin/mq/broker"
 	"git.168tzi.com/cash/common/protocol/cashFlow"
@@ -11,75 +19,129 @@ import (
 	"github.com/pkg/errors"
 	"github.com/shopspring/decimal"
 	"github.com/zeromicro/go-zero/core/logx"
-	"slices"
-	"sort"
+	"go.temporal.io/sdk/workflow"
 )
 
-func (l *vipLogic) VipPromotionBonus() {
-
-	// 1. 获取全平台公司列表
-	companies, err := l.svcCtx.RpcCli.UserRpcClient().GetCompanyList(l.ctx, &users.GetCompanyListRequest{})
+func (l *vipLogic) StartVipPromotionWorkflow() error {
+	options := client.ScheduleOptions{
+		ID: VipPromotionBonusWorkflowQueue,
+		Spec: client.ScheduleSpec{
+			CronExpressions: []string{l.svcCtx.Config.CronjobInterval.VipPromotionBonusInterval},
+		},
+		Action: &client.ScheduleWorkflowAction{
+			TaskQueue: VipPromotionBonusWorkflowQueue,
+			Workflow:  l.VipPromotionBonus,
+			ID:        fmt.Sprintf("vip_promotion_bonus_workflow_%v", l.nowTime),
+		},
+	}
+	err := l.Upsert(options, VipPromotionBonusWorkflowQueue)
 	if err != nil {
+		logx.WithContext(l.ctx).Errorf("Unable to start VipPromotionBonusWorkflow err(%+v)", err)
+	}
+	return err
+}
+
+// VipPromotionBonus workflow
+func (l *vipLogic) VipPromotionBonus(ctx workflow.Context) error {
+	logx.WithContext(l.ctx).Infof("VipPromotionWorkflow start")
+
+	ctx = workflow.WithActivityOptions(ctx, temporal.DefaultActivityOptions())
+
+	var companyList []*users.CompanyElementInfo
+	err := workflow.ExecuteActivity(ctx, l.ListCompanyActivity, context.Background()).Get(ctx, &companyList)
+	if err != nil || len(companyList) == 0 {
 		logx.WithContext(l.ctx).Errorf("GetCompanyList failed: %v", err)
-		return
+		return err
 	}
 
-	if companies.BaseResp.Code != svcErr.Success {
-		logx.WithContext(l.ctx).Infof("GetCompanyList failed: %v", companies.BaseResp.Message)
-		return
+	companyIDs := make([]int64, len(companyList))
+	for i, company := range companyList {
+		companyIDs[i] = company.Company.User.Id
 	}
 
-	if len(companies.ElementList) == 0 {
-		logx.WithContext(l.ctx).Infof("GetCompanyList no company")
-		return
-	}
-
-	companyList := make([]int64, len(companies.ElementList))
-	for i, company := range companies.ElementList {
-		companyList[i] = company.Company.User.Id
-	}
-
-	bonusList, err := l.listVipReward(companyList)
+	var bonusList map[int64][]*userGroup.VipReward
+	err = workflow.ExecuteActivity(ctx, l.ListVipReward, companyIDs).Get(ctx, &bonusList)
 	if err != nil || len(bonusList) == 0 {
 		logx.WithContext(l.ctx).Infof("listVipReward failed: %v bonusList %v", err, len(bonusList))
-		return
+		return err
 	}
-
-	// 2. 按公司分批获取未派发的晋级彩金记录
-	for _, company := range companies.ElementList {
-		// 3. 获取公司汇率
-		rates, err := l.listRate(company)
-		if err != nil {
-			continue
-		}
-
+	// 按公司分组 并行为每家公司启动子 Workflow
+	futures := make([]workflow.ChildWorkflowFuture, len(companyList))
+	for i, company := range companyList {
 		bonus := bonusList[company.Company.User.Id]
 		if len(bonus) == 0 {
 			logx.WithContext(l.ctx).Infof("listVipReward no bonusList for company(%v)", company.Company.User.Id)
 			continue
 		}
-		// 4. 批量获取用户最近充值的币种
-		userIds := make([]int64, 0, len(bonus))
-		for _, b := range bonus {
-			userIds = append(userIds, b.UserId)
-		}
-		currencies, err := l.getUserLastDepositCurrency(userIds)
-		if err != nil {
+		// 启动子工作流
+		cctx := workflow.WithChildOptions(ctx, workflow.ChildWorkflowOptions{
+			TaskQueue: SingleCompanyPromotionBonusWorkflowQueue,
+		})
+		futures[i] = workflow.ExecuteChildWorkflow(cctx, l.SingleCompanyPromotionBonus, company, bonus)
+	}
+
+	// 等待所有子工作流完成
+	for _, f := range futures {
+		if f == nil {
 			continue
 		}
-		// 5. 派发晋级彩金
-		for _, reward := range bonus {
-			userCurrency := currencies[reward.UserId]
-			if !slices.Contains(company.Company.User.OpenCurrency, userCurrency) { // 用户最近充值币种不在公司开放币种范围内, 需转成公司默认币种
-				userCurrency = company.Company.User.DefaultCurrency
-			}
-			l.bonusDistribution(reward, userCurrency, rates[userCurrency])
+		if err := f.Get(ctx, nil); err != nil {
+			return err
 		}
 	}
+
+	return nil
 }
 
+// SingleCompanyPromotionBonus workflow
+func (l *vipLogic) SingleCompanyPromotionBonus(ctx workflow.Context, company *users.CompanyElementInfo, bonus []*userGroup.VipReward) error {
+	logx.WithContext(l.ctx).Info("Single company promotion bonus workflow companyId:(%v)", company.Company.User.Id)
+	ctx = workflow.WithActivityOptions(ctx, temporal.DefaultActivityOptions())
+
+	// 获取公司汇率
+	var rate map[string]string
+	err := workflow.ExecuteActivity(ctx, l.ListRate, company).Get(ctx, &rate)
+	if err != nil {
+		logx.WithContext(l.ctx).Errorf("ListRate failed for company(%v): %v", company.Company.User.Id, err)
+		return err
+	}
+	// 批量获取用户最近充值的币种
+	userIds := make([]int64, 0, len(bonus))
+	for _, b := range bonus {
+		userIds = append(userIds, b.UserId)
+	}
+	var currencies map[int64]string
+	err = workflow.ExecuteActivity(ctx, l.GetUserLastDepositCurrency, userIds).Get(ctx, &currencies)
+	if err != nil {
+		logx.WithContext(l.ctx).Errorf("GetUserLastDepositCurrency failed for company(%v): %v", company.Company.User.Id, err)
+		return err
+	}
+	// 派发晋级彩金
+	for _, reward := range bonus {
+		userCurrency := currencies[reward.UserId]
+		if !slices.Contains(company.Company.User.OpenCurrency, userCurrency) { // 用户最近充值币种不在公司开放币种范围内, 需转成公司默认币种
+			userCurrency = company.Company.User.DefaultCurrency
+		}
+		var rollback bool
+		err := workflow.ExecuteActivity(ctx, l.BonusDistribution, reward, userCurrency, rate[userCurrency]).Get(ctx, &rollback)
+		if err != nil && !rollback {
+			logx.WithContext(l.ctx).Errorf("bonusDistribution failed for user(%v): %v", reward.UserId, err)
+			return err
+		}
+		if rollback {
+			err = workflow.ExecuteActivity(ctx, l.BonusRollback, reward.Id).Get(ctx, nil)
+			if err != nil {
+				logx.WithContext(l.ctx).Errorf("BonusRollback failed for user(%v): %v", reward.UserId, err)
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// activities
 // 列出晋级彩金记录
-func (l *vipLogic) listVipReward(company []int64) (map[int64][]*userGroup.VipReward, error) {
+func (l *vipLogic) ListVipReward(company []int64) (map[int64][]*userGroup.VipReward, error) {
 	vipRewardList, err := l.svcCtx.RpcCli.MemberVipRpcClient().ListVipReward(l.ctx, &userGroup.ListVipRewardRequest{
 		CompanyId: company,
 		Claimed:   new(bool),
@@ -112,32 +174,11 @@ func (l *vipLogic) listVipReward(company []int64) (map[int64][]*userGroup.VipRew
 }
 
 // 派发晋级彩金
-func (l *vipLogic) bonusDistribution(reward *userGroup.VipReward, userCurrency, rate string) error {
+func (l *vipLogic) BonusDistribution(reward *userGroup.VipReward, userCurrency, rate string) (rollback bool, err error) {
 	logx.WithContext(l.ctx).Infof("VipPromotionBonus distributing vipReward(%v)", reward)
 	if rate == "" {
-		return nil
+		return false, nil
 	}
-	rollback := true
-	defer func() {
-		if !rollback {
-			return
-		}
-		// 回滚晋级彩金记录状态
-		rollbackReq := userGroup.UpdateVipRewardRequest{
-			Id:      []int64{reward.Id},
-			Claimed: new(bool),
-		}
-		rollbackResp, err := l.svcCtx.RpcCli.MemberVipRpcClient().UpdateVipReward(l.ctx, &rollbackReq)
-		if err != nil {
-			logx.WithContext(l.ctx).Errorf("UpdateVipReward failed: %v", err)
-			return
-		}
-
-		if rollbackResp.BaseResp.Code != svcErr.Success {
-			logx.WithContext(l.ctx).Infof("UpdateVipReward failed: %v", rollbackResp.BaseResp.Message)
-			return
-		}
-	}()
 
 	// 1. 更新晋级彩金记录状态
 	updateReq := userGroup.UpdateVipRewardRequest{
@@ -148,11 +189,11 @@ func (l *vipLogic) bonusDistribution(reward *userGroup.VipReward, userCurrency, 
 	updateResp, err := l.svcCtx.RpcCli.MemberVipRpcClient().UpdateVipReward(l.ctx, &updateReq)
 	if err != nil {
 		logx.WithContext(l.ctx).Errorf("UpdateVipReward failed: %v", err)
-		return err
+		return false, err
 	}
 	if updateResp.BaseResp.Code != svcErr.Success {
 		logx.WithContext(l.ctx).Infof("UpdateVipReward failed: %v", updateResp.BaseResp.Message)
-		return errors.New(updateResp.BaseResp.Message)
+		return false, errors.New(updateResp.BaseResp.Message)
 	}
 	logx.WithContext(l.ctx).Infof("VipPromotionBonus UpdateVipReward req(%v) resp(%v)", updateReq.Id, updateResp)
 
@@ -166,7 +207,7 @@ func (l *vipLogic) bonusDistribution(reward *userGroup.VipReward, userCurrency, 
 
 	agentsInfo, agentId, err := l.buildAgentsInfo(reward.UserId)
 	if err != nil {
-		return err
+		return true, err
 	}
 	// 构建晋级彩金消息
 	award := &mqMsg.MemberAward{
@@ -185,10 +226,28 @@ func (l *vipLogic) bonusDistribution(reward *userGroup.VipReward, userCurrency, 
 	err = l.SendBonusToKafka(award)
 	if err != nil {
 		logx.WithContext(l.ctx).Errorf("SendBonusToKafka failed: %v", err)
-		return err
+		return true, err
 	}
 	logx.WithContext(l.ctx).Infof("SendBonusToKafka success: %v", award)
-	rollback = false
+	return false, nil
+}
+
+func (l *vipLogic) BonusRollback(id int64) error {
+	// 回滚晋级彩金记录状态
+	rollbackReq := userGroup.UpdateVipRewardRequest{
+		Id:      []int64{id},
+		Claimed: new(bool),
+	}
+	rollbackResp, err := l.svcCtx.RpcCli.MemberVipRpcClient().UpdateVipReward(l.ctx, &rollbackReq)
+	if err != nil {
+		logx.WithContext(l.ctx).Errorf("UpdateVipReward failed: %v", err)
+		return err
+	}
+
+	if rollbackResp.BaseResp.Code != svcErr.Success {
+		logx.WithContext(l.ctx).Infof("UpdateVipReward failed: %v", rollbackResp.BaseResp.Message)
+		return errors.New(rollbackResp.BaseResp.Message)
+	}
 	return nil
 }
 

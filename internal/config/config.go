@@ -12,6 +12,9 @@ type CronjobInterval struct {
 	BalanceResetCheckIntervalForTesting string
 	BalanceResetCheckInterval           string
 	CompanyTimeZoneHourClock            int
+	AgentCommissionInterval             string
+	CommissionAccumulationMonths        int
+	BatchMemberSize                     int
 }
 
 type Config struct {
@@ -23,8 +26,13 @@ type Config struct {
 	}
 	UsersRpc     zrpc.RpcClientConf
 	GamesRpc     zrpc.RpcClientConf
+	SystemRpc    zrpc.RpcClientConf
 	UserGroupRpc zrpc.RpcClientConf
 	CashFlowRpc  zrpc.RpcClientConf
 	CurrencyRpc  zrpc.RpcClientConf
 	FinanceRpc   zrpc.RpcClientConf
+	Temporal     struct {
+		Host      string
+		Namespace string
+	}
 }
