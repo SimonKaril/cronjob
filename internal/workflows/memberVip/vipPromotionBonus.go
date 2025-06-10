@@ -4,8 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"go.temporal.io/api/enums/v1"
 	"slices"
 	"sort"
+	"time"
 
 	"git.168tzi.com/cash/cronjob/internal/workflows/temporal"
 	"go.temporal.io/sdk/client"
@@ -29,9 +31,13 @@ func (l *vipLogic) StartVipPromotionWorkflow() error {
 			CronExpressions: []string{l.svcCtx.Config.CronjobInterval.VipPromotionBonusInterval},
 		},
 		Action: &client.ScheduleWorkflowAction{
-			TaskQueue: VipPromotionBonusWorkflowQueue,
-			Workflow:  l.VipPromotionBonus,
-			ID:        fmt.Sprintf("vip_promotion_bonus_workflow_%v", l.nowTime),
+			TaskQueue:                VipPromotionBonusWorkflowQueue,
+			Workflow:                 l.VipPromotionBonus,
+			ID:                       fmt.Sprintf("vip_promotion_bonus_workflow_%v", l.nowTime),
+			RetryPolicy:              temporal.DefaultRetryPolicy(),
+			WorkflowExecutionTimeout: time.Minute * 10,
+			WorkflowRunTimeout:       time.Minute * 10,
+			WorkflowTaskTimeout:      time.Minute,
 		},
 	}
 	err := l.Upsert(options, VipPromotionBonusWorkflowQueue)
@@ -43,14 +49,15 @@ func (l *vipLogic) StartVipPromotionWorkflow() error {
 
 // VipPromotionBonus workflow
 func (l *vipLogic) VipPromotionBonus(ctx workflow.Context) error {
-	logx.WithContext(l.ctx).Infof("VipPromotionWorkflow start")
+	logger := workflow.GetLogger(ctx)
+	logger.Info("VipPromotionWorkflow start")
 
 	ctx = workflow.WithActivityOptions(ctx, temporal.DefaultActivityOptions())
 
 	var companyList []*users.CompanyElementInfo
 	err := workflow.ExecuteActivity(ctx, l.ListCompanyActivity, context.Background()).Get(ctx, &companyList)
 	if err != nil || len(companyList) == 0 {
-		logx.WithContext(l.ctx).Errorf("GetCompanyList failed: %v", err)
+		logger.Error("GetCompanyList failed", "error", err)
 		return err
 	}
 
@@ -62,7 +69,7 @@ func (l *vipLogic) VipPromotionBonus(ctx workflow.Context) error {
 	var bonusList map[int64][]*userGroup.VipReward
 	err = workflow.ExecuteActivity(ctx, l.ListVipReward, companyIDs).Get(ctx, &bonusList)
 	if err != nil || len(bonusList) == 0 {
-		logx.WithContext(l.ctx).Infof("listVipReward failed: %v bonusList %v", err, len(bonusList))
+		logger.Info("listVipReward failed", "error", err, "bonusList", len(bonusList))
 		return err
 	}
 	// 按公司分组 并行为每家公司启动子 Workflow
@@ -70,12 +77,14 @@ func (l *vipLogic) VipPromotionBonus(ctx workflow.Context) error {
 	for i, company := range companyList {
 		bonus := bonusList[company.Company.User.Id]
 		if len(bonus) == 0 {
-			logx.WithContext(l.ctx).Infof("listVipReward no bonusList for company(%v)", company.Company.User.Id)
+			logger.Info("listVipReward no bonusList for company", "companyId", company.Company.User.Id)
 			continue
 		}
 		// 启动子工作流
 		cctx := workflow.WithChildOptions(ctx, workflow.ChildWorkflowOptions{
-			TaskQueue: SingleCompanyPromotionBonusWorkflowQueue,
+			WorkflowID:            fmt.Sprintf("vip_promotion_bonus_workflow_%v_%d", l.nowTime(), company.Company.User.Id),
+			TaskQueue:             SingleCompanyPromotionBonusWorkflowQueue,
+			WorkflowIDReusePolicy: enums.WORKFLOW_ID_REUSE_POLICY_ALLOW_DUPLICATE_FAILED_ONLY,
 		})
 		futures[i] = workflow.ExecuteChildWorkflow(cctx, l.SingleCompanyPromotionBonus, company, bonus)
 	}
@@ -86,6 +95,7 @@ func (l *vipLogic) VipPromotionBonus(ctx workflow.Context) error {
 			continue
 		}
 		if err := f.Get(ctx, nil); err != nil {
+			logger.Error("SingleCompanyPromotionBonus failed", "error", err)
 			return err
 		}
 	}
@@ -95,14 +105,15 @@ func (l *vipLogic) VipPromotionBonus(ctx workflow.Context) error {
 
 // SingleCompanyPromotionBonus workflow
 func (l *vipLogic) SingleCompanyPromotionBonus(ctx workflow.Context, company *users.CompanyElementInfo, bonus []*userGroup.VipReward) error {
-	logx.WithContext(l.ctx).Info("Single company promotion bonus workflow companyId:(%v)", company.Company.User.Id)
+	logger := workflow.GetLogger(ctx)
+	logger.Info("Single company promotion bonus workflow start", "companyId", company.Company.User.Id)
 	ctx = workflow.WithActivityOptions(ctx, temporal.DefaultActivityOptions())
 
 	// 获取公司汇率
 	var rate map[string]string
 	err := workflow.ExecuteActivity(ctx, l.ListRate, company).Get(ctx, &rate)
 	if err != nil {
-		logx.WithContext(l.ctx).Errorf("ListRate failed for company(%v): %v", company.Company.User.Id, err)
+		logger.Error("ListRate failed for company", "companyId", company.Company.User.Id, "error", err)
 		return err
 	}
 	// 批量获取用户最近充值的币种
@@ -113,7 +124,7 @@ func (l *vipLogic) SingleCompanyPromotionBonus(ctx workflow.Context, company *us
 	var currencies map[int64]string
 	err = workflow.ExecuteActivity(ctx, l.GetUserLastDepositCurrency, userIds).Get(ctx, &currencies)
 	if err != nil {
-		logx.WithContext(l.ctx).Errorf("GetUserLastDepositCurrency failed for company(%v): %v", company.Company.User.Id, err)
+		logger.Error("GetUserLastDepositCurrency failed for company", "companyId", company.Company.User.Id, "error", err)
 		return err
 	}
 	// 派发晋级彩金
@@ -125,13 +136,13 @@ func (l *vipLogic) SingleCompanyPromotionBonus(ctx workflow.Context, company *us
 		var rollback bool
 		err := workflow.ExecuteActivity(ctx, l.BonusDistribution, reward, userCurrency, rate[userCurrency]).Get(ctx, &rollback)
 		if err != nil && !rollback {
-			logx.WithContext(l.ctx).Errorf("bonusDistribution failed for user(%v): %v", reward.UserId, err)
+			logger.Error("bonusDistribution failed for user", "userId", reward.UserId, "error", err)
 			return err
 		}
 		if rollback {
 			err = workflow.ExecuteActivity(ctx, l.BonusRollback, reward.Id).Get(ctx, nil)
 			if err != nil {
-				logx.WithContext(l.ctx).Errorf("BonusRollback failed for user(%v): %v", reward.UserId, err)
+				logger.Error("BonusRollback failed for user", "userId", reward.UserId, "error", err)
 				return err
 			}
 		}
