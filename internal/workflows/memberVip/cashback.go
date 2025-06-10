@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
+	"time"
 
 	"git.168tzi.com/cash/common/mq/mqMsg"
 	"git.168tzi.com/cash/common/plugin/mq/broker"
@@ -27,9 +28,13 @@ func (l *vipLogic) StartCashbackWorkflow() error {
 			CronExpressions: []string{l.svcCtx.Config.CronjobInterval.CashbackDistributionInterval},
 		},
 		Action: &client.ScheduleWorkflowAction{
-			TaskQueue: VipCashbackDistributionWorkflowQueue,
-			Workflow:  l.CashbackDistribution,
-			ID:        fmt.Sprintf("cash_back_workflow_%v", l.nowTime),
+			TaskQueue:                VipCashbackDistributionWorkflowQueue,
+			Workflow:                 l.CashbackDistribution,
+			ID:                       fmt.Sprintf("cash_back_workflow_%v", l.nowTime),
+			RetryPolicy:              temporal.DefaultRetryPolicy(),
+			WorkflowExecutionTimeout: time.Minute * 10,
+			WorkflowRunTimeout:       time.Minute * 10,
+			WorkflowTaskTimeout:      time.Minute,
 		},
 	}
 	err := l.Upsert(options, VipCashbackDistributionWorkflowQueue)
@@ -41,13 +46,14 @@ func (l *vipLogic) StartCashbackWorkflow() error {
 
 // CashbackDistribution workflow
 func (l *vipLogic) CashbackDistribution(ctx workflow.Context) error {
-	logx.WithContext(l.ctx).Infof("MemberCashbackDistribution start")
+	logger := workflow.GetLogger(ctx)
+	logger.Info("MemberCashbackDistribution start")
 	ctx = workflow.WithActivityOptions(ctx, temporal.DefaultActivityOptions())
 
 	var companyList []*users.CompanyElementInfo
 	err := workflow.ExecuteActivity(ctx, l.ListCompanyActivity, context.Background()).Get(ctx, &companyList)
 	if err != nil || len(companyList) == 0 {
-		logx.WithContext(l.ctx).Errorf("GetCompanyList failed: %v", err)
+		logger.Error("GetCompanyList failed", "error", err)
 		return err
 	}
 
@@ -58,7 +64,7 @@ func (l *vipLogic) CashbackDistribution(ctx workflow.Context) error {
 	var cashbackList map[int64][]*userGroup.CashbackRecord
 	err = workflow.ExecuteActivity(ctx, l.ListCashbackRecord, companyIDs).Get(ctx, &cashbackList)
 	if err != nil || len(cashbackList) == 0 {
-		logx.WithContext(l.ctx).Infof("listCashbackRecord failed: %v cashbackList %v", err, len(cashbackList))
+		logger.Info("listCashbackRecord failed", "error", err, "cashbackList", len(cashbackList))
 		return err
 	}
 	// 按公司分组 并行为每家公司启动子 Workflow
@@ -66,11 +72,12 @@ func (l *vipLogic) CashbackDistribution(ctx workflow.Context) error {
 	for i, company := range companyList {
 		cashbacks := cashbackList[company.Company.User.Id]
 		if len(cashbacks) == 0 {
-			logx.WithContext(l.ctx).Infof("listCashbackRecord no cashbackList for company(%v)", company.Company.User.Id)
+			logger.Info("listCashbackRecord no cashbackList for company", "companyId", company.Company.User.Id)
 			continue
 		}
 		cctx := workflow.WithChildOptions(ctx, workflow.ChildWorkflowOptions{
-			TaskQueue: SingleCompanyCashbackDistributionWorkflowQueue,
+			WorkflowID: fmt.Sprintf("cash_back_workflow_%v_%d", l.nowTime(), company.Company.User.Id),
+			TaskQueue:  SingleCompanyCashbackDistributionWorkflowQueue,
 		})
 		futures[i] = workflow.ExecuteChildWorkflow(cctx, l.SingleCompanyCashbackDistribution, company, cashbacks)
 	}
@@ -81,7 +88,7 @@ func (l *vipLogic) CashbackDistribution(ctx workflow.Context) error {
 			continue
 		}
 		if err := f.Get(ctx, nil); err != nil {
-			logx.WithContext(l.ctx).Errorf("SingleCompanyCashbackDistribution failed: %v", err)
+			logger.Error("SingleCompanyCashbackDistribution failed", "error", err)
 			return err
 		}
 	}
@@ -90,14 +97,15 @@ func (l *vipLogic) CashbackDistribution(ctx workflow.Context) error {
 
 // SingleCompanyCashbackDistribution workflow
 func (l *vipLogic) SingleCompanyCashbackDistribution(ctx workflow.Context, company *users.CompanyElementInfo, cashbacks []*userGroup.CashbackRecord) error {
-	logx.WithContext(l.ctx).Infof("SingleCompanyCashbackDistribution start")
+	logger := workflow.GetLogger(ctx)
+	logger.Info("SingleCompanyCashbackDistribution start")
 	ctx = workflow.WithActivityOptions(ctx, temporal.DefaultActivityOptions())
 
 	// 获取公司汇率
 	var rate map[string]string
 	err := workflow.ExecuteActivity(ctx, l.ListRate, company).Get(ctx, &rate)
 	if err != nil {
-		logx.WithContext(l.ctx).Errorf("ListRate failed for company(%v): %v", company.Company.User.Id, err)
+		logger.Error("ListRate failed for company", "companyId", company.Company.User.Id, "error", err)
 		return err
 	}
 
@@ -108,12 +116,12 @@ func (l *vipLogic) SingleCompanyCashbackDistribution(ctx workflow.Context, compa
 		userIds = append(userIds, cashback.UserId)
 	}
 
-	logx.WithContext(l.ctx).Infof("listCashbackRecord cashbackList userIds: %v", userIds)
+	logger.Info("listCashbackRecord cashbackList userIds", "userIds", userIds)
 
 	var currencies map[int64]string
 	err = workflow.ExecuteActivity(ctx, l.GetUserLastDepositCurrency, userIds).Get(ctx, &currencies)
 	if err != nil {
-		logx.WithContext(l.ctx).Errorf("GetUserLastDepositCurrency failed for company(%v): %v", company.Company.User.Id, err)
+		logger.Error("GetUserLastDepositCurrency failed for company", "companyId", company.Company.User.Id, "error", err)
 		return err
 	}
 
@@ -126,13 +134,13 @@ func (l *vipLogic) SingleCompanyCashbackDistribution(ctx workflow.Context, compa
 		var rollback bool
 		err := workflow.ExecuteActivity(ctx, l.MemberCashbackDistribution, cashback, rate, userCurrency).Get(ctx, &rollback)
 		if err != nil && !rollback {
-			logx.WithContext(l.ctx).Errorf("MemberCashbackDistribution failed for company(%v): %v", company.Company.User.Id, err)
+			logger.Error("MemberCashbackDistribution failed for company", "companyId", company.Company.User.Id, "error", err)
 			return err
 		}
 		if rollback {
 			err = workflow.ExecuteActivity(ctx, l.CashbackRollback, cashback.Id).Get(ctx, nil)
 			if err != nil {
-				logx.WithContext(l.ctx).Errorf("CashbackRollback failed for company(%v): %v", company.Company.User.Id, err)
+				logger.Error("CashbackRollback failed for company", "companyId", company.Company.User.Id, "error", err)
 				return err
 			}
 		}
