@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"errors"
+	"io"
 
 	"git.168tzi.com/cash/common/protocol/userGroup"
 	"git.168tzi.com/cash/common/protocol/users"
@@ -10,25 +11,29 @@ import (
 	"github.com/zeromicro/go-zero/core/logx"
 )
 
-func (l *agentLogic) FetchAgentCommissionReportPushInfo(ctx context.Context, commissionDateMilli int64, page, pageSize int64, companyId int64) (*userGroup.ListAgentCommissionReportPushInfoResponse, error) {
-	resp, err := l.svcCtx.RpcCli.AgentCommissionRpcClient().ListAgentCommissionReportPushInfo(l.ctx, &userGroup.ListAgentCommissionReportPushInfoRequest{
+func (l *agentLogic) FetchAgentCommissionReportPushInfo(ctx context.Context, commissionDateMilli int64, companyId int64) ([]*userGroup.ListAgentCommissionReportPushInfoItem, error) {
+	stream, err := l.svcCtx.RpcCli.AgentCommissionRpcClient().StreamAgentCommissionReportPushInfo(l.ctx, &userGroup.StreamAgentCommissionReportPushInfoRequest{
 		CommissionDate: commissionDateMilli,
-		Pagination: &userGroup.Pagination{
-			Page:     page,
-			PageSize: pageSize,
-			Total:    0,
-		},
-		CompanyId: companyId,
+		CompanyId:      companyId,
 	})
 	if err != nil {
-		logx.WithContext(l.ctx).Errorf("fetchAgentCommissionReportPushInfo rpc error: %s, commissionDate: %v", err.Error(), commissionDateMilli)
 		return nil, err
 	}
-	if resp.BaseResp.Code != svcErr.Success {
-		logx.WithContext(l.ctx).Errorf("fetchAgentCommissionReportPushInfo rpc code error: %s, commissionDate: %v", resp.BaseResp.Message, commissionDateMilli)
-		return nil, errors.New(resp.BaseResp.Message)
+	details := make([]*userGroup.ListAgentCommissionReportPushInfoItem, 0)
+	for {
+		resp, err := stream.Recv()
+		if err != nil {
+			if err == io.EOF {
+				break
+			}
+			return nil, err
+		}
+		if resp.BaseResp.Code != svcErr.Success {
+			return nil, errors.New(resp.BaseResp.Message)
+		}
+		details = append(details, resp.Items...)
 	}
-	return resp, nil
+	return details, nil
 }
 
 func (l *agentLogic) FetchAgentLevelsCommissionRebateSetting(ctx context.Context, companyId int64) ([]*userGroup.AgentLevelsCommissionRebateSetting, error) {

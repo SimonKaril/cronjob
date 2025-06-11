@@ -131,23 +131,10 @@ func (l *agentLogic) AgentCommissionRebateProductHandler(ctx workflow.Context, t
 	currencys := l.getCurrencies(companyId, commissionDateMilli, endTimestampMilli)
 	logger.Info("AgentCommissionRebateProductHandler currencys", "currencys", currencys)
 
-	var (
-		page                    int64 = 1
-		pageSize                int64 = 1000
-		details                       = []*userGroup.ListAgentCommissionReportPushInfoItem{}
-		listAgentCommissionResp *userGroup.ListAgentCommissionReportPushInfoResponse
-	)
-
-	for ; ; page++ {
-		err := workflow.ExecuteActivity(ctx, l.FetchAgentCommissionReportPushInfo, commissionDateMilli, page, pageSize, companyId).Get(ctx, &listAgentCommissionResp)
-		if err != nil {
-			return err
-		}
-		details = append(details, listAgentCommissionResp.Items...)
-		if page*pageSize > listAgentCommissionResp.Pagination.Total {
-			break
-		}
-		workflow.Sleep(ctx, time.Duration(rand.Int32N(100))*time.Millisecond)
+	var details []*userGroup.ListAgentCommissionReportPushInfoItem
+	err = workflow.ExecuteActivity(ctx, l.FetchAgentCommissionReportPushInfo, commissionDateMilli, companyId).Get(ctx, &details)
+	if err != nil {
+		return err
 	}
 
 	if len(details) == 0 {
