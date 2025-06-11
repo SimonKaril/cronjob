@@ -5,7 +5,7 @@ go 1.23.0
 toolchain go1.23.6
 
 require (
-	git.168tzi.com/cash/common v1.1.72
+	git.168tzi.com/cash/common v1.1.43-0.20250610034137-3f3dc5ac20f9
 	github.com/pkg/errors v0.9.1
 	github.com/samber/lo v1.50.0
 	github.com/shopspring/decimal v1.4.0
