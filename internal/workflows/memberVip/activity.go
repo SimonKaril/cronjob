@@ -56,20 +56,15 @@ func (l *vipLogic) CreateVipRewardActivity(ctx context.Context, vipReward *userG
 	return resp, nil
 }
 
-func (l *vipLogic) ListVipConfigActivity(ctx context.Context, companyId int64) (*userGroup.ListVipConfigResponse, error) {
-	logx.WithContext(l.ctx).Infof("ListVipConfigActivity start for company(%d)", companyId)
-	defer logx.WithContext(l.ctx).Infof("ListVipConfigActivity end for company(%d)", companyId)
-	vipConfig, err := l.svcCtx.RpcCli.MemberVipRpcClient().ListVipConfig(l.ctx, &userGroup.ListVipConfigRequest{CompanyId: companyId, ContainMemberNum: false})
+func (l *vipLogic) ListVipConfigActivity(ctx context.Context, companyIds []int64) (*userGroup.ListVipConfigResponse, error) {
+	logx.WithContext(l.ctx).Infof("ListVipConfigActivity start for company(%v)", companyIds)
+	defer logx.WithContext(l.ctx).Infof("ListVipConfigActivity end for company(%v)", companyIds)
+	vipConfig, err := l.svcCtx.RpcCli.MemberVipRpcClient().ListVipConfig(l.ctx, &userGroup.ListVipConfigRequest{CompanyIds: companyIds, ContainMemberNum: false})
 	if err != nil {
 		return nil, err
 	}
 	if vipConfig.BaseResp.Code != svcErr.Success {
 		return nil, errors.New(vipConfig.BaseResp.Message)
-	}
-
-	if len(vipConfig.VipLevelWithConfigs) == 0 {
-		logx.WithContext(l.ctx).Infof("ListVipConfig empty for company(%s)", companyId)
-		return nil, nil
 	}
 	return vipConfig, nil
 }
