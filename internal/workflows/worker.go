@@ -4,6 +4,7 @@ import (
 	"git.168tzi.com/cash/cronjob/internal/svc"
 	"git.168tzi.com/cash/cronjob/internal/workflows/agent"
 	"git.168tzi.com/cash/cronjob/internal/workflows/balanceReset"
+	"git.168tzi.com/cash/cronjob/internal/workflows/clearGuest"
 	"git.168tzi.com/cash/cronjob/internal/workflows/memberVip"
 	"github.com/zeromicro/go-zero/core/logx"
 	"go.temporal.io/sdk/worker"
@@ -81,6 +82,11 @@ func NewWorkers(ctx *svc.ServiceContext) {
 	agentWorker.RegisterActivity(agentLogic.GenerateAgentCommissionRebatesInfo)
 	workers = append(workers, agentWorker)
 
+	// 清理过期游客数据
+	clearGuestLogic := clearGuest.NewGuestLogic(ctx)
+	clearGuestWorker := worker.New(ctx.TemporalCli, clearGuest.ClearGuestWorkflowQueue, worker.Options{})
+	clearGuestWorker.RegisterWorkflow(clearGuestLogic.ClearGuestWorkflow)
+	clearGuestWorker.RegisterActivity(clearGuestLogic.DeleteGuestUsers)
 	// 其他任务可继续添加
 
 	// 启动worker

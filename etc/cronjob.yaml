@@ -18,6 +18,7 @@ CronjobInterval:
   AgentCommissionInterval: "0 2 2 * *"
   CommissionAccumulationMonths: 2
   BatchMemberSize: 5000 # 会员升降级每次处理会员的数量
+  CleanupGuestDataInterval: "0 1 * * *" # 每天凌晨1点执行清理过期的访客数据
 
 Temporal:
   Host: "localhost:7233"

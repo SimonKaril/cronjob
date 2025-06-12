@@ -15,6 +15,7 @@ type CronjobInterval struct {
 	AgentCommissionInterval             string
 	CommissionAccumulationMonths        int
 	BatchMemberSize                     int
+	CleanupGuestDataInterval            string
 }
 
 type Config struct {
