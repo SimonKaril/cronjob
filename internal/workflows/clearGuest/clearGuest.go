@@ -1,0 +1,96 @@
+package clearGuest
+
+import (
+	"context"
+	"fmt"
+	"git.168tzi.com/cash/common/protocol/users"
+	"git.168tzi.com/cash/common/svcErr"
+	"git.168tzi.com/cash/common/trace"
+	"git.168tzi.com/cash/cronjob/internal/svc"
+	"git.168tzi.com/cash/cronjob/internal/workflows/temporal"
+	"github.com/zeromicro/go-zero/core/logx"
+	"go.temporal.io/sdk/client"
+	"go.temporal.io/sdk/workflow"
+	"time"
+)
+
+const (
+	ClearGuestWorkflowQueue = "clear-guest-workflows-queue"
+)
+
+type guestLogic struct {
+	ctx    context.Context
+	svcCtx *svc.ServiceContext
+}
+
+func NewGuestLogic(svcCtx *svc.ServiceContext) *guestLogic {
+	return &guestLogic{
+		ctx:    trace.NewContextWithTrace(context.Background()),
+		svcCtx: svcCtx,
+	}
+}
+
+func (l *guestLogic) StartClearGuestWorkflow() error {
+	options := client.ScheduleOptions{
+		ID: ClearGuestWorkflowQueue,
+		Spec: client.ScheduleSpec{
+			CronExpressions: []string{l.svcCtx.Config.CronjobInterval.CashbackDistributionInterval},
+		},
+		Action: &client.ScheduleWorkflowAction{
+			TaskQueue:                ClearGuestWorkflowQueue,
+			Workflow:                 l.ClearGuestWorkflow,
+			ID:                       fmt.Sprintf("cash_back_workflow_%v", time.Now().UnixMilli()),
+			RetryPolicy:              temporal.DefaultRetryPolicy(),
+			WorkflowExecutionTimeout: time.Minute * 30,
+			WorkflowRunTimeout:       time.Minute * 30,
+			WorkflowTaskTimeout:      time.Minute,
+		},
+	}
+	schedule := l.svcCtx.TemporalCli.ScheduleClient().GetHandle(l.ctx, ClearGuestWorkflowQueue)
+	updateOptions := client.ScheduleUpdateOptions{
+		DoUpdate: func(input client.ScheduleUpdateInput) (*client.ScheduleUpdate, error) {
+			input.Description.Schedule.Spec = &options.Spec
+			input.Description.Schedule.Action = options.Action
+			return &client.ScheduleUpdate{
+				Schedule: &input.Description.Schedule,
+			}, nil
+		},
+	}
+	if err := schedule.Update(l.ctx, updateOptions); err == nil {
+		return nil
+	}
+	_, err := l.svcCtx.TemporalCli.ScheduleClient().Create(l.ctx, options)
+	if err != nil {
+		logx.WithContext(l.ctx).Errorf("Unable to start ClearGuestWorkflow err(%+v)", err)
+	}
+	return err
+}
+
+// ClearGuestWorkflow workflow
+func (l *guestLogic) ClearGuestWorkflow(ctx workflow.Context) error {
+	logger := workflow.GetLogger(ctx)
+	logger.Info("ClearGuestWorkflow start")
+	ctx = workflow.WithActivityOptions(ctx, temporal.DefaultActivityOptions())
+	err := workflow.ExecuteActivity(ctx, l.DeleteGuestUsers).Get(ctx, nil)
+	if err != nil {
+		logger.Error("DeleteGuestUsers failed", "error", err)
+		return err
+	}
+	// todo: 在这添加删除游客钱包activity
+	logger.Info("ClearGuestWorkflow completed successfully")
+	return nil
+}
+
+func (l *guestLogic) DeleteGuestUsers() error {
+	ctx := trace.NewContextWithTrace(context.Background())
+	resp, err := l.svcCtx.RpcCli.UserRpcClient().DeleteGuest(ctx, &users.DeleteGuestRequest{IsHardDelete: true})
+	if err != nil {
+		logx.WithContext(ctx).Errorf("DeleteGuestUsers failed: %v", err)
+		return err
+	}
+	if resp.BaseResp.Code != svcErr.Success {
+		logx.WithContext(ctx).Errorf("DeleteGuestUsers failed: %v", resp.BaseResp)
+		return fmt.Errorf("DeleteGuestUsers failed: %v", resp.BaseResp)
+	}
+	return nil
+}
