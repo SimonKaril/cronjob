@@ -4,15 +4,13 @@ go 1.23.0
 
 toolchain go1.23.6
 
-replace (
-	git.168tzi.com/cash/common => ../common
-)
 require (
-	git.168tzi.com/cash/common v1.1.43-0.20250610034137-3f3dc5ac20f9
+	git.168tzi.com/cash/common v1.1.90-0.20250612061810-50ab1ae76e25
 	github.com/pkg/errors v0.9.1
 	github.com/samber/lo v1.50.0
 	github.com/shopspring/decimal v1.4.0
 	github.com/zeromicro/go-zero v1.7.2
+	go.temporal.io/api v1.46.0
 	go.temporal.io/sdk v1.34.0
 	gorm.io/gorm v1.25.12
 )
@@ -105,7 +103,6 @@ require (
 	go.opentelemetry.io/otel/sdk v1.24.0 // indirect
 	go.opentelemetry.io/otel/trace v1.24.0 // indirect
 	go.opentelemetry.io/proto/otlp v1.3.1 // indirect
-	go.temporal.io/api v1.46.0 // indirect
 	go.uber.org/atomic v1.10.0 // indirect
 	go.uber.org/automaxprocs v1.5.3 // indirect
 	go.uber.org/mock v0.4.0 // indirect
