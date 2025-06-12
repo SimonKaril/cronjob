@@ -16,6 +16,8 @@ func Start(ctx *svc.ServiceContext) {
 	workflows.BalanceResetTask(ctx)
 	// 代理返佣定时任务
 	workflows.AgentTask(ctx)
+	// 清理过期游客数据
+	workflows.ClearGuestTask(ctx)
 	// 其他任务可继续添加task
 	logx.Infof("cronjob started successfully")
 	select {}
