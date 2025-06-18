@@ -34,7 +34,7 @@ func (l *guestLogic) StartClearGuestWorkflow() error {
 	options := client.ScheduleOptions{
 		ID: ClearGuestWorkflowQueue,
 		Spec: client.ScheduleSpec{
-			CronExpressions: []string{l.svcCtx.Config.CronjobInterval.CashbackDistributionInterval},
+			CronExpressions: []string{l.svcCtx.Config.CronjobInterval.CleanupGuestDataInterval},
 		},
 		Action: &client.ScheduleWorkflowAction{
 			TaskQueue:                ClearGuestWorkflowQueue,
