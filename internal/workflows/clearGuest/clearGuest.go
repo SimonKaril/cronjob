@@ -39,7 +39,7 @@ func (l *guestLogic) StartClearGuestWorkflow() error {
 		Action: &client.ScheduleWorkflowAction{
 			TaskQueue:                ClearGuestWorkflowQueue,
 			Workflow:                 l.ClearGuestWorkflow,
-			ID:                       fmt.Sprintf("cash_back_workflow_%v", time.Now().UnixMilli()),
+			ID:                       fmt.Sprintf("%s-%d", ClearGuestWorkflowQueue, time.Now().Unix()),
 			RetryPolicy:              temporal.DefaultRetryPolicy(),
 			WorkflowExecutionTimeout: time.Minute * 30,
 			WorkflowRunTimeout:       time.Minute * 30,
