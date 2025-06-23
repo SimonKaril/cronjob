@@ -71,26 +71,36 @@ func (l *guestLogic) ClearGuestWorkflow(ctx workflow.Context) error {
 	logger := workflow.GetLogger(ctx)
 	logger.Info("ClearGuestWorkflow start")
 	ctx = workflow.WithActivityOptions(ctx, temporal.DefaultActivityOptions())
-	err := workflow.ExecuteActivity(ctx, l.DeleteGuestUsers).Get(ctx, nil)
+	var guestIds []int64
+	err := workflow.ExecuteActivity(ctx, l.DeleteGuestUsers, false).Get(ctx, &guestIds)
 	if err != nil {
 		logger.Error("DeleteGuestUsers failed", "error", err)
 		return err
 	}
+	if len(guestIds) == 0 {
+		logger.Info("No guest users to delete")
+		return nil
+	}
 	// todo: 在这添加删除游客钱包activity
+	err = workflow.ExecuteActivity(ctx, l.DeleteGuestUsers, true).Get(ctx, nil)
+	if err != nil {
+		logger.Error("DeleteGuestUsers with hard delete failed", "error", err)
+		return err
+	}
 	logger.Info("ClearGuestWorkflow completed successfully")
 	return nil
 }
 
-func (l *guestLogic) DeleteGuestUsers() error {
+func (l *guestLogic) DeleteGuestUsers(hardDelete bool) ([]int64, error) {
 	ctx := trace.NewContextWithTrace(context.Background())
-	resp, err := l.svcCtx.RpcCli.UserRpcClient().DeleteGuest(ctx, &users.DeleteGuestRequest{IsHardDelete: true})
+	resp, err := l.svcCtx.RpcCli.UserRpcClient().DeleteGuest(ctx, &users.DeleteGuestRequest{IsHardDelete: hardDelete})
 	if err != nil {
 		logx.WithContext(ctx).Errorf("DeleteGuestUsers failed: %v", err)
-		return err
+		return nil, err
 	}
 	if resp.BaseResp.Code != svcErr.Success {
 		logx.WithContext(ctx).Errorf("DeleteGuestUsers failed: %v", resp.BaseResp)
-		return fmt.Errorf("DeleteGuestUsers failed: %v", resp.BaseResp)
+		return nil, fmt.Errorf("DeleteGuestUsers failed: %v", resp.BaseResp)
 	}
-	return nil
+	return resp.Ids, nil
 }
