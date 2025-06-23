@@ -30,6 +30,8 @@ func NewWorkers(ctx *svc.ServiceContext) {
 	levelChangeWorker.RegisterActivity(vipLogic.ListUserIdsByCompanyActivity)
 	levelChangeWorker.RegisterActivity(vipLogic.ListVipConfigActivity)
 	levelChangeWorker.RegisterActivity(vipLogic.SaveVipMemberActivity)
+	levelChangeWorker.RegisterActivity(vipLogic.LevelRetentionActivity)
+	levelChangeWorker.RegisterActivity(vipLogic.LevelPromotionActivity)
 	workers = append(workers, levelChangeWorker)
 	// 晋级彩金派发任务
 	promotionBonusWorker := worker.New(ctx.TemporalCli, memberVip.VipPromotionBonusWorkflowQueue, worker.Options{})
