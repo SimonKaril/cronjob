@@ -130,6 +130,18 @@ func (l *vipLogic) VipLevelChangeWorkflow(ctx workflow.Context, timezone string)
 	return nil
 }
 
+type LevelRetentionResp struct {
+	retent      bool
+	changeIsVip bool
+	vipMember   *userGroup.VipMember
+}
+
+type LevelPromotionResp struct {
+	promoted    bool
+	changeIsVip bool
+	vipMember   *userGroup.VipMember
+}
+
 func (l *vipLogic) VipMembersWorkflow(ctx workflow.Context, company *users.Company, vipConfig []*userGroup.VipLevelWithConfig, exchangeRate map[string]decimal.Decimal) (map[int64]bool, error) {
 	logger := workflow.GetLogger(ctx)
 	logger.Info("VipMembersWorkflow start", "company", company.User.Account)
@@ -183,17 +195,64 @@ func (l *vipLogic) VipMembersWorkflow(ctx workflow.Context, company *users.Compa
 			vipMemberIds[member.VipMember.UserId] = true
 			// 如果会员等级不为空，检查是否已到保级周期
 			if member.VipMember.CurrentLevelId != 0 {
-				retent, err := l.LevelRetention(ctx, vipConfig, member, bets[member.VipMember.UserId])
-				if err != nil || !retent {
+				// 检查保级规则
+				var levelRetentionResp LevelRetentionResp
+				err = workflow.ExecuteActivity(ctx, l.LevelRetentionActivity, vipConfig, member, bets[member.VipMember.UserId]).Get(ctx, &levelRetentionResp)
+				if err != nil {
+					continue
+				}
+				// 记录更新后的数据
+				if levelRetentionResp.vipMember != nil {
+					var savedVipMember *userGroup.VipMember
+					err = workflow.ExecuteActivity(ctx, l.SaveVipMemberActivity, levelRetentionResp.vipMember).Get(ctx, &savedVipMember)
+					if err != nil {
+						continue
+					}
+					member.VipMember = savedVipMember
+				}
+				// 如果用户降级为普通会员，需更改用户状态
+				if levelRetentionResp.changeIsVip {
+					err := workflow.ExecuteActivity(ctx, l.ChangeIsVipActivity, member.VipMember.UserId, false).Get(ctx, nil)
+					if err != nil {
+						continue
+					}
+				}
+				// 如果用户保级失败则无需判断晋级规则直接进入下一个循环
+				if !levelRetentionResp.retent {
 					continue
 				}
 			}
 			for i := int(member.CurrentLevel.Level); i < len(vipConfig); i++ {
 				nextLevel := vipConfig[i]
-				promoted, err := l.LevelPromotion(ctx, nextLevel, member, deposits[member.VipMember.UserId], calculateBets[member.VipMember.UserId])
-				if err != nil || !promoted {
+				// 检查晋级规则， 晋级规则不通过直接返回
+				var levelPromotionResp LevelPromotionResp
+				err = workflow.ExecuteActivity(ctx, l.LevelPromotionActivity, nextLevel, member, deposits[member.VipMember.UserId], calculateBets[member.VipMember.UserId]).Get(ctx, &levelPromotionResp)
+				if err != nil || !levelPromotionResp.promoted {
 					break
 				}
+				// 晋级规则通过后创建晋级彩金记录
+				var createVipRewardResp userGroup.CreateVipRewardResponse
+				err = workflow.ExecuteActivity(ctx, l.CreateVipRewardActivity, nextLevel, member).Get(ctx, &createVipRewardResp)
+				if err != nil {
+					break
+				}
+				// 如果用户从普通用户晋级，需更改用户状态
+				if levelPromotionResp.changeIsVip {
+					var user *users.User
+					err := workflow.ExecuteActivity(ctx, l.ChangeIsVipActivity, member.VipMember.UserId, true).Get(ctx, &user)
+					if err != nil {
+						break
+					}
+				}
+				if createVipRewardResp.BaseResp.Code != svcErr.SvcErrorExistRecord {
+					levelPromotionResp.vipMember.HighestVipType = nextLevel.VipLevel.VipType
+				}
+				var savedVipMember *userGroup.VipMember
+				err = workflow.ExecuteActivity(ctx, l.SaveVipMemberActivity, levelPromotionResp.vipMember).Get(ctx, &savedVipMember)
+				if err != nil {
+					break
+				}
+				member.VipMember = savedVipMember
 			}
 		}
 	}
@@ -212,15 +271,15 @@ func (l *vipLogic) NonVipMembersWorkflow(ctx workflow.Context, company *users.Co
 
 	logger.Info("nonVipMembers", "company", company.User.Account, "length", len(nonVipMembers))
 	// 获取非VIP会员的存款和投注金额
-	var deposit map[int64]decimal.Decimal
+	var deposits map[int64]decimal.Decimal
 	var err error
-	err = workflow.ExecuteActivity(ctx, l.GetUserDepositActivity, nonVipMembers, exchangeRate).Get(ctx, &deposit)
+	err = workflow.ExecuteActivity(ctx, l.GetUserDepositActivity, nonVipMembers, exchangeRate).Get(ctx, &deposits)
 	if err != nil {
 		return err
 	}
 
-	var bet map[int64]decimal.Decimal
-	err = workflow.ExecuteActivity(ctx, l.GetUserBetAmountActivity, nonVipMembers, exchangeRate, base.Downgrade, company.CompanyExtra.Timezone).Get(ctx, &bet)
+	var bets map[int64]decimal.Decimal
+	err = workflow.ExecuteActivity(ctx, l.GetUserBetAmountActivity, nonVipMembers, exchangeRate, base.Downgrade, company.CompanyExtra.Timezone).Get(ctx, &bets)
 	if err != nil {
 		return err
 	}
@@ -229,141 +288,42 @@ func (l *vipLogic) NonVipMembersWorkflow(ctx workflow.Context, company *users.Co
 	for _, member := range nonVipMembers {
 		for i := 0; i < len(vipConfig); i++ {
 			nextLevel := vipConfig[i]
-			promoted, err := l.LevelPromotion(ctx, nextLevel, member, deposit[member.VipMember.UserId], bet[member.VipMember.UserId])
-			if err != nil || !promoted {
+			// 检查晋级规则， 晋级规则不通过直接返回
+			var levelPromotionResp LevelPromotionResp
+			err = workflow.ExecuteActivity(ctx, l.LevelPromotionActivity, nextLevel, member, deposits[member.VipMember.UserId], bets[member.VipMember.UserId]).Get(ctx, &levelPromotionResp)
+			if err != nil || !levelPromotionResp.promoted {
 				break
 			}
+			// 晋级规则通过后创建晋级彩金记录
+			var createVipRewardResp userGroup.CreateVipRewardResponse
+			err = workflow.ExecuteActivity(ctx, l.CreateVipRewardActivity, nextLevel, member).Get(ctx, &createVipRewardResp)
+			if err != nil {
+				break
+			}
+			// 如果用户从普通用户晋级，需更改用户状态
+			if levelPromotionResp.changeIsVip {
+				var user *users.User
+				err := workflow.ExecuteActivity(ctx, l.ChangeIsVipActivity, member.VipMember.UserId, true).Get(ctx, &user)
+				if err != nil {
+					break
+				}
+				// 初次由非会员晋升至会员需初始化数据
+				levelPromotionResp.vipMember.UserId = user.Id
+				levelPromotionResp.vipMember.AgentId = user.AgentId
+				levelPromotionResp.vipMember.AccountName = user.Account
+			}
+			if createVipRewardResp.BaseResp.Code != svcErr.SvcErrorExistRecord {
+				levelPromotionResp.vipMember.HighestVipType = nextLevel.VipLevel.VipType
+			}
+			var savedVipMember *userGroup.VipMember
+			err = workflow.ExecuteActivity(ctx, l.SaveVipMemberActivity, levelPromotionResp.vipMember).Get(ctx, &savedVipMember)
+			if err != nil {
+				break
+			}
+			member.VipMember = savedVipMember
 		}
 	}
 	return nil
-}
-
-func (l *vipLogic) LevelRetention(ctx workflow.Context, vipConfigs []*userGroup.VipLevelWithConfig, member *userGroup.VipMemberWithLevelAndConfig, betAmount decimal.Decimal) (bool, error) {
-	logger := workflow.GetLogger(ctx)
-	logger.Info("LevelRetentionWorkflow start", "member", member.VipMember.UserId)
-	defer logger.Info("LevelRetentionWorkflow end", "member", member.VipMember.UserId)
-	ctx = workflow.WithActivityOptions(ctx, temporal.DefaultActivityOptions())
-	vipLevelConfig := member.VipLevelConfig
-	startTimeStamp := member.VipMember.LevelMaintainAt
-	maintainPeriod := int64(vipLevelConfig.MaintainPeriod) * 24 * 60 * 60 * 1000
-	if l.svcCtx.Config.Mode == service.DevMode || l.svcCtx.Config.Mode == service.TestMode {
-		maintainPeriod = int64(vipLevelConfig.MaintainPeriod) * 10 * 60 * 1000 // 测试环境下10分钟为一天
-	}
-	now := l.nowTime()
-	// 如果保级周期已到，验证保级规则
-	if (now - startTimeStamp) >= maintainPeriod {
-		vipMember := member.VipMember
-		vipMember.LevelMaintainAt = now
-		if betAmount.Round(2).LessThan(decimal.RequireFromString(vipLevelConfig.MaintainCashFlow)) {
-			logger.Info("Cronjob VipLevelChange member downgrade", "member", member)
-			// 保级周期内流水不满足保级流水，降级
-			vipMember.LevelUpdatedAt = now
-			vipMember.DowngradeAt = now
-			if member.CurrentLevel.Level == 1 {
-				// 如果从vip降级为普通会员，更改MemberExtra中IsVip的值
-				vipMember.CurrentLevelId = 0
-				vipMember.TotalDeposit = decimal.Zero.String()
-				vipMember.TotalCashFlow = decimal.Zero.String()
-				err := workflow.ExecuteActivity(ctx, l.ChangeIsVipActivity, member.VipMember.UserId, false).Get(ctx, nil)
-				if err != nil {
-					return false, err
-				}
-			} else {
-				vipMember.CurrentLevelId = vipConfigs[member.CurrentLevel.Level-2].VipLevel.Id
-				vipMember.TotalDeposit = vipConfigs[member.CurrentLevel.Level-2].VipLevelConfig.TotalDeposit
-				vipMember.TotalCashFlow = vipConfigs[member.CurrentLevel.Level-2].VipLevelConfig.CashFlowRequired
-			}
-			var savedVipMember *userGroup.VipMember
-			err := workflow.ExecuteActivity(ctx, l.SaveVipMemberActivity, vipMember).Get(ctx, &savedVipMember)
-			if err != nil {
-				logger.Error("SaveVipMember error", "request", vipMember, "error", err)
-				return false, err
-			}
-			member.VipMember = savedVipMember
-			return false, nil
-		}
-		var savedVipMember *userGroup.VipMember
-		err := workflow.ExecuteActivity(ctx, l.SaveVipMemberActivity, vipMember).Get(ctx, &savedVipMember)
-		if err != nil {
-			logger.Error("SaveVipMember error", "request", vipMember, "error", err)
-			return false, err
-		}
-		member.VipMember = savedVipMember
-		return true, nil
-	}
-	return true, nil
-}
-
-func (l *vipLogic) LevelPromotion(ctx workflow.Context, nextLevel *userGroup.VipLevelWithConfig, member *userGroup.VipMemberWithLevelAndConfig, deposit, betAmount decimal.Decimal) (bool, error) {
-	logger := workflow.GetLogger(ctx)
-	logger.Info("LevelPromotionWorkflow start", "member", member.VipMember.UserId)
-	defer logger.Info("LevelPromotionWorkflow end", "member", member.VipMember.UserId)
-	ctx = workflow.WithActivityOptions(ctx, temporal.DefaultActivityOptions())
-	nextLevelRequirement := nextLevel.VipLevelConfig
-
-	now := l.nowTime()
-
-	logger.Info("VipLevelChange", "member", member.VipMember.UserId, "level", nextLevel.VipLevel.Id, "deposit", deposit.String(), "betAmount", betAmount.String())
-
-	if deposit.Add(decimal.RequireFromString(member.VipMember.TotalDeposit)).LessThan(decimal.RequireFromString(nextLevelRequirement.TotalDeposit)) {
-		return false, nil
-	}
-
-	if betAmount.Add(decimal.RequireFromString(member.VipMember.TotalCashFlow)).LessThan(decimal.RequireFromString(nextLevelRequirement.CashFlowRequired)) {
-		return false, nil
-	}
-
-	createVipRewardReq := &userGroup.CreateVipRewardRequest{
-		VipLevelId: nextLevel.VipLevel.Id,
-		VipReward: &userGroup.VipReward{
-			CompanyId:      member.VipMember.CompanyId,
-			UserId:         member.VipMember.UserId,
-			Level:          nextLevel.VipLevel.Level,
-			VipLevelConfig: nextLevelRequirement,
-		},
-	}
-	var createVipRewardResp userGroup.CreateVipRewardResponse
-	err := workflow.ExecuteActivity(ctx, l.CreateVipRewardActivity, createVipRewardReq).Get(ctx, &createVipRewardResp)
-	if err != nil {
-		logger.Error("CreateVipReward error", "request", createVipRewardReq, "error", err)
-		return false, err
-	}
-	if createVipRewardResp.BaseResp.Code != svcErr.Success && createVipRewardResp.BaseResp.Code != svcErr.SvcErrorExistRecord {
-		logger.Error("CreateVipReward error", "request", createVipRewardReq, "error", createVipRewardResp.BaseResp.Message)
-		return false, errors.New(createVipRewardResp.BaseResp.Message)
-	}
-	logger.Info("Cronjob VipLevelChange CreateVipReward", "request", createVipRewardReq, "response", createVipRewardResp.BaseResp.Message)
-	// 晋级
-	vipMember := member.VipMember
-	vipMember.LevelUpdatedAt = now
-	vipMember.LevelMaintainAt = now
-	vipMember.TotalDeposit = member.VipMember.TotalDeposit
-	vipMember.TotalCashFlow = member.VipMember.TotalCashFlow
-	if createVipRewardResp.BaseResp.Code != svcErr.SvcErrorExistRecord {
-		vipMember.HighestVipType = nextLevel.VipLevel.VipType
-	}
-	if vipMember.CurrentLevelId == 0 {
-		// 更改MemberExtra中IsVip的值
-		var user *users.User
-		err := workflow.ExecuteActivity(ctx, l.ChangeIsVipActivity, member.VipMember.UserId, true).Get(ctx, &user)
-		if err != nil {
-			return false, err
-		}
-		// 如果是从普通会员升级到Vip，需要新建VipMember记录
-		vipMember.CompanyId = member.VipMember.CompanyId
-		vipMember.UserId = user.Id
-		vipMember.AgentId = user.AgentId
-		vipMember.AccountName = user.Account
-	}
-	vipMember.CurrentLevelId = nextLevel.VipLevel.Id
-	var savedVipMember *userGroup.VipMember
-	err = workflow.ExecuteActivity(ctx, l.SaveVipMemberActivity, vipMember).Get(ctx, &savedVipMember)
-	if err != nil {
-		logger.Error("SaveVipMember error", "request", vipMember, "error", err)
-		return false, err
-	}
-	member.VipMember = savedVipMember
-	return true, nil
 }
 
 func (l *vipLogic) getMaintainEndTime(levelMaintainAt int64, maintainPeriod int64, timezone string) int64 {

@@ -21,8 +21,8 @@ CronjobInterval:
   CleanupGuestDataInterval: "0 1 * * *" # 每天凌晨1点执行清理过期的访客数据
 
 Temporal:
-  Host: "temporal-frontend.temporal.svc.cluster.local:7233"
-  Namespace: "test"
+  Host: "localhost:7233"
+  Namespace: "default"
 
 Telemetry:
   Name: cash.cronjob
