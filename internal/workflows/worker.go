@@ -30,6 +30,8 @@ func NewWorkers(ctx *svc.ServiceContext) {
 	levelChangeWorker.RegisterActivity(vipLogic.ListUserIdsByCompanyActivity)
 	levelChangeWorker.RegisterActivity(vipLogic.ListVipConfigActivity)
 	levelChangeWorker.RegisterActivity(vipLogic.SaveVipMemberActivity)
+	levelChangeWorker.RegisterActivity(vipLogic.LevelRetentionActivity)
+	levelChangeWorker.RegisterActivity(vipLogic.LevelPromotionActivity)
 	workers = append(workers, levelChangeWorker)
 	// 晋级彩金派发任务
 	promotionBonusWorker := worker.New(ctx.TemporalCli, memberVip.VipPromotionBonusWorkflowQueue, worker.Options{})
@@ -75,11 +77,17 @@ func NewWorkers(ctx *svc.ServiceContext) {
 	agentLogic := agent.NewAgentCommission(ctx)
 	agentWorker := worker.New(ctx.TemporalCli, agent.AgentCommissionRebateWorkflowQueue, worker.Options{})
 	agentWorker.RegisterWorkflow(agentLogic.AgentCommissionRebate)
+	agentWorker.RegisterWorkflow(agentLogic.AgentCommissionRebateProductHandler)
 	agentWorker.RegisterActivity(agentLogic.FetchAgentCommissionReportPushInfo)
 	agentWorker.RegisterActivity(agentLogic.FetchAgentLevelsCommissionRebateSetting)
 	agentWorker.RegisterActivity(agentLogic.FetchAgentCommissionRebateSetting)
 	agentWorker.RegisterActivity(agentLogic.FetchUserInfoByUserId)
 	agentWorker.RegisterActivity(agentLogic.GenerateAgentCommissionRebatesInfo)
+	agentWorker.RegisterActivity(agentLogic.GetCurrenciesActivity)
+	agentWorker.RegisterActivity(agentLogic.GetExchengeRatesActivity)
+	agentWorker.RegisterActivity(agentLogic.GetUserInfosByCompanyIdActivity)
+	agentWorker.RegisterActivity(agentLogic.CheckCommissionDetailsActivity)
+	agentWorker.RegisterActivity(agentLogic.GenerateRebateModelActivity)
 	workers = append(workers, agentWorker)
 
 	// 清理过期游客数据

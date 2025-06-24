@@ -15,19 +15,22 @@ import (
 	"git.168tzi.com/cash/cronjob/base"
 	"github.com/shopspring/decimal"
 	"github.com/zeromicro/go-zero/core/logx"
+	"github.com/zeromicro/go-zero/core/service"
 )
 
 func (l *vipLogic) ListCompanyActivity(ctx context.Context) ([]*users.CompanyElementInfo, error) {
 	logx.WithContext(l.ctx).Infof("ListCompanyActivity start")
 	defer logx.WithContext(l.ctx).Infof("ListCompanyActivity end")
-	companies, err := l.svcCtx.RpcCli.UserRpcClient().GetCompanyList(l.ctx, &users.GetCompanyListRequest{})
+	resp, err := l.svcCtx.RpcCli.UserRpcClient().GetCompanyList(l.ctx, &users.GetCompanyListRequest{})
 	if err != nil {
+		logx.WithContext(l.ctx).Infof("ListCompanyActivity err(%v)", err)
 		return nil, err
 	}
-	if companies.BaseResp.Code != svcErr.Success {
-		return nil, errors.New(companies.BaseResp.Message)
+	if resp.BaseResp.Code != svcErr.Success {
+		logx.WithContext(l.ctx).Infof("ListCompanyActivity err(%v)", resp.BaseResp.Message)
+		return nil, errors.New(resp.BaseResp.Message)
 	}
-	return companies.ElementList, nil
+	return resp.ElementList, nil
 }
 
 func (l *vipLogic) SaveVipMemberActivity(ctx context.Context, vipMember *userGroup.VipMember) (*userGroup.VipMember, error) {
@@ -35,22 +38,35 @@ func (l *vipLogic) SaveVipMemberActivity(ctx context.Context, vipMember *userGro
 	defer logx.WithContext(l.ctx).Infof("SaveVipMemberActivity end for member(%d)", vipMember.UserId)
 	resp, err := l.svcCtx.RpcCli.MemberVipRpcClient().SaveVipMember(l.ctx, &userGroup.SaveVipMemberRequest{VipMember: vipMember})
 	if err != nil {
+		logx.WithContext(l.ctx).Infof("SaveVipMemberActivity req(%v) err(%v)", vipMember, err)
 		return nil, err
 	}
 	if resp.BaseResp.Code != svcErr.Success {
+		logx.WithContext(l.ctx).Infof("SaveVipMemberActivity req(%v) err(%v)", vipMember, resp.BaseResp.Message)
 		return nil, errors.New(resp.BaseResp.Message)
 	}
 	return resp.VipMember, nil
 }
 
-func (l *vipLogic) CreateVipRewardActivity(ctx context.Context, vipReward *userGroup.CreateVipRewardRequest) (*userGroup.CreateVipRewardResponse, error) {
-	logx.WithContext(l.ctx).Infof("CreateVipRewardActivity start for member(%d)", vipReward.VipReward.UserId)
-	defer logx.WithContext(l.ctx).Infof("CreateVipRewardActivity end for member(%d)", vipReward.VipReward.UserId)
-	resp, err := l.svcCtx.RpcCli.MemberVipRpcClient().CreateVipReward(l.ctx, vipReward)
+func (l *vipLogic) CreateVipRewardActivity(ctx context.Context, nextLevel *userGroup.VipLevelWithConfig, member *userGroup.VipMemberWithLevelAndConfig) (*userGroup.CreateVipRewardResponse, error) {
+	logx.WithContext(l.ctx).Infof("CreateVipRewardActivity start for member(%d)", member.VipMember.UserId)
+	defer logx.WithContext(l.ctx).Infof("CreateVipRewardActivity end for member(%d)", member.VipMember.UserId)
+	req := &userGroup.CreateVipRewardRequest{
+		VipLevelId: nextLevel.VipLevel.Id,
+		VipReward: &userGroup.VipReward{
+			CompanyId:      member.VipMember.CompanyId,
+			UserId:         member.VipMember.UserId,
+			Level:          nextLevel.VipLevel.Level,
+			VipLevelConfig: nextLevel.VipLevelConfig,
+		},
+	}
+	resp, err := l.svcCtx.RpcCli.MemberVipRpcClient().CreateVipReward(l.ctx, req)
 	if err != nil {
+		logx.WithContext(l.ctx).Infof("CreateVipRewardActivity req(%v) err(%v)", req, err)
 		return nil, err
 	}
 	if resp.BaseResp.Code != svcErr.Success && resp.BaseResp.Code != svcErr.SvcErrorExistRecord {
+		logx.WithContext(l.ctx).Infof("CreateVipRewardActivity req(%v) err(%v)", req, resp.BaseResp.Message)
 		return nil, errors.New(resp.BaseResp.Message)
 	}
 	return resp, nil
@@ -59,14 +75,16 @@ func (l *vipLogic) CreateVipRewardActivity(ctx context.Context, vipReward *userG
 func (l *vipLogic) ListVipConfigActivity(ctx context.Context, companyIds []int64) (*userGroup.ListVipConfigResponse, error) {
 	logx.WithContext(l.ctx).Infof("ListVipConfigActivity start for company(%v)", companyIds)
 	defer logx.WithContext(l.ctx).Infof("ListVipConfigActivity end for company(%v)", companyIds)
-	vipConfig, err := l.svcCtx.RpcCli.MemberVipRpcClient().ListVipConfig(l.ctx, &userGroup.ListVipConfigRequest{CompanyIds: companyIds, ContainMemberNum: false})
+	resp, err := l.svcCtx.RpcCli.MemberVipRpcClient().ListVipConfig(l.ctx, &userGroup.ListVipConfigRequest{CompanyIds: companyIds, ContainMemberNum: false})
 	if err != nil {
+		logx.WithContext(l.ctx).Infof("ListVipConfigActivity req(%v) err(%v)", companyIds, err)
 		return nil, err
 	}
-	if vipConfig.BaseResp.Code != svcErr.Success {
-		return nil, errors.New(vipConfig.BaseResp.Message)
+	if resp.BaseResp.Code != svcErr.Success {
+		logx.WithContext(l.ctx).Infof("ListVipConfigActivity req(%v) err(%v)", companyIds, resp.BaseResp.Message)
+		return nil, errors.New(resp.BaseResp.Message)
 	}
-	return vipConfig, nil
+	return resp, nil
 }
 
 func (l *vipLogic) ListUserIdsByCompanyActivity(ctx context.Context, companyId int64) ([]int64, error) {
@@ -286,4 +304,66 @@ func (l *vipLogic) GetUserLastDepositCurrency(userIds []int64) (map[int64]string
 	logx.WithContext(l.ctx).Infof("userCurrencyList: %v", userCurrencyList.Currencies)
 
 	return userCurrencyList.Currencies, nil
+}
+
+func (l *vipLogic) LevelRetentionActivity(ctx context.Context, vipConfigs []*userGroup.VipLevelWithConfig, member *userGroup.VipMemberWithLevelAndConfig, betAmount decimal.Decimal) (*LevelRetentionResp, error) {
+	logx.WithContext(l.ctx).Infof("LevelRetentionActivity start for member(%v)", member)
+	defer logx.WithContext(l.ctx).Infof("LevelRetentionActivity end for member(%v)", member)
+	changeIsVip, vipLevelConfig, startTimeStamp := false, member.VipLevelConfig, member.VipMember.LevelMaintainAt
+	maintainPeriod := int64(vipLevelConfig.MaintainPeriod) * 24 * 60 * 60 * 1000
+	if l.svcCtx.Config.Mode == service.DevMode || l.svcCtx.Config.Mode == service.TestMode {
+		maintainPeriod = int64(vipLevelConfig.MaintainPeriod) * 10 * 60 * 1000 // 测试环境下10分钟为一天
+	}
+	now := l.nowTime()
+	// 如果保级周期已到，验证保级规则
+	if (now - startTimeStamp) >= maintainPeriod {
+		vipMember := member.VipMember
+		vipMember.LevelMaintainAt = now
+		if betAmount.Round(2).LessThan(decimal.RequireFromString(vipLevelConfig.MaintainCashFlow)) {
+			logx.WithContext(l.ctx).Infof("Cronjob VipLevelChange member downgrade for member(%v)", member)
+			// 保级周期内流水不满足保级流水，降级
+			vipMember.LevelUpdatedAt = now
+			vipMember.DowngradeAt = now
+			if member.CurrentLevel.Level == 1 {
+				// 如果从vip降级为普通会员，更改MemberExtra中IsVip的值
+				vipMember.CurrentLevelId = 0
+				vipMember.TotalDeposit = decimal.Zero.String()
+				vipMember.TotalCashFlow = decimal.Zero.String()
+				changeIsVip = true
+			} else {
+				vipMember.CurrentLevelId = vipConfigs[member.CurrentLevel.Level-2].VipLevel.Id
+				vipMember.TotalDeposit = vipConfigs[member.CurrentLevel.Level-2].VipLevelConfig.TotalDeposit
+				vipMember.TotalCashFlow = vipConfigs[member.CurrentLevel.Level-2].VipLevelConfig.CashFlowRequired
+			}
+			return &LevelRetentionResp{Retent: false, ChangeIsVip: changeIsVip, VipMember: vipMember}, nil
+		}
+		return &LevelRetentionResp{Retent: true, ChangeIsVip: changeIsVip, VipMember: vipMember}, nil
+	}
+	return &LevelRetentionResp{Retent: true, ChangeIsVip: changeIsVip, VipMember: nil}, nil
+}
+
+func (l *vipLogic) LevelPromotionActivity(ctx context.Context, nextLevel *userGroup.VipLevelWithConfig, member *userGroup.VipMemberWithLevelAndConfig, deposit, betAmount decimal.Decimal) (*LevelPromotionResp, error) {
+	logx.WithContext(l.ctx).Infof("LevelPromotionActivity start for member(%v)", member)
+	defer logx.WithContext(l.ctx).Infof("LevelPromotionActivity end for member(%v)", member)
+	nextLevelRequirement, changeIsVip := nextLevel.VipLevelConfig, false
+
+	now := l.nowTime()
+	logx.WithContext(l.ctx).Infof("VipLevelChange member(%v) level(%v) deposit(%s) betAmount(%s)", member, nextLevel, deposit, betAmount)
+
+	if deposit.Add(decimal.RequireFromString(member.VipMember.TotalDeposit)).LessThan(decimal.RequireFromString(nextLevelRequirement.TotalDeposit)) ||
+		betAmount.Add(decimal.RequireFromString(member.VipMember.TotalCashFlow)).LessThan(decimal.RequireFromString(nextLevelRequirement.CashFlowRequired)) {
+		return &LevelPromotionResp{Promoted: false, ChangeIsVip: changeIsVip, VipMember: nil}, nil
+	}
+	// 晋级
+	vipMember := member.VipMember
+	vipMember.LevelUpdatedAt = now
+	vipMember.LevelMaintainAt = now
+	vipMember.TotalDeposit = member.VipMember.TotalDeposit
+	vipMember.TotalCashFlow = member.VipMember.TotalCashFlow
+	if vipMember.CurrentLevelId == 0 {
+		changeIsVip = true
+		vipMember.CompanyId = member.VipMember.CompanyId
+	}
+	vipMember.CurrentLevelId = nextLevel.VipLevel.Id
+	return &LevelPromotionResp{Promoted: true, ChangeIsVip: changeIsVip, VipMember: vipMember}, nil
 }
