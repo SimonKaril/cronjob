@@ -95,6 +95,7 @@ func (l *agentLogic) AgentCommissionRebate(ctx workflow.Context, timezone string
 
 func (l *agentLogic) AgentCommissionRebateProductHandler(ctx workflow.Context, tz *time.Location, commissionTime time.Time, companyId int64, companyMode int32, defaultCurrency string, agentLevelOnes []int64) error {
 	logger := workflow.GetLogger(ctx)
+	ctx = workflow.WithActivityOptions(ctx, temporal.DefaultActivityOptions())
 	logger.Info("AgentCommissionRebateProductHandler",
 		"commissionTime", commissionTime,
 		"tz", tz.String(),
