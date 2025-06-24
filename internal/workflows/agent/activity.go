@@ -440,7 +440,7 @@ func (l *agentLogic) CheckCommissionDetailsActivity(ctx context.Context, currenc
 
 type GenerateRebateModelResp struct {
 	AgentCommissionRebateProductTotals []*userGroup.AgentCommissionRebateProductTotal
-	userMap                            map[int64]*users.User
+	UserMap                            map[int64]*users.User
 	ActiveNumberSetting                map[int64]*userGroup.ActiveNumberSetting
 }
 
@@ -691,7 +691,7 @@ func (l *agentLogic) GenerateRebateModelActivity(ctx context.Context, detailsMap
 
 	return GenerateRebateModelResp{
 		AgentCommissionRebateProductTotals: rebateModels,
-		userMap:                            userMap,
+		UserMap:                            userMap,
 		ActiveNumberSetting:                activeNumberSettingMap,
 	}, nil
 }
