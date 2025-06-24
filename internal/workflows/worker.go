@@ -77,11 +77,17 @@ func NewWorkers(ctx *svc.ServiceContext) {
 	agentLogic := agent.NewAgentCommission(ctx)
 	agentWorker := worker.New(ctx.TemporalCli, agent.AgentCommissionRebateWorkflowQueue, worker.Options{})
 	agentWorker.RegisterWorkflow(agentLogic.AgentCommissionRebate)
+	agentWorker.RegisterWorkflow(agentLogic.AgentCommissionRebateProductHandler)
 	agentWorker.RegisterActivity(agentLogic.FetchAgentCommissionReportPushInfo)
 	agentWorker.RegisterActivity(agentLogic.FetchAgentLevelsCommissionRebateSetting)
 	agentWorker.RegisterActivity(agentLogic.FetchAgentCommissionRebateSetting)
 	agentWorker.RegisterActivity(agentLogic.FetchUserInfoByUserId)
 	agentWorker.RegisterActivity(agentLogic.GenerateAgentCommissionRebatesInfo)
+	agentWorker.RegisterActivity(agentLogic.GetCurrenciesActivity)
+	agentWorker.RegisterActivity(agentLogic.GetExchengeRatesActivity)
+	agentWorker.RegisterActivity(agentLogic.GetUserInfosByCompanyIdActivity)
+	agentWorker.RegisterActivity(agentLogic.CheckCommissionDetailsActivity)
+	agentWorker.RegisterActivity(agentLogic.GenerateRebateModelActivity)
 	workers = append(workers, agentWorker)
 
 	// 清理过期游客数据

@@ -131,15 +131,15 @@ func (l *vipLogic) VipLevelChangeWorkflow(ctx workflow.Context, timezone string)
 }
 
 type LevelRetentionResp struct {
-	retent      bool
-	changeIsVip bool
-	vipMember   *userGroup.VipMember
+	Retent      bool
+	ChangeIsVip bool
+	VipMember   *userGroup.VipMember
 }
 
 type LevelPromotionResp struct {
-	promoted    bool
-	changeIsVip bool
-	vipMember   *userGroup.VipMember
+	Promoted    bool
+	ChangeIsVip bool
+	VipMember   *userGroup.VipMember
 }
 
 func (l *vipLogic) VipMembersWorkflow(ctx workflow.Context, company *users.Company, vipConfig []*userGroup.VipLevelWithConfig, exchangeRate map[string]decimal.Decimal) (map[int64]bool, error) {
@@ -202,23 +202,23 @@ func (l *vipLogic) VipMembersWorkflow(ctx workflow.Context, company *users.Compa
 					continue
 				}
 				// 记录更新后的数据
-				if levelRetentionResp.vipMember != nil {
+				if levelRetentionResp.VipMember != nil {
 					var savedVipMember *userGroup.VipMember
-					err = workflow.ExecuteActivity(ctx, l.SaveVipMemberActivity, levelRetentionResp.vipMember).Get(ctx, &savedVipMember)
+					err = workflow.ExecuteActivity(ctx, l.SaveVipMemberActivity, levelRetentionResp.VipMember).Get(ctx, &savedVipMember)
 					if err != nil {
 						continue
 					}
 					member.VipMember = savedVipMember
 				}
 				// 如果用户降级为普通会员，需更改用户状态
-				if levelRetentionResp.changeIsVip {
+				if levelRetentionResp.ChangeIsVip {
 					err := workflow.ExecuteActivity(ctx, l.ChangeIsVipActivity, member.VipMember.UserId, false).Get(ctx, nil)
 					if err != nil {
 						continue
 					}
 				}
 				// 如果用户保级失败则无需判断晋级规则直接进入下一个循环
-				if !levelRetentionResp.retent {
+				if !levelRetentionResp.Retent {
 					continue
 				}
 			}
@@ -227,7 +227,7 @@ func (l *vipLogic) VipMembersWorkflow(ctx workflow.Context, company *users.Compa
 				// 检查晋级规则， 晋级规则不通过直接返回
 				var levelPromotionResp LevelPromotionResp
 				err = workflow.ExecuteActivity(ctx, l.LevelPromotionActivity, nextLevel, member, deposits[member.VipMember.UserId], calculateBets[member.VipMember.UserId]).Get(ctx, &levelPromotionResp)
-				if err != nil || !levelPromotionResp.promoted {
+				if err != nil || !levelPromotionResp.Promoted {
 					break
 				}
 				// 晋级规则通过后创建晋级彩金记录
@@ -237,7 +237,7 @@ func (l *vipLogic) VipMembersWorkflow(ctx workflow.Context, company *users.Compa
 					break
 				}
 				// 如果用户从普通用户晋级，需更改用户状态
-				if levelPromotionResp.changeIsVip {
+				if levelPromotionResp.ChangeIsVip {
 					var user *users.User
 					err := workflow.ExecuteActivity(ctx, l.ChangeIsVipActivity, member.VipMember.UserId, true).Get(ctx, &user)
 					if err != nil {
@@ -245,10 +245,10 @@ func (l *vipLogic) VipMembersWorkflow(ctx workflow.Context, company *users.Compa
 					}
 				}
 				if createVipRewardResp.BaseResp.Code != svcErr.SvcErrorExistRecord {
-					levelPromotionResp.vipMember.HighestVipType = nextLevel.VipLevel.VipType
+					levelPromotionResp.VipMember.HighestVipType = nextLevel.VipLevel.VipType
 				}
 				var savedVipMember *userGroup.VipMember
-				err = workflow.ExecuteActivity(ctx, l.SaveVipMemberActivity, levelPromotionResp.vipMember).Get(ctx, &savedVipMember)
+				err = workflow.ExecuteActivity(ctx, l.SaveVipMemberActivity, levelPromotionResp.VipMember).Get(ctx, &savedVipMember)
 				if err != nil {
 					break
 				}
@@ -291,7 +291,7 @@ func (l *vipLogic) NonVipMembersWorkflow(ctx workflow.Context, company *users.Co
 			// 检查晋级规则， 晋级规则不通过直接返回
 			var levelPromotionResp LevelPromotionResp
 			err = workflow.ExecuteActivity(ctx, l.LevelPromotionActivity, nextLevel, member, deposits[member.VipMember.UserId], bets[member.VipMember.UserId]).Get(ctx, &levelPromotionResp)
-			if err != nil || !levelPromotionResp.promoted {
+			if err != nil || !levelPromotionResp.Promoted {
 				break
 			}
 			// 晋级规则通过后创建晋级彩金记录
@@ -301,22 +301,22 @@ func (l *vipLogic) NonVipMembersWorkflow(ctx workflow.Context, company *users.Co
 				break
 			}
 			// 如果用户从普通用户晋级，需更改用户状态
-			if levelPromotionResp.changeIsVip {
+			if levelPromotionResp.ChangeIsVip {
 				var user *users.User
 				err := workflow.ExecuteActivity(ctx, l.ChangeIsVipActivity, member.VipMember.UserId, true).Get(ctx, &user)
 				if err != nil {
 					break
 				}
 				// 初次由非会员晋升至会员需初始化数据
-				levelPromotionResp.vipMember.UserId = user.Id
-				levelPromotionResp.vipMember.AgentId = user.AgentId
-				levelPromotionResp.vipMember.AccountName = user.Account
+				levelPromotionResp.VipMember.UserId = user.Id
+				levelPromotionResp.VipMember.AgentId = user.AgentId
+				levelPromotionResp.VipMember.AccountName = user.Account
 			}
 			if createVipRewardResp.BaseResp.Code != svcErr.SvcErrorExistRecord {
-				levelPromotionResp.vipMember.HighestVipType = nextLevel.VipLevel.VipType
+				levelPromotionResp.VipMember.HighestVipType = nextLevel.VipLevel.VipType
 			}
 			var savedVipMember *userGroup.VipMember
-			err = workflow.ExecuteActivity(ctx, l.SaveVipMemberActivity, levelPromotionResp.vipMember).Get(ctx, &savedVipMember)
+			err = workflow.ExecuteActivity(ctx, l.SaveVipMemberActivity, levelPromotionResp.VipMember).Get(ctx, &savedVipMember)
 			if err != nil {
 				break
 			}
@@ -329,7 +329,7 @@ func (l *vipLogic) NonVipMembersWorkflow(ctx workflow.Context, company *users.Co
 func (l *vipLogic) getMaintainEndTime(levelMaintainAt int64, maintainPeriod int64, timezone string) int64 {
 	maintainTime := maintainPeriod * 24 * 60 * 60 * 1000
 	if l.svcCtx.Config.Mode == service.DevMode || l.svcCtx.Config.Mode == service.TestMode {
-		maintainTime = maintainPeriod * 10 * 60 * 1000
+		maintainTime = maintainPeriod * 20 * 60 * 1000
 	}
 	maintainTime += levelMaintainAt
 	loc, err := time.LoadLocation(timezone)
@@ -346,14 +346,14 @@ func (l *vipLogic) getMaintainEndTime(levelMaintainAt int64, maintainPeriod int6
 		nextDay := time.Date(maintainDate.Year(), maintainDate.Month(), maintainDate.Day()+1, 0, 0, 0, 0, loc)
 		return nextDay.UnixMilli()
 	}
-	// 开发环境下，调整到下一个10分钟边界
+	// 开发环境下，调整到下一个20分钟边界
 	// 计算下一个整10分钟的分钟数
-	nextMinuteBoundary := ((maintainDate.Minute() / 10) + 1) * 10
-	// 构造下一个10分钟边界的时间
+	nextMinuteBoundary := ((maintainDate.Minute() / 20) + 1) * 20
+	// 构造下一个20分钟边界的时间
 	nextTenMinutes := time.Date(maintainDate.Year(), maintainDate.Month(), maintainDate.Day(),
 		maintainDate.Hour(), nextMinuteBoundary, 0, 0, loc)
 
-	// 如果下一个10分钟时间点跨小时了
+	// 如果下一个20分钟时间点跨小时了
 	if nextTenMinutes.Minute() == 0 {
 		nextTenMinutes = time.Date(maintainDate.Year(), maintainDate.Month(), maintainDate.Day(),
 			maintainDate.Hour()+1, 0, 0, 0, loc)
