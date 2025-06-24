@@ -261,7 +261,7 @@ func (l *agentLogic) AgentCommissionRebateProductHandler(ctx workflow.Context, t
 		err = workflow.ExecuteActivity(ctx, l.GenerateRebateModelActivity, detailsMap, agentsInfo, companyId,
 			commissionDateMilli, exchangeRates, rebateSettings, defaultCurrency).Get(ctx, &generateRebateModelResp)
 		rebateTotals := generateRebateModelResp.AgentCommissionRebateProductTotals
-		userMap := generateRebateModelResp.userMap
+		userMap := generateRebateModelResp.UserMap
 		ActiveNumberSettingMap := generateRebateModelResp.ActiveNumberSetting
 		if err != nil {
 			logger.Error("AgentCommissionRebateProductHandler generate rebate model error", "error", err.Error())
