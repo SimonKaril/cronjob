@@ -8,8 +8,8 @@ import (
 	"time"
 
 	"git.168tzi.com/cash/common/protocol/cashFlow"
-	"git.168tzi.com/cash/common/protocol/currency"
 	"git.168tzi.com/cash/common/protocol/games"
+	"git.168tzi.com/cash/common/protocol/system"
 	"git.168tzi.com/cash/common/protocol/userGroup"
 	"git.168tzi.com/cash/common/protocol/users"
 	"git.168tzi.com/cash/common/svcErr"
@@ -42,68 +42,6 @@ func NewAgentCommission(svcCtx *svc.ServiceContext) *agentLogic {
 	}
 }
 
-func (l *agentLogic) getCurrencies(companyId, startTime, endTime int64) []string {
-	cmpResp, err := l.svcCtx.RpcCli.UserRpcClient().GetUserInfoByUserId(l.ctx,
-		&users.GetUserInfoByUserIdRequest{
-			UserId: companyId,
-		})
-	if err != nil {
-		logx.WithContext(l.ctx).Errorf("getCurrencies GetUserInfoByUserId error: %s, userId: %v", err.Error(), companyId)
-		return nil
-	}
-	if cmpResp.BaseResp.Code != svcErr.Success {
-		logx.WithContext(l.ctx).Errorf("getCurrencies code users GetUserInfoByUserId rpc error, baseresp: %+v", cmpResp.BaseResp)
-		return nil
-	}
-	depositOrderCurrenciesResp, err := l.svcCtx.RpcCli.CashFlowRpcClient().GetCompanyDepositOrderCurrencies(l.ctx,
-		&cashFlow.GetCompanyDepositOrderCurrenciesRequest{
-			CompanyId: companyId,
-			StartTime: startTime,
-			EndTime:   endTime})
-	if err != nil {
-		logx.WithContext(l.ctx).Errorf("getCurrencies GetUserInfoByUserId error: %s, userId: %v", err.Error(), companyId)
-		return nil
-	}
-	if depositOrderCurrenciesResp.BaseResp.Code != svcErr.Success {
-		logx.WithContext(l.ctx).Errorf("getCurrencies code cashflow depositOrderCurrenciesResp rpc error, baseresp: %+v", depositOrderCurrenciesResp.BaseResp)
-		return nil
-	}
-	cmpBetCurrenciesResp, err := l.svcCtx.RpcCli.GamesRpcClient().GetCompanyUserBetUsedCurrencies(l.ctx,
-		&games.GetCompanyUserBetUsedCurrenciesRequest{
-			CompanyIds: []int64{companyId},
-			StartTime:  startTime,
-			EndTime:    endTime})
-	if err != nil {
-		logx.WithContext(l.ctx).Errorf("getCurrencies GetCompanyUserBetUsedCurrencies error: %s, userId: %v", err.Error(), companyId)
-		return nil
-	}
-	if cmpBetCurrenciesResp.BaseResp.Code != svcErr.Success {
-		logx.WithContext(l.ctx).Errorf("getCurrencies code games GetCompanyUserBetUsedCurrencies rpc error, baseresp: %+v", cmpBetCurrenciesResp.BaseResp)
-		return nil
-	}
-
-	//数据合并
-	currencies := make([]string, 0)
-	if cmpResp.User != nil && len(cmpResp.User.OpenCurrency) > 0 {
-		currencies = append(currencies, cmpResp.User.OpenCurrency...)
-	}
-
-	if len(depositOrderCurrenciesResp.Currencies) > 0 {
-		currencies = append(currencies, depositOrderCurrenciesResp.Currencies...)
-	}
-
-	if len(cmpBetCurrenciesResp.List) > 0 {
-		for _, v := range cmpBetCurrenciesResp.List {
-			if v.CompanyId == companyId {
-				currencies = append(currencies, v.Currencies...)
-				break
-			}
-		}
-	}
-
-	return lo.Uniq(currencies)
-}
-
 // 报表推送明细按照agentId分组
 func (l *agentLogic) groupByAgentId(details []*userGroup.ListAgentCommissionReportPushInfoItem) (map[int64][]*userGroup.ListAgentCommissionReportPushInfoItem, []int64) {
 	if len(details) == 0 {
@@ -128,246 +66,6 @@ func (l *agentLogic) groupByAgentId(details []*userGroup.ListAgentCommissionRepo
 	}
 
 	return m, lo.Uniq(agentIds)
-}
-
-// 获取指定时间段汇率
-func (l *agentLogic) getExchengeRates(companyId, endTimestampMilli int64) ([]*userGroup.ExchageRate, error) {
-	currencyResp, err := l.svcCtx.RpcCli.CurrencyRpcClient().GetManualExchangeRateHistoryCombination(l.ctx,
-		&currency.GetManualExchangeRateHistoryCombinationRequest{
-			CompanyId: companyId,
-			Timestamp: endTimestampMilli,
-		})
-	if err != nil {
-		logx.WithContext(l.ctx).Errorf("getExchengeRates error: %v, companyId: %v, "+
-			"endTimestampMilli: %v", err, companyId, endTimestampMilli)
-		return nil, err
-	}
-	if currencyResp != nil && currencyResp.BaseResp != nil && currencyResp.BaseResp.Code != svcErr.Success {
-		logx.WithContext(l.ctx).Errorf("getExchengeRates code error, baseresp: %+v", currencyResp)
-		return nil, errors.New(currencyResp.BaseResp.Message)
-	}
-
-	exchageRates := []*userGroup.ExchageRate{}
-	for _, rate := range currencyResp.Data {
-		if rate == nil {
-			continue
-		}
-		rateModel := userGroup.ExchageRate{
-			CompanyId:    rate.CompanyId,
-			CurrencyBuy:  rate.TargetCurrency,
-			CurrencySell: rate.BaseCurrency,
-			ExchangeRate: rate.ExchangeRate,
-		}
-		exchageRates = append(exchageRates, &rateModel)
-	}
-
-	return exchageRates, nil
-}
-
-// 获取指定公司下所有代理信息, 并按照总代理分组
-func (l *agentLogic) getUserInfosByCompanyId(companyId int64) (map[int64][]*users.User, error) {
-	allAgentResp, err := l.svcCtx.RpcCli.UserRpcClient().ListAllAgent(l.ctx,
-		&users.ListAllAgentRequest{
-			CompanyId: companyId,
-		})
-	if err != nil {
-		logx.WithContext(l.ctx).Errorf("getUserInfosByCompanyId fail to list all agents by companyId, "+
-			"error: %v, companyId: %v", err, companyId)
-		return nil, err
-	}
-	if allAgentResp.BaseResp.Code != svcErr.Success {
-		logx.WithContext(l.ctx).Errorf("getUserInfosByCompanyId code baseResp: %+v", allAgentResp.BaseResp)
-		return nil, errors.New(err.Error())
-	}
-
-	m := make(map[int64]*users.User, len(allAgentResp.Agents))
-	agentLevelOnes := []int64{}
-	for idx, agent := range allAgentResp.Agents {
-		if agent == nil {
-			continue
-		}
-		if agent.AgentLevel == int32(users.AgentLevel_AgentLevelOne) {
-			agentLevelOnes = append(agentLevelOnes, agent.Id)
-		}
-		m[agent.Id] = allAgentResp.Agents[idx]
-	}
-
-	// 获取分成模式为代理返佣金的一级代理数据
-	// 一级代理下的下级代理分成模式与一级代理相同
-	agentLevelOnesResp, err := l.svcCtx.RpcCli.UserRpcClient().GetUserIdsByDividendMode(l.ctx, &users.GetUserIdsByDividendModeRequest{
-		UserIds:       agentLevelOnes,
-		DividendModes: []users.DividendMode{users.DividendMode_DividendModeCommission},
-	})
-	if err != nil {
-		logx.WithContext(l.ctx).Errorf("getUserInfosByCompanyId fail to list user ids by dividendMode, "+
-			"err: %v, agentLevelOnes: %v, ", err, agentLevelOnes)
-		return nil, err
-	}
-	if agentLevelOnesResp.BaseResp.Code != svcErr.Success {
-		logx.WithContext(l.ctx).Errorf("getUserInfosByCompanyId list user ids by dividendMode code error: %+v", agentLevelOnesResp.BaseResp)
-		return nil, errors.New(err.Error())
-	}
-
-	agentLevelOnes = lo.Intersect(agentLevelOnesResp.UserIds, agentLevelOnes)
-
-	agetnLevelOneMap := map[int64][]*users.User{}
-	for _, agentLevelOne := range agentLevelOnes {
-		for _, user := range m {
-			if user == nil {
-				continue
-			}
-
-			if lo.Contains(user.Agents, agentLevelOne) || user.Id == agentLevelOne { // 一级代理
-				agentLevelOneVal, ok := agetnLevelOneMap[agentLevelOne]
-				if ok {
-					agentLevelOneVal = append(agentLevelOneVal, user)
-					agetnLevelOneMap[agentLevelOne] = agentLevelOneVal
-				} else {
-					agetnLevelOneMap[agentLevelOne] = []*users.User{user}
-				}
-			}
-		}
-	}
-	m = nil
-
-	return agetnLevelOneMap, nil
-}
-
-// 校验返佣信息是否已全部推送
-func (l *agentLogic) checkCommissionDetails(currencys []string, commissionDate time.Time,
-	detailsMap map[int64][]*userGroup.ListAgentCommissionReportPushInfoItem, agents []*users.User) ([]games.SumValidBetAmountInfo, []DepositInfo, error) {
-	if len(currencys) == 0 || len(detailsMap) == 0 {
-		return nil, nil, nil
-	}
-	// 校验是否已推送所有数据
-	var (
-		betUserList             = []*games.BetUserList{}
-		sumAmountForDepositList = []*cashFlow.SumAmountForDepositParam{}
-		startTimestampMilli     = commissionDate.UnixMilli()
-		endTimestampMilli       = commissionDate.AddDate(0, 1, 0).UnixMilli()
-	)
-	for _, agentInfo := range agents {
-		if agentInfo == nil {
-			continue
-		}
-		diffCurrencys := []string{}
-		detailsVal, ok := detailsMap[agentInfo.Id]
-		if !ok {
-			diffCurrencys = currencys
-		} else {
-			currencysRoprt := []string{}
-			for _, detail := range detailsVal {
-				currencysRoprt = append(currencysRoprt, detail.Currency)
-			}
-			currencysRoprt = lo.Uniq(currencysRoprt)
-			diffCurrencys, _ = lo.Difference(currencys, currencysRoprt)
-		}
-
-		if len(diffCurrencys) == 0 {
-			continue
-		}
-
-		for _, diffCurrency := range diffCurrencys {
-			betUserList = append(betUserList, &games.BetUserList{
-				UserId:         agentInfo.Id,
-				Currency:       diffCurrency,
-				StartTimeStamp: startTimestampMilli,
-				EndTimeStamp:   endTimestampMilli,
-			})
-			sumAmountForDepositList = append(sumAmountForDepositList, &cashFlow.SumAmountForDepositParam{
-				UserId:              agentInfo.Id,
-				Currency:            diffCurrency,
-				DepositConfigIdList: nil,
-				CreateTimeStart:     startTimestampMilli,
-				CreateTimeEnd:       endTimestampMilli,
-			})
-		}
-	}
-
-	var (
-		userBetInfo  = []games.SumValidBetAmountInfo{}
-		depositInfos = []DepositInfo{}
-	)
-
-	// 校验该币种是否有发生充值、下注等交易行为
-	if len(betUserList) > 0 {
-		gamesReq := games.SumValidBetAmountRequest{UserList: betUserList}
-		sumValidBetAmountResp, err := l.svcCtx.RpcCli.GamesRpcClient().SumValidBetAmount(l.ctx, &gamesReq)
-		if err != nil {
-			logx.WithContext(l.ctx).Errorf("checkCommissionDetails games RPC sum valid bet amount error: %s,betUserList: %+v", err.Error(), betUserList)
-			return nil, nil, err
-		}
-		if sumValidBetAmountResp == nil {
-			return nil, nil, errors.New("checkCommissionDetails response nil error")
-		}
-		if sumValidBetAmountResp.BaseResp.Code != svcErr.Success {
-			logx.WithContext(l.ctx).Errorf("checkCommissionDetails code error in sum valid bet amount from games, code: %v,"+
-				" betUserList: %+v", sumValidBetAmountResp.BaseResp.Code, betUserList)
-			return nil, nil, errors.New(sumValidBetAmountResp.BaseResp.Message)
-		}
-
-		for idx, betInfo := range sumValidBetAmountResp.List {
-			if betInfo == nil || betInfo.Amount == "" {
-				continue
-			}
-			amount := decimal.Zero
-			if betInfo.Amount != "" {
-				amount, err = decimal.NewFromString(betInfo.Amount)
-				if err != nil {
-					logx.WithContext(l.ctx).Errorf("checkCommissionDetails parse bet amount error: %s, amount: %s, betInfo: %+v", err.Error(), betInfo.Amount, betInfo)
-					return nil, nil, err
-				}
-			}
-
-			if amount.Equal(decimal.Zero) {
-				continue
-			}
-			userBetInfo = append(userBetInfo, *sumValidBetAmountResp.List[idx])
-		}
-	}
-
-	// 校验用户指定币种是否发生过交易行为
-	if len(sumAmountForDepositList) > 0 {
-		cashFlowReq := cashFlow.SumAmountForDepositRequest{List: sumAmountForDepositList}
-		cashFLowResp, err := l.svcCtx.RpcCli.CashFlowRpcClient().SumAmountForDeposit(l.ctx, &cashFlowReq)
-		if err != nil {
-			logx.WithContext(l.ctx).Errorf("checkCommissionDetails fail to get deposit info from cashFlow, sumAmountForDepositList: %+v", sumAmountForDepositList)
-			return nil, nil, err
-		}
-		if cashFLowResp.BaseResp.Code != svcErr.Success {
-			logx.WithContext(l.ctx).Errorf("checkCommissionDetails code error in get deposit info from cashFlow, code: %v,"+
-				" sumAmountForDepositList: %+v", cashFLowResp.BaseResp.Code, sumAmountForDepositList)
-			return nil, nil, errors.New(cashFLowResp.BaseResp.Message)
-		}
-		if len(cashFLowResp.List) == 0 {
-			return userBetInfo, nil, nil
-		}
-		for _, sumAmountForDeposit := range cashFLowResp.List {
-			if sumAmountForDeposit == nil || sumAmountForDeposit.Sum == "" {
-				continue
-			}
-			deposit := decimal.Zero
-			if sumAmountForDeposit.Sum != "" {
-				deposit, err = decimal.NewFromString(sumAmountForDeposit.Sum)
-				if err != nil {
-					logx.WithContext(l.ctx).Errorf("checkCommissionDetails fail to parse deposit info from cashFlow, sumAmountForDeposit.Sum: %v", sumAmountForDeposit.Sum)
-					return nil, nil, err
-				}
-			}
-			if deposit.GreaterThan(decimal.Zero) {
-				if sumAmountForDeposit.Param == nil {
-					logx.WithContext(l.ctx).Infof("checkCommissionDetails param is nil in cashFlow, sumAmountForDeposit.Sum: %v", sumAmountForDeposit.Sum)
-				}
-				depositInfos = append(depositInfos, DepositInfo{
-					UserId:   sumAmountForDeposit.Param.UserId,
-					Currency: sumAmountForDeposit.Param.Currency,
-					Amount:   sumAmountForDeposit.Sum,
-				})
-			}
-		}
-	}
-
-	return userBetInfo, depositInfos, nil
 }
 
 // 计算额外佣金
@@ -638,8 +336,8 @@ func (l *agentLogic) calculateCommission(effectiveProfit, accumulationProfit dec
 			if !isExist {
 				logx.WithContext(l.ctx).Errorf("calculateCommissiona currency not exist,defaultCurrency: %v, "+
 					"exchangeRates: %+v", defaultCurrency, exchangeRates)
-				return decimal.NewFromInt(0), nil, errors.New(fmt.Sprintf("exchange rate does not exist, "+
-					"defaultCurrency: %v, setting.Currency: %v", defaultCurrency, setting.Currency))
+				return decimal.NewFromInt(0), nil, fmt.Errorf("exchange rate does not exist, "+
+					"defaultCurrency: %v, setting.Currency: %v", defaultCurrency, setting.Currency)
 			}
 		}
 	}
@@ -744,6 +442,161 @@ func (l *agentLogic) calculateCommission(effectiveProfit, accumulationProfit dec
 
 	return accumulationProfit.Mul(agentCommissionPercent).Div(decimal.NewFromInt(100)),
 		&rebateSetting, nil
+}
+
+// 获取代理的直属会员的活动人数
+func (l *agentLogic) getAgentActiveDirectlyMemberNum(ctx context.Context, companyId, agentId, startTime, endTime int64,
+	defaultCurrency string, exchangeRates []*userGroup.ExchageRate) (int64, *userGroup.ActiveNumberSetting, error) {
+	if agentId <= 0 || startTime <= 0 || endTime <= 0 {
+		logx.WithContext(ctx).Errorf("getAgentActiveDirectlyMemberNum param, agentId:%d,startTime:%d,endTime:%d", agentId, startTime, endTime)
+		return 0, nil, errors.New("param error")
+	}
+
+	//获取直属会员列表
+	directlyMemberIdsResp, err := l.svcCtx.RpcCli.UserRpcClient().GetDirectlyMemberIds(ctx, &users.GetDirectlyMemberIdsRequest{
+		UserId: agentId,
+		Pagination: &users.Pagination{
+			Page:     0,
+			PageSize: 100000,
+		},
+	})
+	if err != nil {
+		logx.WithContext(ctx).Errorf("getAgentActiveDirectlyMemberNum err: %v", err)
+		return 0, nil, err
+	}
+	if directlyMemberIdsResp.BaseResp.Code != svcErr.Success {
+		logx.WithContext(ctx).Errorf("getAgentActiveDirectlyMemberNum rpc resp err: %+v", directlyMemberIdsResp.BaseResp)
+		return 0, nil, errors.New(directlyMemberIdsResp.BaseResp.Message)
+	}
+
+	if len(directlyMemberIdsResp.Ids) == 0 {
+		return 0, nil, nil
+	}
+
+	logx.WithContext(ctx).Infof("getAgentActiveDirectlyMemberNum directlyMemberIdsResp ids:%v", directlyMemberIdsResp.Ids)
+
+	// 顺序请求三个RPC
+	usersDepositAmountResp, err := l.svcCtx.RpcCli.CashFlowRpcClient().GetUsersDepositAmount(ctx,
+		&cashFlow.GetUsersDepositAmountRequest{
+			Ids:       directlyMemberIdsResp.Ids,
+			StartTime: startTime,
+			EndTime:   endTime})
+	if err != nil {
+		logx.WithContext(ctx).Errorf("getAgentActiveDirectlyMemberNum GetUsersDepositAmount err: %v", err)
+		return 0, nil, err
+	}
+
+	usersBetAmountResp, err := l.svcCtx.RpcCli.GamesRpcClient().GetUsersBetAmount(ctx,
+		&games.GetUsersBetAmountRequest{
+			Ids:       directlyMemberIdsResp.Ids,
+			StartTime: startTime,
+			EndTime:   endTime})
+	if err != nil {
+		logx.WithContext(ctx).Errorf("getAgentActiveDirectlyMemberNum GetUsersBetAmount err: %v", err)
+		return 0, nil, err
+	}
+
+	getCompanyOtherInfoResp, err := l.svcCtx.RpcCli.SystemRpcClient().GetCompanyOtherInfo(ctx,
+		&system.GetCompanyOtherInfoRequest{
+			UserId:          companyId,
+			DefaultCurrency: defaultCurrency})
+	if err != nil {
+		logx.WithContext(ctx).Errorf("getAgentActiveDirectlyMemberNum GetCompanyOtherInfo err: %v", err)
+		return 0, nil, err
+	}
+
+	if usersDepositAmountResp.BaseResp.Code != svcErr.Success {
+		logx.WithContext(ctx).Errorf("getAgentActiveDirectlyMemberNum: user GetManualExchangeRateHistoryCombination rpc err, resp:%+v", usersDepositAmountResp.BaseResp)
+		return 0, nil, errors.New(usersDepositAmountResp.BaseResp.Message)
+	}
+
+	if usersBetAmountResp.BaseResp.Code != svcErr.Success {
+		logx.WithContext(ctx).Errorf("getAgentActiveDirectlyMemberNum: games GetUsersBetAmount rpc err, resp:%+v", usersBetAmountResp.BaseResp)
+		return 0, nil, errors.New(usersBetAmountResp.BaseResp.Message)
+	}
+
+	if getCompanyOtherInfoResp.BaseResp.Code != svcErr.Success {
+		logx.WithContext(ctx).Errorf("getAgentActiveDirectlyMemberNum: system GetCompanyOtherInfo rpc err, resp:%+v", getCompanyOtherInfoResp.BaseResp)
+		return 0, nil, errors.New(getCompanyOtherInfoResp.BaseResp.Message)
+	}
+
+	logx.WithContext(ctx).Infof("getAgentActiveDirectlyMemberNum usersDepositAmountResp:%+v", usersDepositAmountResp.Data)
+	logx.WithContext(ctx).Infof("getAgentActiveDirectlyMemberNum usersBetAmountResp:%+v", usersBetAmountResp.Data)
+	logx.WithContext(ctx).Infof("getAgentActiveDirectlyMemberNum getCompanyOtherInfoResp:%+v", getCompanyOtherInfoResp.CompanyOtherInfo)
+
+	activeMemberDepositThreshold, err := decimal.NewFromString(getCompanyOtherInfoResp.CompanyOtherInfo.ActiveMemberDepositThreshold)
+	if err != nil {
+		logx.WithContext(ctx).Errorf("getAgentActiveDirectlyMemberNum: system GetCompanyOtherInfo ActiveMemberDepositThreshold[%s] invalid", getCompanyOtherInfoResp.CompanyOtherInfo.ActiveMemberDepositThreshold)
+		return 0, nil, errors.New("company ActiveMemberDepositThreshold setting invalid")
+	}
+
+	activeMemberBetThreshold, err := decimal.NewFromString(getCompanyOtherInfoResp.CompanyOtherInfo.ActiveMemberBetThreshold)
+	if err != nil {
+		logx.WithContext(ctx).Errorf("getAgentActiveDirectlyMemberNum: system GetCompanyOtherInfo ActiveMemberBetThreshold[%s] invalid", getCompanyOtherInfoResp.CompanyOtherInfo.ActiveMemberBetThreshold)
+		return 0, nil, errors.New("company ActiveMemberBetThreshold setting invalid")
+	}
+
+	currencyExchangeCnyMap := make(map[string]decimal.Decimal)
+	for _, v := range exchangeRates {
+		rate, _ := decimal.NewFromString(v.ExchangeRate)
+		currencyExchangeCnyMap[getExchangeKey(v.CurrencyBuy, v.CurrencySell)] = rate
+	}
+
+	userDepositActiveMap := make(map[int64]struct{})
+	userDepositAmountMap := make(map[int64]decimal.Decimal)
+	for userId, v := range usersDepositAmountResp.Data {
+		userDepositAmountMap[userId] = decimal.Zero
+		for depositCurrency, amountStr := range v.Amount {
+			amount := decimal.Zero
+			if amountStr != "" {
+				amount, _ = decimal.NewFromString(amountStr)
+			}
+			//金额不为cny的，需要进行汇率转换
+			if depositCurrency != defaultCurrency {
+				if rate, ok := currencyExchangeCnyMap[getExchangeKey(depositCurrency, defaultCurrency)]; ok {
+					amount = amount.Mul(rate)
+				}
+			}
+			userDepositAmountMap[userId] = userDepositAmountMap[userId].Add(amount)
+			if userDepositAmountMap[userId].GreaterThanOrEqual(activeMemberDepositThreshold) {
+				userDepositActiveMap[userId] = struct{}{}
+				break
+			}
+		}
+	}
+
+	activeNum := int64(0)
+	userBetAmountMap := make(map[int64]decimal.Decimal)
+	for userId, v := range usersBetAmountResp.Data {
+		//非充值活跃用户则不用计算下注情况
+		if _, ok := userDepositActiveMap[userId]; !ok {
+			continue
+		}
+		userBetAmountMap[userId] = decimal.Zero
+		for betCurrency, amountStr := range v.Amount {
+			amount := decimal.Zero
+			if amountStr != "" {
+				amount, _ = decimal.NewFromString(amountStr)
+			}
+			//金额不为默认币种的，需要进行汇率转换
+			if betCurrency != defaultCurrency {
+				if rate, ok := currencyExchangeCnyMap[getExchangeKey(betCurrency, defaultCurrency)]; ok {
+					amount = amount.Mul(rate)
+				}
+			}
+			userBetAmountMap[userId] = userBetAmountMap[userId].Add(amount)
+			if userBetAmountMap[userId].GreaterThanOrEqual(activeMemberBetThreshold) {
+				activeNum++
+				break
+			}
+		}
+	}
+
+	return activeNum, &userGroup.ActiveNumberSetting{
+		Currency:         defaultCurrency,
+		DepositThreshold: activeMemberDepositThreshold.String(),
+		BetThreshold:     activeMemberBetThreshold.String(),
+	}, nil
 }
 
 func getExchangeKey(currencySell, currencyBuy string) string {

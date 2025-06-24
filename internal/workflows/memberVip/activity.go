@@ -335,11 +335,11 @@ func (l *vipLogic) LevelRetentionActivity(ctx context.Context, vipConfigs []*use
 				vipMember.TotalDeposit = vipConfigs[member.CurrentLevel.Level-2].VipLevelConfig.TotalDeposit
 				vipMember.TotalCashFlow = vipConfigs[member.CurrentLevel.Level-2].VipLevelConfig.CashFlowRequired
 			}
-			return &LevelRetentionResp{retent: false, changeIsVip: changeIsVip, vipMember: vipMember}, nil
+			return &LevelRetentionResp{Retent: false, ChangeIsVip: changeIsVip, VipMember: vipMember}, nil
 		}
-		return &LevelRetentionResp{retent: true, changeIsVip: changeIsVip, vipMember: vipMember}, nil
+		return &LevelRetentionResp{Retent: true, ChangeIsVip: changeIsVip, VipMember: vipMember}, nil
 	}
-	return &LevelRetentionResp{retent: true, changeIsVip: changeIsVip, vipMember: nil}, nil
+	return &LevelRetentionResp{Retent: true, ChangeIsVip: changeIsVip, VipMember: nil}, nil
 }
 
 func (l *vipLogic) LevelPromotionActivity(ctx context.Context, nextLevel *userGroup.VipLevelWithConfig, member *userGroup.VipMemberWithLevelAndConfig, deposit, betAmount decimal.Decimal) (*LevelPromotionResp, error) {
@@ -348,11 +348,11 @@ func (l *vipLogic) LevelPromotionActivity(ctx context.Context, nextLevel *userGr
 	nextLevelRequirement, changeIsVip := nextLevel.VipLevelConfig, false
 
 	now := l.nowTime()
-	logx.WithContext(l.ctx).Infof("VipLevelChange member(%v) level(%v) deposit(%s) betAmount()%s", member, nextLevel, deposit, betAmount)
+	logx.WithContext(l.ctx).Infof("VipLevelChange member(%v) level(%v) deposit(%s) betAmount(%s)", member, nextLevel, deposit, betAmount)
 
 	if deposit.Add(decimal.RequireFromString(member.VipMember.TotalDeposit)).LessThan(decimal.RequireFromString(nextLevelRequirement.TotalDeposit)) ||
 		betAmount.Add(decimal.RequireFromString(member.VipMember.TotalCashFlow)).LessThan(decimal.RequireFromString(nextLevelRequirement.CashFlowRequired)) {
-		return &LevelPromotionResp{promoted: false, changeIsVip: changeIsVip, vipMember: nil}, nil
+		return &LevelPromotionResp{Promoted: false, ChangeIsVip: changeIsVip, VipMember: nil}, nil
 	}
 	// 晋级
 	vipMember := member.VipMember
@@ -365,5 +365,5 @@ func (l *vipLogic) LevelPromotionActivity(ctx context.Context, nextLevel *userGr
 		vipMember.CompanyId = member.VipMember.CompanyId
 	}
 	vipMember.CurrentLevelId = nextLevel.VipLevel.Id
-	return &LevelPromotionResp{promoted: true, changeIsVip: changeIsVip, vipMember: vipMember}, nil
+	return &LevelPromotionResp{Promoted: true, ChangeIsVip: changeIsVip, VipMember: vipMember}, nil
 }
