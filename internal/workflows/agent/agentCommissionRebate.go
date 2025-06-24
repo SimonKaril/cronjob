@@ -68,8 +68,6 @@ func (l *agentLogic) AgentCommissionRebate(ctx workflow.Context, timezone string
 		return err
 	}
 
-	tz, err := time.LoadLocation(timezone)
-
 	for _, companyInfo := range companyInfoList.ElementList {
 		if companyInfo == nil || companyInfo.Company == nil ||
 			companyInfo.Company.User == nil || companyInfo.Company.CompanyExtra == nil ||
@@ -80,11 +78,11 @@ func (l *agentLogic) AgentCommissionRebate(ctx workflow.Context, timezone string
 		companyMode := companyInfo.Company.User.CompanyMode
 		defaultCurrency := companyInfo.Company.User.DefaultCurrency
 
-		err := workflow.ExecuteChildWorkflow(ctx, l.AgentCommissionRebateProductHandler, tz, time.Now().In(tz), companyId, companyMode, defaultCurrency, nil).Get(ctx, nil)
+		err := workflow.ExecuteChildWorkflow(ctx, l.AgentCommissionRebateProductHandler, timezone, companyId, companyMode, defaultCurrency, nil).Get(ctx, nil)
 		if err != nil {
 			logger.Error("agentCommissionRebateProductCron error",
 				"error", err,
-				"tz", tz.String(),
+				"timezone", timezone,
 				"companyId", companyId)
 			return err
 		}
@@ -93,15 +91,23 @@ func (l *agentLogic) AgentCommissionRebate(ctx workflow.Context, timezone string
 	return nil
 }
 
-func (l *agentLogic) AgentCommissionRebateProductHandler(ctx workflow.Context, tz *time.Location, commissionTime time.Time, companyId int64, companyMode int32, defaultCurrency string, agentLevelOnes []int64) error {
+func (l *agentLogic) AgentCommissionRebateProductHandler(ctx workflow.Context, timezone string, companyId int64, companyMode int32, defaultCurrency string, agentLevelOnes []int64) error {
 	logger := workflow.GetLogger(ctx)
 	ctx = workflow.WithActivityOptions(ctx, temporal.DefaultActivityOptions())
 	logger.Info("AgentCommissionRebateProductHandler",
-		"commissionTime", commissionTime,
-		"tz", tz.String(),
+		"timezone", timezone,
 		"companyId", companyId,
 		"companyMode", companyMode,
 		"defaultCurrency", defaultCurrency)
+
+	tz, err := time.LoadLocation(timezone)
+
+	if err != nil {
+		logger.Error("LoadLocation error", "error", err.Error())
+		return err
+	}
+
+	commissionTime := time.Now().In(tz)
 
 	lasterMonthStr := commissionTime.AddDate(0, -1, 0).In(tz).Format(base.YearMonthFormat)
 	commissionDate, err := time.ParseInLocation(base.YearMonthFormat, lasterMonthStr, tz)
@@ -125,7 +131,6 @@ func (l *agentLogic) AgentCommissionRebateProductHandler(ctx workflow.Context, t
 	endTimestampMilli := endTime.UnixMilli() - 1
 
 	// 1. 获取公司上个月所有币种
-	// currencys := l.getCurrencies(companyId, commissionDateMilli, endTimestampMilli)
 	var currencies []string
 	err = workflow.ExecuteActivity(ctx, l.GetCurrenciesActivity, companyId, commissionDateMilli, endTimestampMilli).Get(ctx, &currencies)
 	logger.Info("AgentCommissionRebateProductHandler currencys", "currencys", currencies)
