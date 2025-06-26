@@ -53,7 +53,7 @@ func (l *agentLogic) StartAgentCommissionRebateWorkflow(timezone string) error {
 	return err
 }
 
-func (l *agentLogic) AgentCommissionRebate(ctx workflow.Context, timezone string, monthOffset int64) error {
+func (l *agentLogic) AgentCommissionRebate(ctx workflow.Context, timezone string, monthOffset int) error {
 	logger := workflow.GetLogger(ctx)
 	ctx = workflow.WithActivityOptions(ctx, temporal.DefaultActivityOptions())
 	ctx = workflow.WithChildOptions(ctx, temporal.DefaultChildWorkflowOptions())
