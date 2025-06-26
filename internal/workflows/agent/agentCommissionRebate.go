@@ -30,7 +30,7 @@ func (l *agentLogic) StartAgentCommissionRebateWorkflow(timezone string) error {
 			ID:        fmt.Sprintf("agent_commission_rebate_workflow_time_zone_%v", timezone),
 			TaskQueue: AgentCommissionRebateWorkflowQueue,
 			Workflow:  l.AgentCommissionRebate,
-			Args:      []interface{}{timezone},
+			Args:      []interface{}{timezone, 0},
 		},
 	}
 	schedule := l.svcCtx.TemporalCli.ScheduleClient().GetHandle(l.ctx, id)
@@ -53,7 +53,7 @@ func (l *agentLogic) StartAgentCommissionRebateWorkflow(timezone string) error {
 	return err
 }
 
-func (l *agentLogic) AgentCommissionRebate(ctx workflow.Context, timezone string) error {
+func (l *agentLogic) AgentCommissionRebate(ctx workflow.Context, timezone string, monthOffset int64) error {
 	logger := workflow.GetLogger(ctx)
 	ctx = workflow.WithActivityOptions(ctx, temporal.DefaultActivityOptions())
 	ctx = workflow.WithChildOptions(ctx, temporal.DefaultChildWorkflowOptions())
@@ -78,7 +78,7 @@ func (l *agentLogic) AgentCommissionRebate(ctx workflow.Context, timezone string
 		companyMode := companyInfo.Company.User.CompanyMode
 		defaultCurrency := companyInfo.Company.User.DefaultCurrency
 
-		err := workflow.ExecuteChildWorkflow(ctx, l.AgentCommissionRebateProductHandler, timezone, companyId, companyMode, defaultCurrency, nil).Get(ctx, nil)
+		err := workflow.ExecuteChildWorkflow(ctx, l.AgentCommissionRebateProductHandler, timezone, companyId, companyMode, defaultCurrency, nil, monthOffset).Get(ctx, nil)
 		if err != nil {
 			logger.Error("agentCommissionRebateProductCron error",
 				"error", err,
@@ -91,7 +91,7 @@ func (l *agentLogic) AgentCommissionRebate(ctx workflow.Context, timezone string
 	return nil
 }
 
-func (l *agentLogic) AgentCommissionRebateProductHandler(ctx workflow.Context, timezone string, companyId int64, companyMode int32, defaultCurrency string, agentLevelOnes []int64) error {
+func (l *agentLogic) AgentCommissionRebateProductHandler(ctx workflow.Context, timezone string, companyId int64, companyMode int32, defaultCurrency string, agentLevelOnes []int64, monthOffset int) error {
 	logger := workflow.GetLogger(ctx)
 	ctx = workflow.WithActivityOptions(ctx, temporal.DefaultActivityOptions())
 	logger.Info("AgentCommissionRebateProductHandler",
@@ -107,7 +107,7 @@ func (l *agentLogic) AgentCommissionRebateProductHandler(ctx workflow.Context, t
 		return err
 	}
 
-	commissionTime := time.Now().In(tz)
+	commissionTime := time.Now().In(tz).AddDate(0, monthOffset, 0)
 
 	lasterMonthStr := commissionTime.AddDate(0, -1, 0).In(tz).Format(base.YearMonthFormat)
 	commissionDate, err := time.ParseInLocation(base.YearMonthFormat, lasterMonthStr, tz)
