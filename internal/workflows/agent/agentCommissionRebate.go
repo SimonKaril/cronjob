@@ -18,6 +18,11 @@ import (
 	"go.temporal.io/sdk/workflow"
 )
 
+type AgentCommissionRebateParam struct {
+	Timezone    string
+	MonthOffset int
+}
+
 func (l *agentLogic) StartAgentCommissionRebateWorkflow(timezone string) error {
 	id := fmt.Sprintf("%s-%s", AgentCommissionRebateWorkflowQueue, timezone)
 	options := client.ScheduleOptions{
@@ -30,7 +35,7 @@ func (l *agentLogic) StartAgentCommissionRebateWorkflow(timezone string) error {
 			ID:        fmt.Sprintf("agent_commission_rebate_workflow_time_zone_%v", timezone),
 			TaskQueue: AgentCommissionRebateWorkflowQueue,
 			Workflow:  l.AgentCommissionRebate,
-			Args:      []interface{}{timezone, 0},
+			Args:      []interface{}{AgentCommissionRebateParam{Timezone: timezone, MonthOffset: 0}},
 		},
 	}
 	schedule := l.svcCtx.TemporalCli.ScheduleClient().GetHandle(l.ctx, id)
@@ -53,7 +58,7 @@ func (l *agentLogic) StartAgentCommissionRebateWorkflow(timezone string) error {
 	return err
 }
 
-func (l *agentLogic) AgentCommissionRebate(ctx workflow.Context, timezone string, monthOffset int) error {
+func (l *agentLogic) AgentCommissionRebate(ctx workflow.Context, param AgentCommissionRebateParam) error {
 	logger := workflow.GetLogger(ctx)
 	ctx = workflow.WithActivityOptions(ctx, temporal.DefaultActivityOptions())
 	ctx = workflow.WithChildOptions(ctx, temporal.DefaultChildWorkflowOptions())
@@ -71,18 +76,18 @@ func (l *agentLogic) AgentCommissionRebate(ctx workflow.Context, timezone string
 	for _, companyInfo := range companyInfoList.ElementList {
 		if companyInfo == nil || companyInfo.Company == nil ||
 			companyInfo.Company.User == nil || companyInfo.Company.CompanyExtra == nil ||
-			companyInfo.Company.CompanyExtra.Timezone != timezone {
+			companyInfo.Company.CompanyExtra.Timezone != param.Timezone {
 			continue
 		}
 		companyId := companyInfo.Company.User.CompanyId
 		companyMode := companyInfo.Company.User.CompanyMode
 		defaultCurrency := companyInfo.Company.User.DefaultCurrency
 
-		err := workflow.ExecuteChildWorkflow(ctx, l.AgentCommissionRebateProductHandler, timezone, companyId, companyMode, defaultCurrency, nil, monthOffset).Get(ctx, nil)
+		err := workflow.ExecuteChildWorkflow(ctx, l.AgentCommissionRebateProductHandler, param.Timezone, companyId, companyMode, defaultCurrency, nil, param.MonthOffset).Get(ctx, nil)
 		if err != nil {
 			logger.Error("agentCommissionRebateProductCron error",
 				"error", err,
-				"timezone", timezone,
+				"timezone", param.Timezone,
 				"companyId", companyId)
 			return err
 		}
