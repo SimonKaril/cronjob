@@ -82,11 +82,11 @@ func (l *guestLogic) ClearGuestWorkflow(ctx workflow.Context) error {
 		return nil
 	}
 	// todo: 在这添加删除游客钱包activity
-	err = workflow.ExecuteActivity(ctx, l.DeleteGuestUsers, true).Get(ctx, nil)
+	/*err = workflow.ExecuteActivity(ctx, l.DeleteGuestUsers, true).Get(ctx, nil)
 	if err != nil {
 		logger.Error("DeleteGuestUsers with hard delete failed", "error", err)
 		return err
-	}
+	}*/
 	logger.Info("ClearGuestWorkflow completed successfully")
 	return nil
 }

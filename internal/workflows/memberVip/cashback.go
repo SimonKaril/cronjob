@@ -13,7 +13,7 @@ import (
 	"git.168tzi.com/cash/common/protocol/userGroup"
 	"git.168tzi.com/cash/common/protocol/users"
 	"git.168tzi.com/cash/common/svcErr"
-	temporal "git.168tzi.com/cash/cronjob/internal/workflows/temporal"
+	"git.168tzi.com/cash/cronjob/internal/workflows/temporal"
 	"github.com/pkg/errors"
 	"github.com/shopspring/decimal"
 	"github.com/zeromicro/go-zero/core/logx"
