@@ -95,6 +95,7 @@ func NewWorkers(ctx *svc.ServiceContext) {
 	clearGuestWorker := worker.New(ctx.TemporalCli, clearGuest.ClearGuestWorkflowQueue, worker.Options{})
 	clearGuestWorker.RegisterWorkflow(clearGuestLogic.ClearGuestWorkflow)
 	clearGuestWorker.RegisterActivity(clearGuestLogic.DeleteGuestUsers)
+	clearGuestWorker.RegisterActivity(clearGuestLogic.DeleteGuestWallets)
 	// 其他任务可继续添加
 
 	// 启动worker
