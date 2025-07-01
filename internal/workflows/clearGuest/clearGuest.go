@@ -75,6 +75,7 @@ func (l *guestLogic) ClearGuestWorkflow(ctx workflow.Context) error {
 	logger.Info("ClearGuestWorkflow start")
 	ctx = workflow.WithActivityOptions(ctx, temporal.DefaultActivityOptions())
 	var guestIds []int64
+	// 软删除游客用户activity
 	err := workflow.ExecuteActivity(ctx, l.DeleteGuestUsers, false).Get(ctx, &guestIds)
 	if err != nil {
 		logger.Error("DeleteGuestUsers failed", "error", err)
@@ -94,6 +95,11 @@ func (l *guestLogic) ClearGuestWorkflow(ctx workflow.Context) error {
 	err = workflow.ExecuteActivity(ctx, l.DeleteGuestBetDetail, guestIds).Get(ctx, nil)
 	if err != nil {
 		logger.Error("DeleteGuestBetDetail with hard delete failed", "error", err)
+		return err
+	}
+	err = workflow.ExecuteActivity(ctx, l.DeleteGuestUsers, true).Get(ctx, nil)
+	if err != nil {
+		logger.Error("DeleteGuestUsers with hard delete failed", "error", err)
 		return err
 	}
 	logger.Info("ClearGuestWorkflow completed successfully")
