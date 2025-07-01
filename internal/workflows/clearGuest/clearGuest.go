@@ -3,6 +3,9 @@ package clearGuest
 import (
 	"context"
 	"fmt"
+	"time"
+
+	"git.168tzi.com/cash/common/protocol/finance"
 	"git.168tzi.com/cash/common/protocol/users"
 	"git.168tzi.com/cash/common/svcErr"
 	"git.168tzi.com/cash/common/trace"
@@ -11,7 +14,6 @@ import (
 	"github.com/zeromicro/go-zero/core/logx"
 	"go.temporal.io/sdk/client"
 	"go.temporal.io/sdk/workflow"
-	"time"
 )
 
 const (
@@ -81,12 +83,12 @@ func (l *guestLogic) ClearGuestWorkflow(ctx workflow.Context) error {
 		logger.Info("No guest users to delete")
 		return nil
 	}
-	// todo: 在这添加删除游客钱包activity
-	/*err = workflow.ExecuteActivity(ctx, l.DeleteGuestUsers, true).Get(ctx, nil)
+	// 删除游客钱包activity
+	err = workflow.ExecuteActivity(ctx, l.DeleteGuestWallets, guestIds).Get(ctx, nil)
 	if err != nil {
-		logger.Error("DeleteGuestUsers with hard delete failed", "error", err)
+		logger.Error("DeleteGuestWallets with hard delete failed", "error", err)
 		return err
-	}*/
+	}
 	logger.Info("ClearGuestWorkflow completed successfully")
 	return nil
 }
@@ -103,4 +105,18 @@ func (l *guestLogic) DeleteGuestUsers(hardDelete bool) ([]int64, error) {
 		return nil, fmt.Errorf("DeleteGuestUsers failed: %v", resp.BaseResp)
 	}
 	return resp.Ids, nil
+}
+
+func (l *guestLogic) DeleteGuestWallets(guestIds []int64) error {
+	ctx := trace.NewContextWithTrace(context.Background())
+	resp, err := l.svcCtx.RpcCli.FinanceRpcClient().DeleteGuestWallet(ctx, &finance.DeleteGuestWalletRequest{UserIds: guestIds})
+	if err != nil {
+		logx.WithContext(ctx).Errorf("DeleteGuestWallets failed: %v", err)
+		return err
+	}
+	if resp.BaseResp.Code != svcErr.Success {
+		logx.WithContext(ctx).Errorf("DeleteGuestWallets failed: %v", resp.BaseResp)
+		return fmt.Errorf("DeleteGuestWallets failed: %v", resp.BaseResp)
+	}
+	return nil
 }
