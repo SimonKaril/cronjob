@@ -4,13 +4,11 @@ import (
 	"context"
 	"fmt"
 	"git.168tzi.com/cash/common/protocol/cashFlow"
-	"git.168tzi.com/cash/common/protocol/finance"
 	"git.168tzi.com/cash/common/protocol/users"
 	"git.168tzi.com/cash/common/svcErr"
 	"git.168tzi.com/cash/cronjob/base"
 	"git.168tzi.com/cash/cronjob/internal/svc"
 	"github.com/pkg/errors"
-	"github.com/shopspring/decimal"
 	"github.com/zeromicro/go-zero/core/logx"
 	"github.com/zeromicro/go-zero/core/service"
 	"go.temporal.io/sdk/client"
@@ -201,28 +199,13 @@ func (l *UsersRebateLogic) ExecuteUserRebateDailyActivity(ctx context.Context, c
 		return "", errors.New(svcErr.ErrorRpcServiceTxt)
 	}
 
-	if resDepositOrderInf != nil && len(resDepositOrderInf.List) > 0 {
-		// 真正执行给钱包加钱
-		var depositOrders []*finance.DepositOrder
-		depositOrders = append(depositOrders, &finance.DepositOrder{
-			UserId:             userId,
-			Currency:           currency,
-			Amount:             totalAmount,
-			Type:               finance.WalletType(cashFlow.WalletType_WalletTypeCash),
-			SubTransactionType: finance.SubTransactionDepositType_TypeDeposit_RebateOrder,
-			RequireAmountFlow:  decimal.Zero.String(),
-			CompanyId:          companyId,
-			TransactionId:      resDepositOrderInf.List[0],
-		})
-		_, err = l.svcCtx.RpcCli.FinanceRpcClient().DepositBatch(l.ctx, &finance.DepositBatchRequest{List: depositOrders})
-		if err != nil {
-			logx.WithContext(l.ctx).Errorf("ExecuteUserRebateDailyActivity DepositBatch companyId(%+v) userId(%+v) err(%+v)", companyId, userId, err)
-			return "", errors.New(svcErr.ErrorRpcServiceTxt)
-		}
+	if len(resDepositOrderInf.List) > 0 {
+		logx.WithContext(l.ctx).Infof("ExecuteUserRebateDailyActivity BatchCreateRebateDepositOrder rebateTransactionId(%+v)", resDepositOrderInf.List[0])
 		return resDepositOrderInf.List[0], nil
 	}
 
 	// throw exception
+	logx.WithContext(l.ctx).Errorf("ExecuteUserRebateDailyActivity BatchCreateRebateDepositOrder companyId(%+v) userId(%+v), len(resDepositOrderInf.List) is %+v", companyId, userId, len(resDepositOrderInf.List))
 	return "", errors.New(svcErr.ErrorRpcServiceTxt)
 }
 
