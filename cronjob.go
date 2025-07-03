@@ -39,6 +39,8 @@ func start(ctx *svc.ServiceContext) {
 	workflows.MemberVipTask(ctx)
 	// 根据公司的时区重置信用模式的会员的余额
 	workflows.BalanceResetTask(ctx)
+	// 关于用户订单退水汇总与发放
+	workflows.UsersRebateTask(ctx)
 	// 代理返佣定时任务
 	workflows.AgentTask(ctx)
 	// 清理过期游客数据
