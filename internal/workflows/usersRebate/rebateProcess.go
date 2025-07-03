@@ -82,10 +82,12 @@ func (l *UsersRebateLogic) UsersRebateWorkflow(ctx workflow.Context, mode string
 		if mode != service.ProMode {
 			// 非生产环境,按照东八区时间获取上一天的返水记录进行处理
 			yesterday := time.Now().AddDate(0, 0, -1)
-			beginTime, endTime := base.GetStartAndEndOfDayByTimezone(l.ctx, yesterday, "Asia/Shanghai")
-			wfLogger.Info("UsersRebateWorkflow systemTime(%+v), rebate time between BeginTime(%+v) and EndTime(%+v)", time.Now(), beginTime, endTime)
+			beginTime := base.GetStartOfDayByTimezone(l.ctx, yesterday, "Asia/Shanghai")
+			endTime := base.GetEndOfDayByTimezone(l.ctx, yesterday, "Asia/Shanghai")
+			companyId := companyInfo.Company.User.CompanyId
+			logx.WithContext(l.ctx).Infof("UsersRebateWorkflow systemTime(%+v), rebate time between BeginTime(%+v) and EndTime(%+v)", time.Now(), beginTime, endTime)
 
-			future := workflow.ExecuteChildWorkflow(ctx, l.UsersRebateChildWorkflowForCompany, companyInfo, beginTime, endTime)
+			future := workflow.ExecuteChildWorkflow(ctx, l.UsersRebateChildWorkflowForCompany, companyId, beginTime, endTime)
 			futures = append(futures, future)
 		} else {
 			// 当前系统时区时间转换到公司所对应的时区时间
@@ -96,11 +98,10 @@ func (l *UsersRebateLogic) UsersRebateWorkflow(ctx workflow.Context, mode string
 				// 默认早上8点统计上一天【UnixMilli】的00：00：00到 23：59：59的返水金额
 				yesterday := time.Now().AddDate(0, 0, -1)
 				beginTime, endTime := base.GetStartAndEndOfDayByTimezone(l.ctx, yesterday, companyInfo.Company.CompanyExtra.Timezone)
-
-				wfLogger.Info("UsersRebateWorkflow systemTime(%+v) companyZone(%+v), rebate time between BeginTime(%+v) and EndTime(%+v)",
+				logx.WithContext(l.ctx).Info("UsersRebateWorkflow systemTime(%+v) companyZone(%+v), rebate time between BeginTime(%+v) and EndTime(%+v)",
 					time.Now(), companyZone, beginTime, endTime)
 
-				future := workflow.ExecuteChildWorkflow(ctx, l.UsersRebateChildWorkflowForCompany, companyInfo, beginTime, endTime)
+				future := workflow.ExecuteChildWorkflow(ctx, l.UsersRebateChildWorkflowForCompany, companyInfo.Company.User.CompanyId, beginTime, endTime)
 				futures = append(futures, future)
 			}
 		}
@@ -144,29 +145,27 @@ func (l *UsersRebateLogic) ListUserRebateRecordForCompanyActivity(ctx context.Co
 	return resDetails, nil
 }
 
-func (l *UsersRebateLogic) UsersRebateChildWorkflowForCompany(ctx workflow.Context, companyInfo *users.CompanyElementInfo, beginTime int64, endTime int64) error {
+func (l *UsersRebateLogic) UsersRebateChildWorkflowForCompany(ctx workflow.Context, companyId int64, beginTime int64, endTime int64) error {
 	// 1.找到该公司的上一天的所有用户的model.RebateRecord记录
 	ctx = workflow.WithActivityOptions(ctx, l.UsersRebateActivityOptions())
-	wfLogger := workflow.GetLogger(ctx)
-	companyId := companyInfo.Company.User.CompanyId
 	var details []*cashFlow.RebateRecordDetail
 
 	err := workflow.ExecuteActivity(ctx, l.ListUserRebateRecordForCompanyActivity, companyId, beginTime, endTime).Get(ctx, &details)
 	if err != nil {
-		wfLogger.Error("ListMemberRebateRecordForCompanyActivity by companyId(%+v) error(%+v)", companyId, err)
+		logx.WithContext(l.ctx).Errorf("ListMemberRebateRecordForCompanyActivity by companyId(%+v) error(%+v)", companyId, err)
 		return err
 	}
-	wfLogger.Info("Before ExecuteUserRebateDailyActivity length memberIds is %+v", len(details))
+	logx.WithContext(l.ctx).Infof("Before ExecuteUserRebateDailyActivity length memberIds is %+v", len(details))
 
 	//2.给用户发放上一个工作日的退水资金
 	if len(details) > 0 {
 		for _, record := range details {
 			ctx = workflow.WithActivityOptions(ctx, l.UsersRebateActivityOptions())
-			wfLogger.Info("ready for ExecuteUserRebateDailyActivity companyId(%+v) userId(%+v) totalAmount(%+v)", companyId, record.UserId, record.TotalAmount)
+			logx.WithContext(l.ctx).Infof("ready for ExecuteUserRebateDailyActivity companyId(%+v) userId(%+v) totalAmount(%+v)", companyId, record.UserId, record.TotalAmount)
 			var rebateTransactionId string // 用户每日退水批次序列号(此变量相同的值标识记录参与在同批次退水中)
 			err = workflow.ExecuteActivity(ctx, l.ExecuteUserRebateDailyActivity, companyId, record.UserId, record.Currency, record.TotalAmount).Get(ctx, &rebateTransactionId)
 			if err != nil {
-				wfLogger.Error("ExecuteActivity ExecuteUserRebateDailyActivity companyId(%+v) userId(%+v) totalAmount(%+v) error(%+v)", companyId, record.UserId, record.TotalAmount, err)
+				logx.WithContext(l.ctx).Errorf("ExecuteActivity ExecuteUserRebateDailyActivity companyId(%+v) userId(%+v) totalAmount(%+v) error(%+v)", companyId, record.UserId, record.TotalAmount, err)
 				return err
 			}
 
@@ -174,13 +173,13 @@ func (l *UsersRebateLogic) UsersRebateChildWorkflowForCompany(ctx workflow.Conte
 			var ackRebateTxId string
 			err = workflow.ExecuteActivity(ctx, l.UpdateUserRebateRecordDailyActivity, companyId, record, rebateTransactionId).Get(ctx, &ackRebateTxId)
 			if err != nil {
-				wfLogger.Error("ExecuteActivity UpdateUserRebateRecordDailyActivity companyId(%+v) userId(%+v) totalAmount(%+v) error(%+v)", companyId, record.UserId, record.TotalAmount, err)
+				logx.WithContext(l.ctx).Errorf("ExecuteActivity UpdateUserRebateRecordDailyActivity companyId(%+v) userId(%+v) totalAmount(%+v) error(%+v)", companyId, record.UserId, record.TotalAmount, err)
 				return err
 			}
 		}
 	}
 
-	wfLogger.Info("After member Rebate Record Activity exec ok, companyId(%+v), rebateRecords length(%+v)", companyId, len(details))
+	logx.WithContext(l.ctx).Infof("After member Rebate Record Activity exec ok, companyId(%+v), rebateRecords length(%+v)", companyId, len(details))
 	return nil
 }
 
@@ -202,25 +201,29 @@ func (l *UsersRebateLogic) ExecuteUserRebateDailyActivity(ctx context.Context, c
 		return "", errors.New(svcErr.ErrorRpcServiceTxt)
 	}
 
-	var depositOrders []*finance.DepositOrder
-	depositOrders = append(depositOrders, &finance.DepositOrder{
-		UserId:             userId,
-		Currency:           currency,
-		Amount:             totalAmount,
-		Type:               finance.WalletType(cashFlow.WalletType_WalletTypeCash),
-		SubTransactionType: finance.SubTransactionDepositType_TypeDeposit_RebateOrder,
-		RequireAmountFlow:  decimal.Zero.String(),
-		CompanyId:          companyId,
-		TransactionId:      resDepositOrderInf.List[0],
-	})
-	_, err = l.svcCtx.RpcCli.FinanceRpcClient().DepositBatch(l.ctx, &finance.DepositBatchRequest{
-		List: depositOrders,
-	})
-	if err != nil {
-		logx.WithContext(l.ctx).Errorf("ExecuteUserRebateDailyActivity DepositBatch companyId(%+v) userId(%+v) err(%+v)", companyId, userId, err)
-		return "", errors.New(svcErr.ErrorRpcServiceTxt)
+	if resDepositOrderInf != nil && len(resDepositOrderInf.List) > 0 {
+		// 真正执行给钱包加钱
+		var depositOrders []*finance.DepositOrder
+		depositOrders = append(depositOrders, &finance.DepositOrder{
+			UserId:             userId,
+			Currency:           currency,
+			Amount:             totalAmount,
+			Type:               finance.WalletType(cashFlow.WalletType_WalletTypeCash),
+			SubTransactionType: finance.SubTransactionDepositType_TypeDeposit_RebateOrder,
+			RequireAmountFlow:  decimal.Zero.String(),
+			CompanyId:          companyId,
+			TransactionId:      resDepositOrderInf.List[0],
+		})
+		_, err = l.svcCtx.RpcCli.FinanceRpcClient().DepositBatch(l.ctx, &finance.DepositBatchRequest{List: depositOrders})
+		if err != nil {
+			logx.WithContext(l.ctx).Errorf("ExecuteUserRebateDailyActivity DepositBatch companyId(%+v) userId(%+v) err(%+v)", companyId, userId, err)
+			return "", errors.New(svcErr.ErrorRpcServiceTxt)
+		}
+		return resDepositOrderInf.List[0], nil
 	}
-	return resDepositOrderInf.List[0], nil
+
+	// throw exception
+	return "", errors.New(svcErr.ErrorRpcServiceTxt)
 }
 
 // UpdateUserRebateRecordDailyActivity 执行具体退水操作
