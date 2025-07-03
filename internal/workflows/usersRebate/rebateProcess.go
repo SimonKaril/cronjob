@@ -85,7 +85,7 @@ func (l *UsersRebateLogic) UsersRebateWorkflow(ctx workflow.Context, mode string
 			beginTime, endTime := base.GetStartAndEndOfDayByTimezone(l.ctx, yesterday, "Asia/Shanghai")
 			wfLogger.Info("UsersRebateWorkflow systemTime(%+v), rebate time between BeginTime(%+v) and EndTime(%+v)", time.Now(), beginTime, endTime)
 
-			future := workflow.ExecuteChildWorkflow(ctx, l.UsersRebateChildWorkflowForCompany, companyInfo)
+			future := workflow.ExecuteChildWorkflow(ctx, l.UsersRebateChildWorkflowForCompany, companyInfo, beginTime, endTime)
 			futures = append(futures, future)
 		} else {
 			// 当前系统时区时间转换到公司所对应的时区时间
@@ -119,9 +119,9 @@ func (l *UsersRebateLogic) UsersRebateWorkflow(ctx workflow.Context, mode string
 	return nil
 }
 
-func (l *UsersRebateLogic) ListUserRebateRecordForCompanyActivity(ctx context.Context, companyId int64, beginTime, endTime int64) ([]*cashFlow.RebateRecordDetail, error) {
+func (l *UsersRebateLogic) ListUserRebateRecordForCompanyActivity(ctx context.Context, companyId int64, beginTime int64, endTime int64) ([]*cashFlow.RebateRecordDetail, error) {
 	if companyId <= 0 || beginTime <= 0 || endTime <= 0 || beginTime > endTime {
-		logx.WithContext(l.ctx).Errorf("ListUserRebateRecordForCompanyActivity Check Param Error")
+		logx.WithContext(l.ctx).Errorf("ListUserRebateRecordForCompanyActivity Check Param Error, InParam companyId(%+v) beginTime(%+v) endTime(%+v)", companyId, beginTime, endTime)
 		return nil, errors.New(svcErr.ErrorParamTxt)
 	}
 	resRebateRecords, err := l.svcCtx.RpcCli.CashFlowRpcClient().GetPendingRebateRecordInf(l.ctx, &cashFlow.GetPendingRebateRecordInfRequest{
@@ -130,20 +130,26 @@ func (l *UsersRebateLogic) ListUserRebateRecordForCompanyActivity(ctx context.Co
 		EndTime:   endTime,
 	})
 	if err != nil {
-		logx.WithContext(l.ctx).Errorf("GetMemberPendingRebateRecordInfo companyId(%+v) beginTime(%+v) endTime(%+v), err(%+v)", companyId, beginTime, endTime, err)
+		logx.WithContext(l.ctx).Errorf("ListUserRebateRecordForCompanyActivity GetPendingRebateRecordInf companyId(%+v) beginTime(%+v) endTime(%+v), err(%+v)",
+			companyId, beginTime, endTime, err)
 		return nil, errors.New(svcErr.ErrorRpcServiceTxt)
 	}
 
-	logx.WithContext(l.ctx).Infof("ListUserRebateRecordForCompanyActivity: Rebate Records list length(%+v) In companyId(%+v)", len(resRebateRecords.List), companyId)
-	return resRebateRecords.List, nil
+	var resDetails []*cashFlow.RebateRecordDetail
+	if len(resRebateRecords.List) > 0 {
+		resDetails = append(resDetails, resRebateRecords.List...)
+	}
+
+	logx.WithContext(l.ctx).Infof("ListUserRebateRecordForCompanyActivity: Rebate Records list length(%+v) In companyId(%+v)", len(resDetails), companyId)
+	return resDetails, nil
 }
 
-func (l *UsersRebateLogic) UsersRebateChildWorkflowForCompany(ctx workflow.Context, companyInfo *users.CompanyElementInfo, beginTime, endTime int64) error {
+func (l *UsersRebateLogic) UsersRebateChildWorkflowForCompany(ctx workflow.Context, companyInfo *users.CompanyElementInfo, beginTime int64, endTime int64) error {
 	// 1.找到该公司的上一天的所有用户的model.RebateRecord记录
+	ctx = workflow.WithActivityOptions(ctx, l.UsersRebateActivityOptions())
 	wfLogger := workflow.GetLogger(ctx)
 	companyId := companyInfo.Company.User.CompanyId
 	var details []*cashFlow.RebateRecordDetail
-	ctx = workflow.WithActivityOptions(ctx, l.UsersRebateActivityOptions())
 
 	err := workflow.ExecuteActivity(ctx, l.ListUserRebateRecordForCompanyActivity, companyId, beginTime, endTime).Get(ctx, &details)
 	if err != nil {
