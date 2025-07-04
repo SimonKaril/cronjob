@@ -6,9 +6,11 @@ import (
 	"git.168tzi.com/cash/common/protocol/cashFlow"
 	"git.168tzi.com/cash/common/protocol/users"
 	"git.168tzi.com/cash/common/svcErr"
+	"git.168tzi.com/cash/common/utils"
 	"git.168tzi.com/cash/cronjob/base"
 	"git.168tzi.com/cash/cronjob/internal/svc"
 	"github.com/pkg/errors"
+	"github.com/shopspring/decimal"
 	"github.com/zeromicro/go-zero/core/logx"
 	"github.com/zeromicro/go-zero/core/service"
 	"go.temporal.io/sdk/client"
@@ -136,7 +138,12 @@ func (l *UsersRebateLogic) ListUserRebateRecordForCompanyActivity(ctx context.Co
 
 	var resDetails []*cashFlow.RebateRecordDetail
 	if len(resRebateRecords.List) > 0 {
-		resDetails = append(resDetails, resRebateRecords.List...)
+		for _, v := range resRebateRecords.List {
+			if utils.StrToDecimal(v.TotalAmount).LessThanOrEqual(decimal.Zero) {
+				continue
+			}
+			resDetails = append(resDetails, v)
+		}
 	}
 
 	logx.WithContext(l.ctx).Infof("ListUserRebateRecordForCompanyActivity: Rebate Records list length(%+v) In companyId(%+v)", len(resDetails), companyId)
@@ -158,7 +165,7 @@ func (l *UsersRebateLogic) UsersRebateChildWorkflowForCompany(ctx workflow.Conte
 	//2.给用户发放上一个工作日的退水资金
 	if len(details) > 0 {
 		for _, record := range details {
-			if record.TotalAmount == "" {
+			if utils.StrToDecimal(record.TotalAmount).LessThanOrEqual(decimal.Zero) {
 				// 不需要进行资金派发
 				continue
 			}
