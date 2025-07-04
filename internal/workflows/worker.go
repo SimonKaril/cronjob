@@ -34,27 +34,29 @@ func NewWorkers(ctx *svc.ServiceContext) {
 	levelChangeWorker.RegisterActivity(vipLogic.LevelRetentionActivity)
 	levelChangeWorker.RegisterActivity(vipLogic.LevelPromotionActivity)
 	workers = append(workers, levelChangeWorker)
+
 	// 晋级彩金派发任务
 	promotionBonusWorker := worker.New(ctx.TemporalCli, memberVip.VipPromotionBonusWorkflowQueue, worker.Options{})
 	promotionBonusWorker.RegisterWorkflow(vipLogic.VipPromotionBonus)
 	promotionBonusWorker.RegisterActivity(vipLogic.ListCompanyActivity)
 	promotionBonusWorker.RegisterActivity(vipLogic.ListVipReward)
-
 	workers = append(workers, promotionBonusWorker)
+
 	singleBonusWorker := worker.New(ctx.TemporalCli, memberVip.SingleCompanyPromotionBonusWorkflowQueue, worker.Options{})
 	singleBonusWorker.RegisterWorkflow(vipLogic.SingleCompanyPromotionBonus)
 	singleBonusWorker.RegisterActivity(vipLogic.ListRate)
 	singleBonusWorker.RegisterActivity(vipLogic.GetUserLastDepositCurrency)
 	singleBonusWorker.RegisterActivity(vipLogic.BonusDistribution)
 	singleBonusWorker.RegisterActivity(vipLogic.BonusRollback)
-
 	workers = append(workers, singleBonusWorker)
+
 	// 返现派发任务
 	cashbackDistributionWorker := worker.New(ctx.TemporalCli, memberVip.VipCashbackDistributionWorkflowQueue, worker.Options{})
 	cashbackDistributionWorker.RegisterWorkflow(vipLogic.CashbackDistribution)
 	cashbackDistributionWorker.RegisterActivity(vipLogic.ListCompanyActivity)
 	cashbackDistributionWorker.RegisterActivity(vipLogic.ListCashbackRecord)
 	workers = append(workers, cashbackDistributionWorker)
+
 	singleCashbackWorker := worker.New(ctx.TemporalCli, memberVip.SingleCompanyCashbackDistributionWorkflowQueue, worker.Options{})
 	singleCashbackWorker.RegisterWorkflow(vipLogic.SingleCompanyCashbackDistribution)
 	singleCashbackWorker.RegisterActivity(vipLogic.ListRate)
@@ -71,7 +73,6 @@ func NewWorkers(ctx *svc.ServiceContext) {
 	balanceResetWorker.RegisterActivity(balanceResetLogic.ListCreditCompanyElementInfoActivity)
 	balanceResetWorker.RegisterActivity(balanceResetLogic.ListCreditMemberIdsByCompanyActivity)
 	balanceResetWorker.RegisterActivity(balanceResetLogic.ResetMemberWalletBalanceActivity)
-
 	workers = append(workers, balanceResetWorker)
 
 	// 用户会员退水计算与发放
@@ -109,6 +110,7 @@ func NewWorkers(ctx *svc.ServiceContext) {
 	clearGuestWorker.RegisterActivity(clearGuestLogic.DeleteGuestUsers)
 	clearGuestWorker.RegisterActivity(clearGuestLogic.DeleteGuestWallets)
 	clearGuestWorker.RegisterActivity(clearGuestLogic.DeleteGuestBetDetail)
+	workers = append(workers, clearGuestWorker)
 	// 其他任务可继续添加
 
 	// 启动worker
