@@ -6,7 +6,8 @@ Kafka:
   Address:
     - "localhost:9092"
 
-Mode: test
+Mode: dev
+Service: guest   # guest 或 formal
 
 CronjobInterval:
   VipLevelChangeInterval: "*/30 * * * *"
@@ -57,41 +58,41 @@ MysqlConfig:
 UsersRpc:
   Etcd:
     Hosts:
-      - localhost:2379
+      - etcd:2379
     Key: cash.users.rpc
   Timeout: 5000 # 5秒
 
 GamesRpc:
   Etcd:
     Hosts:
-      - localhost:2379
+      - etcd:2379
     Key: cash.games.rpc
   Timeout: 5000 # 5秒
 
 UserGroupRpc:
   Etcd:
     Hosts:
-      - localhost:2379
+      - etcd:2379
     Key: cash.usergroup.rpc
   Timeout: 5000 # 5秒
 
 CashFlowRpc:
   Etcd:
     Hosts:
-      - localhost:2379
+      - etcd:2379
     Key: cash.cashFlow.rpc
   Timeout: 5000 # 5秒
 
 CurrencyRpc:
   Etcd:
     Hosts:
-      - localhost:2379
+      - etcd:2379
     Key: cash.currency.rpc
   Timeout: 5000 # 5秒
 
 FinanceRpc:
   Etcd:
     Hosts:
-      - localhost:2379
+      - etcd:2379
     Key: cash.finance.rpc
   Timeout: 5000 # 5秒

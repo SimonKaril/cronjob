@@ -2,6 +2,7 @@ package main
 
 import (
 	"flag"
+	"git.168tzi.com/cash/cronjob/base"
 	"git.168tzi.com/cash/cronjob/internal/config"
 	"git.168tzi.com/cash/cronjob/internal/svc"
 	"git.168tzi.com/cash/cronjob/internal/workflows"
@@ -35,16 +36,20 @@ func main() {
 func start(ctx *svc.ServiceContext) {
 	// 启动worker
 	workflows.NewWorkers(ctx)
-	// 会员vip相关任务
-	workflows.MemberVipTask(ctx)
-	// 根据公司的时区重置信用模式的会员的余额
-	workflows.BalanceResetTask(ctx)
-	// 关于用户订单退水汇总与发放
-	workflows.UsersRebateTask(ctx)
-	// 代理返佣定时任务
-	workflows.AgentTask(ctx)
-	// 清理过期游客数据
-	workflows.ClearGuestTask(ctx)
+	if ctx.Config.Service == string(base.FormalService) {
+		// 会员vip相关任务
+		workflows.MemberVipTask(ctx)
+		// 根据公司的时区重置信用模式的会员的余额
+		workflows.BalanceResetTask(ctx)
+		// 代理返佣定时任务
+		workflows.AgentTask(ctx)
+		// 关于用户订单退水汇总与发放
+		workflows.UsersRebateTask(ctx)
+	}
+	if ctx.Config.Service == string(base.GuestService) {
+		// 清理过期游客数据
+		workflows.ClearGuestTask(ctx)
+	}
 	// 其他任务可继续添加task
 	logx.Infof("cronjob started successfully")
 }
