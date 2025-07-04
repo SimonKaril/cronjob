@@ -8,3 +8,10 @@ const (
 	YearMonthFormat                         = "2006-01"
 	DefaultAccumulationMonths               = 2 // 默认累计前2个月，主要用于计算累计负佣金
 )
+
+type Service string
+
+const (
+	GuestService  Service = "guest"
+	FormalService Service = "formal"
+)

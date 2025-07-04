@@ -7,6 +7,7 @@ Kafka:
     - "localhost:9092"
 
 Mode: pro
+Service: guest   # guest 或 formal
 
 CronjobInterval:
   VipLevelChangeInterval: "*/30 * * * *"

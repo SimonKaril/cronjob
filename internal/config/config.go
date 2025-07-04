@@ -20,6 +20,7 @@ type CronjobInterval struct {
 
 type Config struct {
 	zrpc.RpcServerConf
+	Service         string
 	MysqlConfig     gorm.MysqlConfig
 	CronjobInterval CronjobInterval
 	Kafka           struct {
