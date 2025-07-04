@@ -4,9 +4,9 @@ import (
 	"context"
 	"fmt"
 	"git.168tzi.com/cash/common/protocol/cashFlow"
-	"git.168tzi.com/cash/common/protocol/finance"
 	"git.168tzi.com/cash/common/protocol/users"
 	"git.168tzi.com/cash/common/svcErr"
+	"git.168tzi.com/cash/common/utils"
 	"git.168tzi.com/cash/cronjob/base"
 	"git.168tzi.com/cash/cronjob/internal/svc"
 	"github.com/pkg/errors"
@@ -138,7 +138,12 @@ func (l *UsersRebateLogic) ListUserRebateRecordForCompanyActivity(ctx context.Co
 
 	var resDetails []*cashFlow.RebateRecordDetail
 	if len(resRebateRecords.List) > 0 {
-		resDetails = append(resDetails, resRebateRecords.List...)
+		for _, v := range resRebateRecords.List {
+			if utils.StrToDecimal(v.TotalAmount).LessThanOrEqual(decimal.Zero) {
+				continue
+			}
+			resDetails = append(resDetails, v)
+		}
 	}
 
 	logx.WithContext(l.ctx).Infof("ListUserRebateRecordForCompanyActivity: Rebate Records list length(%+v) In companyId(%+v)", len(resDetails), companyId)
@@ -160,6 +165,10 @@ func (l *UsersRebateLogic) UsersRebateChildWorkflowForCompany(ctx workflow.Conte
 	//2.给用户发放上一个工作日的退水资金
 	if len(details) > 0 {
 		for _, record := range details {
+			if utils.StrToDecimal(record.TotalAmount).LessThanOrEqual(decimal.Zero) {
+				// 不需要进行资金派发
+				continue
+			}
 			ctx = workflow.WithActivityOptions(ctx, l.UsersRebateActivityOptions())
 			logx.WithContext(l.ctx).Infof("ready for ExecuteUserRebateDailyActivity companyId(%+v) userId(%+v) totalAmount(%+v)", companyId, record.UserId, record.TotalAmount)
 			var rebateTransactionId string // 用户每日退水批次序列号(此变量相同的值标识记录参与在同批次退水中)
@@ -201,28 +210,13 @@ func (l *UsersRebateLogic) ExecuteUserRebateDailyActivity(ctx context.Context, c
 		return "", errors.New(svcErr.ErrorRpcServiceTxt)
 	}
 
-	if resDepositOrderInf != nil && len(resDepositOrderInf.List) > 0 {
-		// 真正执行给钱包加钱
-		var depositOrders []*finance.DepositOrder
-		depositOrders = append(depositOrders, &finance.DepositOrder{
-			UserId:             userId,
-			Currency:           currency,
-			Amount:             totalAmount,
-			Type:               finance.WalletType(cashFlow.WalletType_WalletTypeCash),
-			SubTransactionType: finance.SubTransactionDepositType_TypeDeposit_RebateOrder,
-			RequireAmountFlow:  decimal.Zero.String(),
-			CompanyId:          companyId,
-			TransactionId:      resDepositOrderInf.List[0],
-		})
-		_, err = l.svcCtx.RpcCli.FinanceRpcClient().DepositBatch(l.ctx, &finance.DepositBatchRequest{List: depositOrders})
-		if err != nil {
-			logx.WithContext(l.ctx).Errorf("ExecuteUserRebateDailyActivity DepositBatch companyId(%+v) userId(%+v) err(%+v)", companyId, userId, err)
-			return "", errors.New(svcErr.ErrorRpcServiceTxt)
-		}
+	if len(resDepositOrderInf.List) > 0 {
+		logx.WithContext(l.ctx).Infof("ExecuteUserRebateDailyActivity BatchCreateRebateDepositOrder rebateTransactionId(%+v)", resDepositOrderInf.List[0])
 		return resDepositOrderInf.List[0], nil
 	}
 
 	// throw exception
+	logx.WithContext(l.ctx).Errorf("ExecuteUserRebateDailyActivity BatchCreateRebateDepositOrder companyId(%+v) userId(%+v), len(resDepositOrderInf.List) is %+v", companyId, userId, len(resDepositOrderInf.List))
 	return "", errors.New(svcErr.ErrorRpcServiceTxt)
 }
 
