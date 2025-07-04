@@ -20,5 +20,5 @@ type RebateRecordDao interface {
 	BatchCreate(ctx context.Context, items []*model.RebateRecord) error
 	List(ctx context.Context, scope ...Scopef) ([]*model.RebateRecord, error)
 	Save(ctx context.Context, config *model.RebateRecord) error
-	BatchUpdateTransactionIdField(ctx context.Context, userId int64, currency string, betIds []int64, rebateTransactionId string) error
+	BatchUpdateTransactionIdField(ctx context.Context, userId int64, currency string, Ids []int64, rebateTransactionId string) error
 }
