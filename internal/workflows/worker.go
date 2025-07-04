@@ -1,6 +1,7 @@
 package workflows
 
 import (
+	"git.168tzi.com/cash/cronjob/base"
 	"git.168tzi.com/cash/cronjob/internal/svc"
 	"git.168tzi.com/cash/cronjob/internal/workflows/agent"
 	"git.168tzi.com/cash/cronjob/internal/workflows/balanceReset"
@@ -32,14 +33,12 @@ func NewWorkers(ctx *svc.ServiceContext) {
 	levelChangeWorker.RegisterActivity(vipLogic.SaveVipMemberActivity)
 	levelChangeWorker.RegisterActivity(vipLogic.LevelRetentionActivity)
 	levelChangeWorker.RegisterActivity(vipLogic.LevelPromotionActivity)
-	workers = append(workers, levelChangeWorker)
 
 	// 晋级彩金派发任务
 	promotionBonusWorker := worker.New(ctx.TemporalCli, memberVip.VipPromotionBonusWorkflowQueue, worker.Options{})
 	promotionBonusWorker.RegisterWorkflow(vipLogic.VipPromotionBonus)
 	promotionBonusWorker.RegisterActivity(vipLogic.ListCompanyActivity)
 	promotionBonusWorker.RegisterActivity(vipLogic.ListVipReward)
-	workers = append(workers, promotionBonusWorker)
 
 	singleBonusWorker := worker.New(ctx.TemporalCli, memberVip.SingleCompanyPromotionBonusWorkflowQueue, worker.Options{})
 	singleBonusWorker.RegisterWorkflow(vipLogic.SingleCompanyPromotionBonus)
@@ -47,14 +46,12 @@ func NewWorkers(ctx *svc.ServiceContext) {
 	singleBonusWorker.RegisterActivity(vipLogic.GetUserLastDepositCurrency)
 	singleBonusWorker.RegisterActivity(vipLogic.BonusDistribution)
 	singleBonusWorker.RegisterActivity(vipLogic.BonusRollback)
-	workers = append(workers, singleBonusWorker)
 
 	// 返现派发任务
 	cashbackDistributionWorker := worker.New(ctx.TemporalCli, memberVip.VipCashbackDistributionWorkflowQueue, worker.Options{})
 	cashbackDistributionWorker.RegisterWorkflow(vipLogic.CashbackDistribution)
 	cashbackDistributionWorker.RegisterActivity(vipLogic.ListCompanyActivity)
 	cashbackDistributionWorker.RegisterActivity(vipLogic.ListCashbackRecord)
-	workers = append(workers, cashbackDistributionWorker)
 
 	singleCashbackWorker := worker.New(ctx.TemporalCli, memberVip.SingleCompanyCashbackDistributionWorkflowQueue, worker.Options{})
 	singleCashbackWorker.RegisterWorkflow(vipLogic.SingleCompanyCashbackDistribution)
@@ -62,7 +59,6 @@ func NewWorkers(ctx *svc.ServiceContext) {
 	singleCashbackWorker.RegisterActivity(vipLogic.GetUserLastDepositCurrency)
 	singleCashbackWorker.RegisterActivity(vipLogic.MemberCashbackDistribution)
 	singleCashbackWorker.RegisterActivity(vipLogic.CashbackRollback)
-	workers = append(workers, singleCashbackWorker)
 
 	// 信用余额重置工作流程注册
 	balanceResetLogic := balanceReset.NewBalanceResetLogic(ctx)
@@ -72,7 +68,6 @@ func NewWorkers(ctx *svc.ServiceContext) {
 	balanceResetWorker.RegisterActivity(balanceResetLogic.ListCreditCompanyElementInfoActivity)
 	balanceResetWorker.RegisterActivity(balanceResetLogic.ListCreditMemberIdsByCompanyActivity)
 	balanceResetWorker.RegisterActivity(balanceResetLogic.ResetMemberWalletBalanceActivity)
-	workers = append(workers, balanceResetWorker)
 
 	// 代理返佣
 	agentLogic := agent.NewAgentCommission(ctx)
@@ -89,7 +84,6 @@ func NewWorkers(ctx *svc.ServiceContext) {
 	agentWorker.RegisterActivity(agentLogic.GetUserInfosByCompanyIdActivity)
 	agentWorker.RegisterActivity(agentLogic.CheckCommissionDetailsActivity)
 	agentWorker.RegisterActivity(agentLogic.GenerateRebateModelActivity)
-	workers = append(workers, agentWorker)
 
 	// 清理过期游客数据
 	clearGuestLogic := clearGuest.NewGuestLogic(ctx)
@@ -98,9 +92,20 @@ func NewWorkers(ctx *svc.ServiceContext) {
 	clearGuestWorker.RegisterActivity(clearGuestLogic.DeleteGuestUsers)
 	clearGuestWorker.RegisterActivity(clearGuestLogic.DeleteGuestWallets)
 	clearGuestWorker.RegisterActivity(clearGuestLogic.DeleteGuestBetDetail)
-	workers = append(workers, clearGuestWorker)
-	// 其他任务可继续添加
 
+	// 其他任务可继续添加
+	if ctx.Config.Service == string(base.FormalService) {
+		workers = append(workers, levelChangeWorker)
+		workers = append(workers, promotionBonusWorker)
+		workers = append(workers, singleBonusWorker)
+		workers = append(workers, cashbackDistributionWorker)
+		workers = append(workers, singleCashbackWorker)
+		workers = append(workers, balanceResetWorker)
+		workers = append(workers, agentWorker)
+	}
+	if ctx.Config.Service == string(base.GuestService) {
+		workers = append(workers, clearGuestWorker)
+	}
 	// 启动worker
 	for _, w := range workers {
 		if err := w.Start(); err != nil {
