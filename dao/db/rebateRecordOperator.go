@@ -29,8 +29,8 @@ func (r *RebateRecordOperator) Save(ctx context.Context, newRecord *model.Rebate
 	return r.GetSessionContext(ctx).Save(newRecord).Error
 }
 
-func (r *RebateRecordOperator) BatchUpdateTransactionIdField(ctx context.Context, userId int64, currency string, betIds []int64, rebateTransactionId string) error {
-	return r.GetSessionContext(ctx).Where("user_id = ? and currency = ? and bet_id in (?)", userId, currency, betIds).UpdateColumn("rebate_transaction_id", rebateTransactionId).Error
+func (r *RebateRecordOperator) BatchUpdateTransactionIdField(ctx context.Context, userId int64, currency string, Ids []int64, rebateTransactionId string) error {
+	return r.GetSessionContext(ctx).Where("user_id = ? and currency = ? and id in (?)", userId, currency, Ids).UpdateColumn("rebate_transaction_id", rebateTransactionId).Error
 }
 
 func NewRebateRecordOperator(db gorm.DB) *RebateRecordOperator {
