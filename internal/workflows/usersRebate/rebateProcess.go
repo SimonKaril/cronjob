@@ -79,8 +79,8 @@ func (l *UsersRebateLogic) UsersRebateWorkflow(ctx workflow.Context, mode string
 			WorkflowID: fmt.Sprintf("users_rebate_child_workflow_companyId_%v", companyInfo.Company.User.CompanyId),
 			TaskQueue:  UsersRebateWorkflowQueue,
 		})
-		if mode != service.ProMode {
-			// 非生产环境,按照东八区时间获取上一天的返水记录进行处理
+		if mode == service.DevMode {
+			// 非生产环境dev,按照东八区时间获取上一天的返水记录进行处理
 			yesterday := time.Now().AddDate(0, 0, -1)
 			beginTime := base.GetStartOfDayByTimezone(l.ctx, yesterday, "Asia/Shanghai")
 			endTime := base.GetEndOfDayByTimezone(l.ctx, yesterday, "Asia/Shanghai")
