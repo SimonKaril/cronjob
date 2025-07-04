@@ -1,0 +1,63 @@
+package memberVip
+
+import (
+	"context"
+	"fmt"
+	"time"
+
+	"git.168tzi.com/cash/common/trace"
+	"git.168tzi.com/cash/cronjob/internal/svc"
+	"github.com/zeromicro/go-zero/core/service"
+	"go.temporal.io/sdk/client"
+)
+
+// temporal workflow workflows queue
+const (
+	VipLevelChangeWorkflowQueue                    = "vip-level-change-workflows-queue"
+	VipPromotionBonusWorkflowQueue                 = "vip-promotion-bonus-workflows-queue"
+	VipCashbackDistributionWorkflowQueue           = "vip-cashback-distribution-workflows-queue"
+	SingleCompanyPromotionBonusWorkflowQueue       = "single-company-promotion-bonus-workflows-queue"
+	SingleCompanyCashbackDistributionWorkflowQueue = "single-company-cashback-distribution-workflows-queue"
+)
+
+type vipLogic struct {
+	ctx    context.Context
+	svcCtx *svc.ServiceContext
+}
+
+func NewVipLogic(svcCtx *svc.ServiceContext) *vipLogic {
+	return &vipLogic{
+		ctx:    trace.NewContextWithTrace(context.Background()),
+		svcCtx: svcCtx,
+	}
+}
+
+func (l *vipLogic) Upsert(options client.ScheduleOptions, id string) error {
+	schedule := l.svcCtx.TemporalCli.ScheduleClient().GetHandle(l.ctx, id)
+	fmt.Printf("schedule: %v\n", schedule)
+	updateOptions := client.ScheduleUpdateOptions{
+		DoUpdate: func(input client.ScheduleUpdateInput) (*client.ScheduleUpdate, error) {
+			input.Description.Schedule.Spec = &options.Spec
+			input.Description.Schedule.Action = options.Action
+			return &client.ScheduleUpdate{
+				Schedule: &input.Description.Schedule,
+			}, nil
+		},
+	}
+	if err := schedule.Update(l.ctx, updateOptions); err == nil {
+		return nil
+	}
+	_, err := l.svcCtx.TemporalCli.ScheduleClient().Create(l.ctx, options)
+	return err
+}
+
+func (l *vipLogic) nowTime() int64 {
+	now := time.Now()
+	var t time.Time
+	if l.svcCtx.Config.Mode == service.DevMode || l.svcCtx.Config.Mode == service.TestMode {
+		t = time.Date(now.Year(), now.Month(), now.Day(), now.Hour(), (now.Minute()/20)*20, 0, 0, now.Location())
+	} else {
+		t = time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
+	}
+	return t.UnixMilli()
+}

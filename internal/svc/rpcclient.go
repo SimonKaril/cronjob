@@ -1,9 +1,11 @@
 package svc
 
 import (
-	"git.168tzi.com/cash/common/protocol/finance"
-	"git.168tzi.com/cash/cronjob/internal/config"
 	"sync"
+
+	"git.168tzi.com/cash/common/protocol/finance"
+	"git.168tzi.com/cash/common/protocol/system"
+	"git.168tzi.com/cash/cronjob/internal/config"
 
 	"git.168tzi.com/cash/common/protocol/cashFlow"
 	"git.168tzi.com/cash/common/protocol/currency"
@@ -22,6 +24,10 @@ type RpcClient struct {
 	userGroupCli zrpc.Client
 	userGroupCfg zrpc.RpcClientConf
 	userGroupMtx *sync.Mutex
+
+	systemCfg zrpc.RpcClientConf
+	systemMtx *sync.Mutex
+	systemCli zrpc.Client
 
 	gamesCli zrpc.Client
 	gamesCfg zrpc.RpcClientConf
@@ -49,6 +55,10 @@ func newRpcClient(c config.Config) RpcClient {
 		userGroupCfg: c.UserGroupRpc,
 		userGroupMtx: new(sync.Mutex),
 		userGroupCli: nil,
+
+		systemCfg: c.SystemRpc,
+		systemMtx: new(sync.Mutex),
+		systemCli: nil,
 
 		gamesCfg: c.GamesRpc,
 		gamesMtx: new(sync.Mutex),
@@ -94,6 +104,34 @@ func (r *RpcClient) MemberVipRpcClient() userGroup.MemberVipClient {
 		}
 	}
 	return userGroup.NewMemberVipClient(r.userGroupCli.Conn())
+}
+
+func (r *RpcClient) AgentCommissionRpcClient() userGroup.AgentCommissionClient {
+	r.userGroupMtx.Lock()
+	defer r.userGroupMtx.Unlock()
+	if r.userGroupCli == nil {
+		cli, err := zrpc.NewClient(r.userGroupCfg)
+		if err != nil {
+			logx.Errorf("init userGroup rpc client err(%+v)", err)
+		} else {
+			r.userGroupCli = cli
+		}
+	}
+	return userGroup.NewAgentCommissionClient(r.userGroupCli.Conn())
+}
+
+func (r *RpcClient) SystemRpcClient() system.SystemClient {
+	r.systemMtx.Lock()
+	defer r.systemMtx.Unlock()
+	if r.systemCli == nil {
+		cli, err := zrpc.NewClient(r.systemCfg)
+		if err != nil {
+			logx.Errorf("init system rpc client err(%+v)", err)
+		} else {
+			r.systemCli = cli
+		}
+	}
+	return system.NewSystemClient(r.systemCli.Conn())
 }
 
 func (r *RpcClient) GamesRpcClient() games.GamesClient {
