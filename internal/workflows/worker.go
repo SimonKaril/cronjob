@@ -79,7 +79,6 @@ func NewWorkers(ctx *svc.ServiceContext) {
 	usersRebateWorker.RegisterActivity(usersRebateLogic.ListCompanyElementInfoActivity)
 	usersRebateWorker.RegisterActivity(usersRebateLogic.ExecuteUserRebateDailyActivity)
 	usersRebateWorker.RegisterActivity(usersRebateLogic.UpdateUserRebateRecordDailyActivity)
-	workers = append(workers, usersRebateWorker)
 
 	// 代理返佣
 	agentLogic := agent.NewAgentCommission(ctx)
@@ -113,6 +112,7 @@ func NewWorkers(ctx *svc.ServiceContext) {
 		workers = append(workers, cashbackDistributionWorker)
 		workers = append(workers, singleCashbackWorker)
 		workers = append(workers, balanceResetWorker)
+		workers = append(workers, usersRebateWorker)
 		workers = append(workers, agentWorker)
 	}
 	if ctx.Config.Service == string(base.GuestService) {
