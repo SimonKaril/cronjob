@@ -169,6 +169,10 @@ func (l *UsersRebateLogic) UsersRebateChildWorkflowForCompany(ctx workflow.Conte
 				// 不需要进行资金派发
 				continue
 			}
+			if companyId == record.UserId {
+				// 公司没有钱包
+				continue
+			}
 			ctx = workflow.WithActivityOptions(ctx, l.UsersRebateActivityOptions())
 			logx.WithContext(l.ctx).Infof("ready for ExecuteUserRebateDailyActivity companyId(%+v) userId(%+v) totalAmount(%+v)", companyId, record.UserId, record.TotalAmount)
 			var rebateTransactionId string // 用户每日退水批次序列号(此变量相同的值标识记录参与在同批次退水中)
