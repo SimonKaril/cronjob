@@ -154,7 +154,6 @@ func (l *UsersRebateLogic) UsersRebateChildWorkflowForCompany(ctx workflow.Conte
 	// 1.找到该公司的上一天的所有用户的model.RebateRecord记录
 	ctx = workflow.WithActivityOptions(ctx, l.UsersRebateActivityOptions())
 	var details []*cashFlow.RebateRecordDetail
-
 	err := workflow.ExecuteActivity(ctx, l.ListUserRebateRecordForCompanyActivity, companyId, beginTime, endTime).Get(ctx, &details)
 	if err != nil {
 		logx.WithContext(l.ctx).Errorf("ListMemberRebateRecordForCompanyActivity by companyId(%+v) error(%+v)", companyId, err)
@@ -165,14 +164,6 @@ func (l *UsersRebateLogic) UsersRebateChildWorkflowForCompany(ctx workflow.Conte
 	//2.给用户发放上一个工作日的退水资金
 	if len(details) > 0 {
 		for _, record := range details {
-			if utils.StrToDecimal(record.TotalAmount).LessThanOrEqual(decimal.Zero) {
-				// 不需要进行资金派发
-				continue
-			}
-			if companyId == record.UserId {
-				// 公司没有钱包
-				continue
-			}
 			ctx = workflow.WithActivityOptions(ctx, l.UsersRebateActivityOptions())
 			logx.WithContext(l.ctx).Infof("ready for ExecuteUserRebateDailyActivity companyId(%+v) userId(%+v) totalAmount(%+v)", companyId, record.UserId, record.TotalAmount)
 			var rebateTransactionId string // 用户每日退水批次序列号(此变量相同的值标识记录参与在同批次退水中)
