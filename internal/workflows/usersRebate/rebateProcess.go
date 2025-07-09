@@ -175,9 +175,9 @@ func (l *UsersRebateLogic) UsersRebateChildWorkflowForCompany(ctx workflow.Conte
 
 			// 标记此处处理的退水记录
 			var ackRebateTxId string
-			err = workflow.ExecuteActivity(ctx, l.UpdateUserRebateRecordDailyActivity, companyId, record, rebateTransactionId).Get(ctx, &ackRebateTxId)
+			err = workflow.ExecuteActivity(ctx, l.UpdateUserRebateRecordDailyActivity, record, rebateTransactionId).Get(ctx, &ackRebateTxId)
 			if err != nil {
-				logx.WithContext(l.ctx).Errorf("ExecuteActivity UpdateUserRebateRecordDailyActivity companyId(%+v) userId(%+v) totalAmount(%+v) error(%+v)", companyId, record.UserId, record.TotalAmount, err)
+				logx.WithContext(l.ctx).Errorf("ExecuteActivity UpdateUserRebateRecordDailyActivity userId(%+v) totalAmount(%+v) error(%+v)", record.UserId, record.TotalAmount, err)
 				return err
 			}
 		}
@@ -216,9 +216,9 @@ func (l *UsersRebateLogic) ExecuteUserRebateDailyActivity(ctx context.Context, c
 }
 
 // UpdateUserRebateRecordDailyActivity 执行具体退水操作
-func (l *UsersRebateLogic) UpdateUserRebateRecordDailyActivity(ctx context.Context, companyId int64, record *cashFlow.RebateRecordDetail, ackRebateTxId string) (string, error) {
-	if companyId <= 0 || len(record.Items) <= 0 {
-		logx.WithContext(l.ctx).Errorf("UpdateUserRebateRecordDailyActivity companyId(%+v) len(record.Items)=%+v, Param Check err", companyId, len(record.Items))
+func (l *UsersRebateLogic) UpdateUserRebateRecordDailyActivity(ctx context.Context, record *cashFlow.RebateRecordDetail, ackRebateTxId string) (string, error) {
+	if len(record.Items) <= 0 {
+		logx.WithContext(l.ctx).Errorf("UpdateUserRebateRecordDailyActivity len(record.Items)=%+v, Param Check err", len(record.Items))
 		return "", errors.New(svcErr.ErrorParamTxt)
 	}
 
@@ -227,13 +227,18 @@ func (l *UsersRebateLogic) UpdateUserRebateRecordDailyActivity(ctx context.Conte
 		ids = append(ids, item.Id)
 	}
 
-	err := l.svcCtx.DBOperator.RebateRecordDao.BatchUpdateTransactionIdField(l.ctx, record.UserId, record.Currency, ids, ackRebateTxId)
+	resUpdateRecords, err := l.svcCtx.RpcCli.CashFlowRpcClient().BatchUpdateRebateRecord(l.ctx, &cashFlow.BatchUpdateRebateRecordRequest{
+		UserId:              record.UserId,
+		Currency:            record.Currency,
+		Ids:                 ids,
+		RebateTransactionId: ackRebateTxId,
+	})
 	if err != nil {
-		logx.WithContext(l.ctx).Errorf("BatchUpdateTransactionIdField userId(%+v) ids(%+v), mysql update err(%+v)", record.UserId, ids, err)
-		return "", errors.New(svcErr.ErrorMysqlTxt)
+		logx.WithContext(l.ctx).Errorf("UpdateUserRebateRecordDailyActivity BatchUpdateRebateRecord userId(%+v) err(%+v)", record.UserId, err)
+		return "", errors.New(svcErr.ErrorRpcServiceTxt)
 	}
 
-	return ackRebateTxId, nil
+	return resUpdateRecords.AckRebateTransactionId, nil
 }
 
 func (l *UsersRebateLogic) ListCompanyElementInfoActivity(ctx context.Context) ([]*users.CompanyElementInfo, error) {

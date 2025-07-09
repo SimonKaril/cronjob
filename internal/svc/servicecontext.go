@@ -12,7 +12,6 @@ import (
 
 type DBOperator struct {
 	VipLevelChangeRecordDao db.VipLevelChangeRecordDao
-	RebateRecordDao         db.RebateRecordDao
 }
 
 type ServiceContext struct {
@@ -47,7 +46,6 @@ func NewServiceContext(c config.Config) *ServiceContext {
 	conn := *_conn
 	dbOpr := &DBOperator{
 		VipLevelChangeRecordDao: db.NewVipMemberOpr(conn),
-		RebateRecordDao:         db.NewRebateRecordOperator(conn),
 	}
 
 	temporalCli, err := client.Dial(client.Options{
