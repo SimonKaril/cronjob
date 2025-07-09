@@ -236,6 +236,8 @@ func (l *UsersRebateLogic) UpdateUserRebateRecordDailyActivity(ctx context.Conte
 	if err != nil {
 		logx.WithContext(l.ctx).Errorf("UpdateUserRebateRecordDailyActivity BatchUpdateRebateRecord userId(%+v) err(%+v)", record.UserId, err)
 		return "", errors.New(svcErr.ErrorRpcServiceTxt)
+	} else if resUpdateRecords.BaseResp.Code != svcErr.Success {
+		return "", errors.New(resUpdateRecords.BaseResp.Message)
 	}
 
 	return resUpdateRecords.AckRebateTransactionId, nil
