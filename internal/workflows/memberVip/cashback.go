@@ -30,7 +30,7 @@ func (l *vipLogic) StartCashbackWorkflow() error {
 		Action: &client.ScheduleWorkflowAction{
 			TaskQueue:                VipCashbackDistributionWorkflowQueue,
 			Workflow:                 l.CashbackDistribution,
-			ID:                       fmt.Sprintf("cash_back_workflow_%v", l.nowTime),
+			ID:                       fmt.Sprintf("cash_back_workflow_%v", l.now),
 			RetryPolicy:              temporal.DefaultRetryPolicy(),
 			WorkflowExecutionTimeout: time.Minute * 10,
 			WorkflowRunTimeout:       time.Minute * 10,
@@ -49,6 +49,8 @@ func (l *vipLogic) CashbackDistribution(ctx workflow.Context) error {
 	logger := workflow.GetLogger(ctx)
 	logger.Info("MemberCashbackDistribution start")
 	ctx = workflow.WithActivityOptions(ctx, temporal.DefaultActivityOptions())
+
+	l.now = l.nowTime("")
 
 	var companyList []*users.CompanyElementInfo
 	err := workflow.ExecuteActivity(ctx, l.ListCompanyActivity, context.Background()).Get(ctx, &companyList)
@@ -76,7 +78,7 @@ func (l *vipLogic) CashbackDistribution(ctx workflow.Context) error {
 			continue
 		}
 		cctx := workflow.WithChildOptions(ctx, workflow.ChildWorkflowOptions{
-			WorkflowID: fmt.Sprintf("cash_back_workflow_%v_%d", l.nowTime(), company.Company.User.Id),
+			WorkflowID: fmt.Sprintf("cash_back_workflow_%v_%d", l.now, company.Company.User.Id),
 			TaskQueue:  SingleCompanyCashbackDistributionWorkflowQueue,
 		})
 		futures[i] = workflow.ExecuteChildWorkflow(cctx, l.SingleCompanyCashbackDistribution, company, cashbacks)

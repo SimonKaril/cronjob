@@ -4,10 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"go.temporal.io/api/enums/v1"
 	"slices"
 	"sort"
 	"time"
+
+	"go.temporal.io/api/enums/v1"
 
 	"git.168tzi.com/cash/cronjob/internal/workflows/temporal"
 	"go.temporal.io/sdk/client"
@@ -33,7 +34,7 @@ func (l *vipLogic) StartVipPromotionWorkflow() error {
 		Action: &client.ScheduleWorkflowAction{
 			TaskQueue:                VipPromotionBonusWorkflowQueue,
 			Workflow:                 l.VipPromotionBonus,
-			ID:                       fmt.Sprintf("vip_promotion_bonus_workflow_%v", l.nowTime),
+			ID:                       fmt.Sprintf("vip_promotion_bonus_workflow_%v", l.now),
 			RetryPolicy:              temporal.DefaultRetryPolicy(),
 			WorkflowExecutionTimeout: time.Minute * 10,
 			WorkflowRunTimeout:       time.Minute * 10,
@@ -51,6 +52,8 @@ func (l *vipLogic) StartVipPromotionWorkflow() error {
 func (l *vipLogic) VipPromotionBonus(ctx workflow.Context) error {
 	logger := workflow.GetLogger(ctx)
 	logger.Info("VipPromotionWorkflow start")
+
+	l.now = l.nowTime("")
 
 	ctx = workflow.WithActivityOptions(ctx, temporal.DefaultActivityOptions())
 
@@ -82,7 +85,7 @@ func (l *vipLogic) VipPromotionBonus(ctx workflow.Context) error {
 		}
 		// 启动子工作流
 		cctx := workflow.WithChildOptions(ctx, workflow.ChildWorkflowOptions{
-			WorkflowID:            fmt.Sprintf("vip_promotion_bonus_workflow_%v_%d", l.nowTime(), company.Company.User.Id),
+			WorkflowID:            fmt.Sprintf("vip_promotion_bonus_workflow_%v_%d", l.now, company.Company.User.Id),
 			TaskQueue:             SingleCompanyPromotionBonusWorkflowQueue,
 			WorkflowIDReusePolicy: enums.WORKFLOW_ID_REUSE_POLICY_ALLOW_DUPLICATE_FAILED_ONLY,
 		})
