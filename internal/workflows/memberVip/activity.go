@@ -143,7 +143,7 @@ func (l *vipLogic) GetUserDepositActivity(ctx context.Context, members []*userGr
 			UserId:          member.VipMember.UserId,
 			Currency:        currencies,
 			CreateTimeStart: member.VipMember.DowngradeAt,
-			CreateTimeEnd:   l.nowTime(),
+			CreateTimeEnd:   l.now,
 		})
 	}
 	depositResp, err := l.svcCtx.RpcCli.CashFlowRpcClient().SumAmountForUserDepositList(l.ctx, sumDepositReq)
@@ -184,7 +184,7 @@ func (l *vipLogic) GetUserBetAmountActivity(ctx context.Context, members []*user
 			end = l.getMaintainEndTime(member.VipMember.LevelMaintainAt, int64(member.VipLevelConfig.MaintainPeriod), timezone)
 		} else if startTime == base.Downgrade {
 			start = member.VipMember.DowngradeAt
-			end = l.nowTime()
+			end = l.now
 		}
 		betAmountReq.UserList = append(betAmountReq.UserList, &games.BetUserList{
 			UserId:         member.VipMember.UserId,
@@ -314,16 +314,15 @@ func (l *vipLogic) LevelRetentionActivity(ctx context.Context, vipConfigs []*use
 	if l.svcCtx.Config.Mode == service.DevMode || l.svcCtx.Config.Mode == service.TestMode {
 		maintainPeriod = int64(vipLevelConfig.MaintainPeriod) * 10 * 60 * 1000 // 测试环境下10分钟为一天
 	}
-	now := l.nowTime()
 	// 如果保级周期已到，验证保级规则
-	if (now - startTimeStamp) >= maintainPeriod {
+	if (l.now - startTimeStamp) >= maintainPeriod {
 		vipMember := member.VipMember
-		vipMember.LevelMaintainAt = now
+		vipMember.LevelMaintainAt = l.now
 		if betAmount.Round(2).LessThan(decimal.RequireFromString(vipLevelConfig.MaintainCashFlow)) {
 			logx.WithContext(l.ctx).Infof("Cronjob VipLevelChange member downgrade for member(%v)", member)
 			// 保级周期内流水不满足保级流水，降级
-			vipMember.LevelUpdatedAt = now
-			vipMember.DowngradeAt = now
+			vipMember.LevelUpdatedAt = l.now
+			vipMember.DowngradeAt = l.now
 			if member.CurrentLevel.Level == 1 {
 				// 如果从vip降级为普通会员，更改MemberExtra中IsVip的值
 				vipMember.CurrentLevelId = 0
@@ -347,7 +346,6 @@ func (l *vipLogic) LevelPromotionActivity(ctx context.Context, nextLevel *userGr
 	defer logx.WithContext(l.ctx).Infof("LevelPromotionActivity end for member(%v)", member)
 	nextLevelRequirement, changeIsVip := nextLevel.VipLevelConfig, false
 
-	now := l.nowTime()
 	logx.WithContext(l.ctx).Infof("VipLevelChange member(%v) level(%v) deposit(%s) betAmount(%s)", member, nextLevel, deposit, betAmount)
 
 	if deposit.Add(decimal.RequireFromString(member.VipMember.TotalDeposit)).LessThan(decimal.RequireFromString(nextLevelRequirement.TotalDeposit)) ||
@@ -356,8 +354,8 @@ func (l *vipLogic) LevelPromotionActivity(ctx context.Context, nextLevel *userGr
 	}
 	// 晋级
 	vipMember := member.VipMember
-	vipMember.LevelUpdatedAt = now
-	vipMember.LevelMaintainAt = now
+	vipMember.LevelUpdatedAt = l.now
+	vipMember.LevelMaintainAt = l.now
 	vipMember.TotalDeposit = member.VipMember.TotalDeposit
 	vipMember.TotalCashFlow = member.VipMember.TotalCashFlow
 	if vipMember.CurrentLevelId == 0 {
