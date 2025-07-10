@@ -23,6 +23,7 @@ const (
 type vipLogic struct {
 	ctx    context.Context
 	svcCtx *svc.ServiceContext
+	now    int64
 }
 
 func NewVipLogic(svcCtx *svc.ServiceContext) *vipLogic {
@@ -51,13 +52,17 @@ func (l *vipLogic) Upsert(options client.ScheduleOptions, id string) error {
 	return err
 }
 
-func (l *vipLogic) nowTime() int64 {
+func (l *vipLogic) nowTime(timezone string) int64 {
 	now := time.Now()
+	loc := now.Location()
+	if timezone != "" {
+		loc, _ = time.LoadLocation(timezone)
+	}
 	var t time.Time
 	if l.svcCtx.Config.Mode == service.DevMode || l.svcCtx.Config.Mode == service.TestMode {
-		t = time.Date(now.Year(), now.Month(), now.Day(), now.Hour(), (now.Minute()/20)*20, 0, 0, now.Location())
+		t = time.Date(now.Year(), now.Month(), now.Day(), now.Hour(), (now.Minute()/20)*20, 0, 0, loc)
 	} else {
-		t = time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
+		t = time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, loc)
 	}
 	return t.UnixMilli()
 }
