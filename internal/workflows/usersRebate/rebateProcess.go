@@ -43,10 +43,14 @@ func (l *UsersRebateLogic) UsersRebatePolicy() *temporal.RetryPolicy {
 
 func (l *UsersRebateLogic) StartUsersRebateTask(ctx *svc.ServiceContext) error {
 	var checkInterval string
-	if ctx.Config.Mode != service.ProMode {
+	var processRebateClock int
+	var latestInHoursForTesting int
+	if ctx.Config.Mode != service.ProMode && ctx.Config.Mode != service.PreMode {
 		checkInterval = ctx.Config.CronjobInterval.UsersRebateCheckIntervalForTesting
+		latestInHoursForTesting = ctx.Config.CronjobInterval.UsersRebateRelatedLatestInHoursForTesting
 	} else {
 		checkInterval = ctx.Config.CronjobInterval.UsersRebateCheckInterval
+		processRebateClock = ctx.Config.CronjobInterval.UsersRebateCompanyTimeZoneHourClock
 	}
 
 	options := client.StartWorkflowOptions{
@@ -54,7 +58,7 @@ func (l *UsersRebateLogic) StartUsersRebateTask(ctx *svc.ServiceContext) error {
 		TaskQueue:    UsersRebateWorkflowQueue,
 		CronSchedule: checkInterval,
 	}
-	_, err := l.svcCtx.TemporalCli.ExecuteWorkflow(l.ctx, options, l.UsersRebateWorkflow, ctx.Config.Mode, ctx.Config.CronjobInterval.UsersRebateCompanyTimeZoneHourClock)
+	_, err := l.svcCtx.TemporalCli.ExecuteWorkflow(l.ctx, options, l.UsersRebateWorkflow, ctx.Config.Mode, latestInHoursForTesting, processRebateClock)
 	if err != nil {
 		logx.WithContext(l.ctx).Errorf("Unable to start ResetBalanceWorkflow err(%+v)", err)
 	}
@@ -62,7 +66,7 @@ func (l *UsersRebateLogic) StartUsersRebateTask(ctx *svc.ServiceContext) error {
 	return err
 }
 
-func (l *UsersRebateLogic) UsersRebateWorkflow(ctx workflow.Context, mode string, memberRebateCompanyTimeZoneHourClock int) error {
+func (l *UsersRebateLogic) UsersRebateWorkflow(ctx workflow.Context, mode string, rebateOrderTimeRangeForTesting int, processRebateClock int) error {
 	var companyInfoList []*users.CompanyElementInfo
 	ctx = workflow.WithActivityOptions(ctx, l.UsersRebateActivityOptions())
 	wfLogger := workflow.GetLogger(ctx)
@@ -79,22 +83,23 @@ func (l *UsersRebateLogic) UsersRebateWorkflow(ctx workflow.Context, mode string
 			WorkflowID: fmt.Sprintf("users_rebate_child_workflow_companyId_%v", companyInfo.Company.User.CompanyId),
 			TaskQueue:  UsersRebateWorkflowQueue,
 		})
-		if mode == service.DevMode {
-			// 非生产环境dev,按照东八区时间获取上一天的返水记录进行处理
-			yesterday := time.Now().AddDate(0, 0, -1)
-			beginTime := base.GetStartOfDayByTimezone(l.ctx, yesterday, "Asia/Shanghai")
-			endTime := base.GetEndOfDayByTimezone(l.ctx, yesterday, "Asia/Shanghai")
-			companyId := companyInfo.Company.User.CompanyId
-			logx.WithContext(l.ctx).Infof("UsersRebateWorkflow systemTime(%+v), rebate time between BeginTime(%+v) and EndTime(%+v)", time.Now(), beginTime, endTime)
+		if mode != service.ProMode && mode != service.PreMode {
+			// 非生产环境dev,为了方便QA人员验证,仅处理最近UsersRebateRelatedLatestInHoursForTesting小时内的返水记录进行处理
+			now := time.Now()
+			companyZone, _ := time.LoadLocation(companyInfo.Company.CompanyExtra.Timezone)
+			// 转换为指定公司时区的实时日期与时间，然后再获取统计下注记录的起止时间
+			curTimeInZone := time.Date(now.Year(), now.Month(), now.Day(), now.Hour(), now.Minute(), now.Second(), now.Nanosecond(), now.Location()).In(companyZone)
+			beforeTimeInZone := curTimeInZone.Add(-time.Duration(rebateOrderTimeRangeForTesting) * time.Hour)
 
-			future := workflow.ExecuteChildWorkflow(ctx, l.UsersRebateChildWorkflowForCompany, companyId, beginTime, endTime)
+			logx.WithContext(l.ctx).Infof("UsersRebateWorkflow systemTime(%+v), rebate time between BeginTime(%+v) and EndTime(%+v)", now, beforeTimeInZone, curTimeInZone)
+			future := workflow.ExecuteChildWorkflow(ctx, l.UsersRebateChildWorkflowForCompany, companyInfo.Company.User.CompanyId, beforeTimeInZone.UnixMilli(), curTimeInZone.UnixMilli())
 			futures = append(futures, future)
 		} else {
 			// 当前系统时区时间转换到公司所对应的时区时间
 			companyZone, _ := time.LoadLocation(companyInfo.Company.CompanyExtra.Timezone)
 			hours, _, _ := time.Now().In(companyZone).Clock()
 
-			if hours == memberRebateCompanyTimeZoneHourClock {
+			if hours == processRebateClock {
 				// 默认早上8点统计上一天【UnixMilli】的00：00：00到 23：59：59的返水金额
 				yesterday := time.Now().AddDate(0, 0, -1)
 				beginTime, endTime := base.GetStartAndEndOfDayByTimezone(l.ctx, yesterday, companyInfo.Company.CompanyExtra.Timezone)
