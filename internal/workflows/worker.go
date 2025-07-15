@@ -7,6 +7,7 @@ import (
 	"git.168tzi.com/cash/cronjob/internal/workflows/balanceReset"
 	"git.168tzi.com/cash/cronjob/internal/workflows/clearGuest"
 	"git.168tzi.com/cash/cronjob/internal/workflows/memberVip"
+	"git.168tzi.com/cash/cronjob/internal/workflows/usersRebate"
 	"github.com/zeromicro/go-zero/core/logx"
 	"go.temporal.io/sdk/worker"
 )
@@ -69,6 +70,16 @@ func NewWorkers(ctx *svc.ServiceContext) {
 	balanceResetWorker.RegisterActivity(balanceResetLogic.ListCreditMemberIdsByCompanyActivity)
 	balanceResetWorker.RegisterActivity(balanceResetLogic.ResetMemberWalletBalanceActivity)
 
+	// 用户会员退水计算与发放
+	usersRebateLogic := usersRebate.NewUsersRebateLogic(ctx)
+	usersRebateWorker := worker.New(ctx.TemporalCli, usersRebate.UsersRebateWorkflowQueue, worker.Options{})
+	usersRebateWorker.RegisterWorkflow(usersRebateLogic.UsersRebateWorkflow)
+	usersRebateWorker.RegisterWorkflow(usersRebateLogic.UsersRebateChildWorkflowForCompany)
+	usersRebateWorker.RegisterActivity(usersRebateLogic.ListUserRebateRecordForCompanyActivity)
+	usersRebateWorker.RegisterActivity(usersRebateLogic.ListCompanyElementInfoActivity)
+	usersRebateWorker.RegisterActivity(usersRebateLogic.ExecuteUserRebateDailyActivity)
+	usersRebateWorker.RegisterActivity(usersRebateLogic.UpdateUserRebateRecordDailyActivity)
+
 	// 代理返佣
 	agentLogic := agent.NewAgentCommission(ctx)
 	agentWorker := worker.New(ctx.TemporalCli, agent.AgentCommissionRebateWorkflowQueue, worker.Options{})
@@ -101,6 +112,7 @@ func NewWorkers(ctx *svc.ServiceContext) {
 		workers = append(workers, cashbackDistributionWorker)
 		workers = append(workers, singleCashbackWorker)
 		workers = append(workers, balanceResetWorker)
+		workers = append(workers, usersRebateWorker)
 		workers = append(workers, agentWorker)
 	}
 	if ctx.Config.Service == string(base.GuestService) {

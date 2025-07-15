@@ -134,7 +134,7 @@ func (l *ResetBalanceLogic) ResetBalanceWorkflow(ctx workflow.Context, mode stri
 			companyZone, _ := time.LoadLocation(companyInfo.Company.CompanyExtra.Timezone)
 			hours, _, _ := time.Now().In(companyZone).Clock()
 			if hours == companyTimeZoneHourClock {
-				logger.Info("ResetBalanceWorkflow sysLoalZoneTime(%+v) companyZone(%+v) companyHours(%+v)", time.Now(), companyZone, hours)
+				logger.Info("ResetBalanceWorkflow systemTime(%+v) companyZone(%+v) companyHours(%+v)", time.Now(), companyZone, hours)
 				// 为该公司所设置时区的时钟点，配置默认0点，需要执行该公司的余额重置操作
 				future := workflow.ExecuteChildWorkflow(ctx, l.ResetBalanceChildWorkflowForCompany, companyInfo)
 				futures = append(futures, future)
