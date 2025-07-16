@@ -50,7 +50,7 @@ func (l *vipLogic) CashbackDistribution(ctx workflow.Context) error {
 	logger.Info("MemberCashbackDistribution start")
 	ctx = workflow.WithActivityOptions(ctx, temporal.DefaultActivityOptions())
 
-	l.now = l.nowTime("")
+	l.now = l.nowTime("", workflow.Now(ctx))
 
 	var companyList []*users.CompanyElementInfo
 	err := workflow.ExecuteActivity(ctx, l.ListCompanyActivity, context.Background()).Get(ctx, &companyList)
