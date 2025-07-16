@@ -52,9 +52,8 @@ func (l *vipLogic) Upsert(options client.ScheduleOptions, id string) error {
 	return err
 }
 
-func (l *vipLogic) nowTime(timezone string) int64 {
-	now := time.Now()
-	loc := now.Location()
+func (l *vipLogic) nowTime(timezone string, now time.Time) int64 {
+	loc := time.UTC
 	if timezone != "" {
 		loc, _ = time.LoadLocation(timezone)
 	}
