@@ -7,6 +7,7 @@ import (
 	"git.168tzi.com/cash/cronjob/internal/workflows/balanceReset"
 	"git.168tzi.com/cash/cronjob/internal/workflows/clearGuest"
 	"git.168tzi.com/cash/cronjob/internal/workflows/memberVip"
+	"git.168tzi.com/cash/cronjob/internal/workflows/usersRebate"
 	"github.com/zeromicro/go-zero/core/logx"
 )
 
@@ -51,6 +52,15 @@ func BalanceResetTask(ctx *svc.ServiceContext) {
 	// 开启重置用户信用余额
 	if err := l.StartResetBalanceTask(ctx); err != nil {
 		logx.Severef("StartResetBalanceTask occur error: %v", err)
+		panic(err)
+	}
+}
+
+func UsersRebateTask(ctx *svc.ServiceContext) {
+	l := usersRebate.NewUsersRebateLogic(ctx)
+	// 开启重置用户信用余额
+	if err := l.StartUsersRebateTask(ctx); err != nil {
+		logx.Severef("StartUsersRebateTask occur error: %v", err)
 		panic(err)
 	}
 }

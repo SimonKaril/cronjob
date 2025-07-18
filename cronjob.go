@@ -43,6 +43,8 @@ func start(ctx *svc.ServiceContext) {
 		workflows.BalanceResetTask(ctx)
 		// 代理返佣定时任务
 		workflows.AgentTask(ctx)
+		// 关于用户订单退水汇总与发放
+		workflows.UsersRebateTask(ctx)
 	}
 	if ctx.Config.Service == string(base.GuestService) {
 		// 清理过期游客数据

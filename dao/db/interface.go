@@ -2,7 +2,6 @@ package db
 
 import (
 	"context"
-
 	"git.168tzi.com/cash/cronjob/dao/model"
 )
 
