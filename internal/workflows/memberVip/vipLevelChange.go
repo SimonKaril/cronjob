@@ -73,6 +73,7 @@ func (l *vipLogic) VipLevelChangeWorkflow(ctx workflow.Context, timezone string)
 	ch := workflow.NewChannel(ctx)
 	for _, company := range currCmpList {
 		workflow.Go(ctx, func(ctx workflow.Context) {
+			defer ch.Send(ctx, nil)
 			vipLevelWithConfigs, ok := listVipConfigResponse.VipLevelWithConfigs[company.Company.User.Id]
 			if !ok || len(vipLevelWithConfigs.VipLevelWithConfigs) == 0 {
 				return
@@ -137,7 +138,6 @@ func (l *vipLogic) VipLevelChangeWorkflow(ctx workflow.Context, timezone string)
 				}
 			}
 		})
-		ch.Send(ctx, nil)
 	}
 	for range currCmpList {
 		ch.Receive(ctx, nil)
