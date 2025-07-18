@@ -75,7 +75,7 @@ func (l *vipLogic) CreateVipRewardActivity(ctx context.Context, nextLevel *userG
 func (l *vipLogic) ListVipConfigActivity(ctx context.Context, companyIds []int64) (*userGroup.ListVipConfigResponse, error) {
 	logx.WithContext(l.ctx).Infof("ListVipConfigActivity start for company(%v)", companyIds)
 	defer logx.WithContext(l.ctx).Infof("ListVipConfigActivity end for company(%v)", companyIds)
-	resp, err := l.svcCtx.RpcCli.MemberVipRpcClient().ListVipConfig(l.ctx, &userGroup.ListVipConfigRequest{CompanyIds: companyIds, ContainMemberNum: false})
+	resp, err := l.svcCtx.RpcCli.MemberVipRpcClient().ListVipConfig(l.ctx, &userGroup.ListVipConfigRequest{CompanyIds: companyIds, ContainMemberNum: false, Pagination: &userGroup.Pagination{Page: 1, PageSize: 1000}})
 	if err != nil {
 		logx.WithContext(l.ctx).Infof("ListVipConfigActivity req(%v) err(%v)", companyIds, err)
 		return nil, err
