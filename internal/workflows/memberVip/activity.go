@@ -75,7 +75,7 @@ func (l *vipLogic) CreateVipRewardActivity(ctx context.Context, nextLevel *userG
 func (l *vipLogic) ListVipConfigActivity(ctx context.Context, companyIds []int64) (*userGroup.ListVipConfigResponse, error) {
 	logx.WithContext(l.ctx).Infof("ListVipConfigActivity start for company(%v)", companyIds)
 	defer logx.WithContext(l.ctx).Infof("ListVipConfigActivity end for company(%v)", companyIds)
-	resp, err := l.svcCtx.RpcCli.MemberVipRpcClient().ListVipConfig(l.ctx, &userGroup.ListVipConfigRequest{CompanyIds: companyIds, ContainMemberNum: false})
+	resp, err := l.svcCtx.RpcCli.MemberVipRpcClient().ListVipConfig(l.ctx, &userGroup.ListVipConfigRequest{CompanyIds: companyIds, ContainMemberNum: false, Pagination: &userGroup.Pagination{Page: 1, PageSize: 1000}})
 	if err != nil {
 		logx.WithContext(l.ctx).Infof("ListVipConfigActivity req(%v) err(%v)", companyIds, err)
 		return nil, err
@@ -314,6 +314,7 @@ func (l *vipLogic) LevelRetentionActivity(ctx context.Context, vipConfigs []*use
 	if l.svcCtx.Config.Mode == service.DevMode || l.svcCtx.Config.Mode == service.TestMode {
 		maintainPeriod = int64(vipLevelConfig.MaintainPeriod) * 10 * 60 * 1000 // 测试环境下10分钟为一天
 	}
+	logx.WithContext(l.ctx).Infof("Verifying maintainPeriod currTimeStamp(%d) startTimeStamp(%d) maintainPeriod(%d)", l.now, startTimeStamp, maintainPeriod)
 	// 如果保级周期已到，验证保级规则
 	if (l.now - startTimeStamp) >= maintainPeriod {
 		vipMember := member.VipMember

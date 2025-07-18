@@ -53,7 +53,7 @@ func (l *vipLogic) VipPromotionBonus(ctx workflow.Context) error {
 	logger := workflow.GetLogger(ctx)
 	logger.Info("VipPromotionWorkflow start")
 
-	l.now = l.nowTime("")
+	l.now = l.nowTime("", workflow.Now(ctx))
 
 	ctx = workflow.WithActivityOptions(ctx, temporal.DefaultActivityOptions())
 
