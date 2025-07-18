@@ -2,15 +2,16 @@ package main
 
 import (
 	"flag"
+	"os"
+	"os/signal"
+	"syscall"
+
 	"git.168tzi.com/cash/cronjob/base"
 	"git.168tzi.com/cash/cronjob/internal/config"
 	"git.168tzi.com/cash/cronjob/internal/svc"
 	"git.168tzi.com/cash/cronjob/internal/workflows"
 	"github.com/zeromicro/go-zero/core/conf"
 	"github.com/zeromicro/go-zero/core/logx"
-	"os"
-	"os/signal"
-	"syscall"
 )
 
 var configFile = flag.String("f", "etc/cronjob.yaml", "the config file")
@@ -44,7 +45,7 @@ func start(ctx *svc.ServiceContext) {
 		// 代理返佣定时任务
 		workflows.AgentTask(ctx)
 		// 关于用户订单退水汇总与发放
-		workflows.UsersRebateTask(ctx)
+		// workflows.UsersRebateTask(ctx)
 	}
 	if ctx.Config.Service == string(base.GuestService) {
 		// 清理过期游客数据
