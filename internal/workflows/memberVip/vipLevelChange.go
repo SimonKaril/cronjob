@@ -31,8 +31,8 @@ func (l *vipLogic) StartVipLevelChangeWorkflow(timezone string) error {
 			TaskQueue:                VipLevelChangeWorkflowQueue,
 			Workflow:                 l.VipLevelChangeWorkflow,
 			Args:                     []interface{}{timezone},
-			WorkflowExecutionTimeout: time.Minute * 30,
-			WorkflowTaskTimeout:      time.Minute * 2,
+			WorkflowExecutionTimeout: time.Minute * 60,
+			WorkflowTaskTimeout:      time.Minute * 5,
 			RetryPolicy:              temporal.DefaultRetryPolicy(),
 		},
 	}
@@ -70,63 +70,77 @@ func (l *vipLogic) VipLevelChangeWorkflow(ctx workflow.Context, timezone string)
 		logger.Error("ListVipConfig error", "request", companyIds, "error", err)
 		return err
 	}
+	ch := workflow.NewChannel(ctx)
 	for _, company := range currCmpList {
-		vipLevelWithConfigs, ok := listVipConfigResponse.VipLevelWithConfigs[company.Company.User.Id]
-		if !ok || len(vipLevelWithConfigs.VipLevelWithConfigs) == 0 {
-			continue
-		}
-		vipConfig := vipLevelWithConfigs.VipLevelWithConfigs
-		logger.Info("processCompanyVipLevelChange", "company", company.Company.User.Account)
-		var userIds []int64
-		err = workflow.ExecuteActivity(ctx, l.ListUserIdsByCompanyActivity, company.Company.User.Id).Get(ctx, &userIds)
-		if err != nil {
-			logger.Error("ListUserIdsByCompany error", "request", company.Company.User.Id, "error", err)
-			return err
-		}
-		logger.Info("ListUserIdsByCompany", "company", company.Company.User.Account, "userIdsLength", len(userIds))
-
-		var exchangeRate map[string]decimal.Decimal
-		err = workflow.ExecuteActivity(ctx, l.GetExchangeRateActivity, company.Company).Get(ctx, &exchangeRate)
-		if err != nil {
-			logger.Error("ListManualExchangeRate error", "request", company.Company, "error", err)
-			return err
-		}
-		logger.Info("ExchangeRate", "company", company.Company.User.Account, "exchangeRate", exchangeRate)
-
-		var vipMemberIds map[int64]bool
-		err = workflow.ExecuteChildWorkflow(ctx, l.VipMembersWorkflow, company.Company, vipConfig, exchangeRate).Get(ctx, &vipMemberIds)
-		if err != nil {
-			return err
-		}
-		// 构建非VIP会员列表
-		batch := l.svcCtx.Config.CronjobInterval.BatchMemberSize
-		nonVipMembers := make([]*userGroup.VipMemberWithLevelAndConfig, 0, batch)
-		for _, id := range userIds {
-			if !vipMemberIds[id] {
-				batch--
-				nonVipMembers = append(nonVipMembers, &userGroup.VipMemberWithLevelAndConfig{
-					VipMember: &userGroup.VipMember{
-						UserId:        id,
-						CompanyId:     company.Company.User.Id,
-						TotalDeposit:  "0",
-						TotalCashFlow: "0",
-						DowngradeAt:   company.Company.User.CreateTime,
-					},
-				})
+		workflow.Go(ctx, func(ctx workflow.Context) {
+			defer ch.Send(ctx, nil)
+			vipLevelWithConfigs, ok := listVipConfigResponse.VipLevelWithConfigs[company.Company.User.Id]
+			if !ok || len(vipLevelWithConfigs.VipLevelWithConfigs) == 0 {
+				return
 			}
-			if batch == 0 {
-				if err = workflow.ExecuteChildWorkflow(ctx, l.NonVipMembersWorkflow, company.Company, vipConfig, nonVipMembers, exchangeRate).Get(ctx, nil); err != nil {
-					logger.Error("NonVipMembersWorkflow error", "error", err)
-					return err
+			vipConfig := vipLevelWithConfigs.VipLevelWithConfigs
+			logger.Info("processCompanyVipLevelChange", "company", company.Company.User.Account)
+			var userIds []int64
+			err = workflow.ExecuteActivity(ctx, l.ListUserIdsByCompanyActivity, company.Company.User.Id).Get(ctx, &userIds)
+			if err != nil {
+				logger.Error("ListUserIdsByCompany error", "request", company.Company.User.Id, "error", err)
+				return
+			}
+			logger.Info("ListUserIdsByCompany", "company", company.Company.User.Account, "userIdsLength", len(userIds))
+
+			var exchangeRate map[string]decimal.Decimal
+			err = workflow.ExecuteActivity(ctx, l.GetExchangeRateActivity, company.Company).Get(ctx, &exchangeRate)
+			if err != nil {
+				logger.Error("ListManualExchangeRate error", "request", company.Company, "error", err)
+				return
+			}
+			logger.Info("ExchangeRate", "company", company.Company.User.Account, "exchangeRate", exchangeRate)
+
+			var vipMemberIds map[int64]bool
+			err = workflow.ExecuteChildWorkflow(ctx, l.VipMembersWorkflow, company.Company, vipConfig, exchangeRate).Get(ctx, &vipMemberIds)
+			if err != nil {
+				return
+			}
+			// 构建非VIP会员列表
+			batch := l.svcCtx.Config.CronjobInterval.BatchMemberSize
+			nonVipMembers := make([]*userGroup.VipMemberWithLevelAndConfig, 0, batch)
+			futures := make([]workflow.ChildWorkflowFuture, len(userIds)/batch+1)
+			index := 0
+			for _, id := range userIds {
+				if !vipMemberIds[id] {
+					batch--
+					nonVipMembers = append(nonVipMembers, &userGroup.VipMemberWithLevelAndConfig{
+						VipMember: &userGroup.VipMember{
+							UserId:        id,
+							CompanyId:     company.Company.User.Id,
+							TotalDeposit:  "0",
+							TotalCashFlow: "0",
+							DowngradeAt:   company.Company.User.CreateTime,
+						},
+					})
 				}
-				batch = l.svcCtx.Config.CronjobInterval.BatchMemberSize
-				nonVipMembers = make([]*userGroup.VipMemberWithLevelAndConfig, 0, batch)
+				if batch == 0 {
+					futures[index] = workflow.ExecuteChildWorkflow(ctx, l.NonVipMembersWorkflow, company.Company, vipConfig, nonVipMembers, exchangeRate)
+					index++
+					batch = l.svcCtx.Config.CronjobInterval.BatchMemberSize
+					nonVipMembers = make([]*userGroup.VipMemberWithLevelAndConfig, 0, batch)
+				}
 			}
-		}
-		if err = workflow.ExecuteChildWorkflow(ctx, l.NonVipMembersWorkflow, company.Company, vipConfig, nonVipMembers, exchangeRate).Get(ctx, nil); err != nil {
-			logger.Error("NonVipMembersWorkflow error", "error", err)
-			return err
-		}
+			futures[index] = workflow.ExecuteChildWorkflow(ctx, l.NonVipMembersWorkflow, company.Company, vipConfig, nonVipMembers, exchangeRate)
+			// 等待所有子 Workflow 完成
+			for _, f := range futures {
+				if f == nil {
+					continue
+				}
+				if err := f.Get(ctx, nil); err != nil {
+					logger.Error("NonVipMembersWorkflow error", "error", err)
+					return
+				}
+			}
+		})
+	}
+	for range currCmpList {
+		ch.Receive(ctx, nil)
 	}
 	return nil
 }
