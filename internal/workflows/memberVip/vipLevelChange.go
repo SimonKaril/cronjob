@@ -70,6 +70,7 @@ func (l *vipLogic) VipLevelChangeWorkflow(ctx workflow.Context, timezone string)
 		logger.Error("ListVipConfig error", "request", companyIds, "error", err)
 		return err
 	}
+	ch := workflow.NewChannel(ctx)
 	for _, company := range currCmpList {
 		workflow.Go(ctx, func(ctx workflow.Context) {
 			vipLevelWithConfigs, ok := listVipConfigResponse.VipLevelWithConfigs[company.Company.User.Id]
@@ -136,7 +137,10 @@ func (l *vipLogic) VipLevelChangeWorkflow(ctx workflow.Context, timezone string)
 				}
 			}
 		})
-
+		ch.Send(ctx, nil)
+	}
+	for range currCmpList {
+		ch.Receive(ctx, nil)
 	}
 	return nil
 }
