@@ -440,7 +440,7 @@ func (l *agentLogic) calculateCommission(effectiveProfit, accumulationProfit dec
 		}
 	}
 
-	return accumulationProfit.Mul(agentCommissionPercent).Div(decimal.NewFromInt(100)),
+	return accumulationProfit.Mul(agentCommissionPercent).Mul(decimal.NewFromInt(-1)).Div(decimal.NewFromInt(100)),
 		&rebateSetting, nil
 }
 
@@ -611,8 +611,8 @@ func getLastNmonthCommissionDate(unixMilliTimestamp int64, month int) int64 {
 // 有效盈亏
 func calculateEffectiveProfit(directMemberTotalProfit, directMemberRebate,
 	promotionAllowance, vipMemberCommission decimal.Decimal) decimal.Decimal {
-	// 当月有效盈亏 = 直属会员总盈亏（月）-（直属会员退水+ 活动金 + vip会员佣金）
-	effectiveProfit := directMemberTotalProfit.Sub(directMemberRebate).Sub(promotionAllowance).Sub(vipMemberCommission)
+	// 当月有效盈亏 = 直属会员总盈亏（月）+（直属会员退水+ 活动金 + vip会员佣金）
+	effectiveProfit := directMemberTotalProfit.Add(directMemberRebate).Add(promotionAllowance).Add(vipMemberCommission)
 	return effectiveProfit
 }
 
