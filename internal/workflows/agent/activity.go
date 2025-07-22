@@ -645,21 +645,15 @@ func (l *agentLogic) GenerateRebateModelActivity(ctx context.Context, detailsMap
 		// 计算佣金
 		// 佣金 = 累计利润 * 佣金百分比
 		// 需校验币种是否一致
-		// 累计利润或有效盈亏或直属会员总盈亏小于0时佣金为零
 		rebateSetting := &userGroup.AgentCommissionRebateSetting{}
-		if accumulationProfit.GreaterThan(decimal.Zero) || directMemberTotalProfit.GreaterThan(decimal.Zero) ||
-			effectiveProfit.GreaterThan(decimal.Zero) {
-			commissionAmount = decimal.Zero
-		} else {
-			commissionAmount, rebateSetting, err = l.calculateCommission(effectiveProfit, accumulationProfit, activeMemberNumber,
-				rebateSettings, exchangeRates, defaultCurrency, companyMode)
-			if err != nil {
-				logx.WithContext(l.ctx).Errorf("generateRebateModel failed to calculate commission rebate rebateSettings: %+v, exchangeRates: %+v, "+
-					"err: %v", rebateSettings, exchangeRates, err)
-				status = userGroup.AgentCommissionStatus_CalculateCommissionErr
-			}
-			logx.WithContext(l.ctx).Infof("generateRebateModel commissionAmount: %v, rebateSetting: %v", commissionAmount, rebateSetting)
+		commissionAmount, rebateSetting, err = l.calculateCommission(effectiveProfit, accumulationProfit, directMemberTotalProfit, activeMemberNumber,
+			rebateSettings, exchangeRates, defaultCurrency, companyMode)
+		if err != nil {
+			logx.WithContext(l.ctx).Errorf("generateRebateModel failed to calculate commission rebate rebateSettings: %+v, exchangeRates: %+v, "+
+				"err: %v", rebateSettings, exchangeRates, err)
+			status = userGroup.AgentCommissionStatus_CalculateCommissionErr
 		}
+		logx.WithContext(l.ctx).Infof("generateRebateModel commissionAmount: %v, rebateSetting: %v", commissionAmount, rebateSetting)
 
 		// 代理返佣百分比
 		if rebateSetting != nil {
