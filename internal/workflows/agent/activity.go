@@ -592,7 +592,7 @@ func (l *agentLogic) GenerateRebateModelActivity(ctx context.Context, detailsMap
 		}
 
 		// 计算有效盈亏
-		// 当月有效盈亏 = 直属会员总盈亏（月）-（直属会员退水+ 活动金 + vip会员佣金）
+		// 当月有效盈亏 = 直属会员总盈亏（月）+（直属会员退水+ 活动金 + vip会员佣金）
 		// 当前版本 vip会员佣金 = 0
 		effectiveProfit = calculateEffectiveProfit(directMemberTotalProfit, directMemberRebate,
 			promotionAllowance, decimal.Zero)
@@ -647,8 +647,8 @@ func (l *agentLogic) GenerateRebateModelActivity(ctx context.Context, detailsMap
 		// 需校验币种是否一致
 		// 累计利润或有效盈亏或直属会员总盈亏小于0时佣金为零
 		rebateSetting := &userGroup.AgentCommissionRebateSetting{}
-		if accumulationProfit.LessThanOrEqual(decimal.Zero) || directMemberTotalProfit.LessThanOrEqual(decimal.Zero) ||
-			effectiveProfit.LessThanOrEqual(decimal.Zero) {
+		if accumulationProfit.GreaterThan(decimal.Zero) || directMemberTotalProfit.GreaterThan(decimal.Zero) ||
+			effectiveProfit.GreaterThan(decimal.Zero) {
 			commissionAmount = decimal.Zero
 		} else {
 			commissionAmount, rebateSetting, err = l.calculateCommission(effectiveProfit, accumulationProfit, activeMemberNumber,
