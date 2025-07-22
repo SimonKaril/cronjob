@@ -294,13 +294,6 @@ func (l *agentLogic) calculateCommission(effectiveProfit, accumulationProfit dec
 		return decimal.Zero, nil, nil
 	}
 
-	// 1.累计利润或有效盈亏或直属会员总盈亏小于0时佣金为零
-	if accumulationProfit.LessThanOrEqual(decimal.Zero) || effectiveProfit.LessThanOrEqual(decimal.Zero) {
-		logx.WithContext(l.ctx).Errorf("calculateCommissiona ccumulationProfit error: accumulationProfit: %v "+
-			"effectiveProfit: %v", accumulationProfit, effectiveProfit)
-		return decimal.Zero, nil, nil
-	}
-
 	// 汇率换算
 	for idx, setting := range commissionSettings {
 		if setting.Currency != defaultCurrency {
