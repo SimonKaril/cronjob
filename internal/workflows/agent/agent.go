@@ -286,11 +286,17 @@ func (l *agentLogic) calculateNegativeCommissionAccumulationAmount(lastMonthReba
 
 // 计算佣金
 // 佣金 = 累计利润 * 佣金百分比
-func (l *agentLogic) calculateCommission(effectiveProfit, accumulationProfit decimal.Decimal, activeUserNumber int32,
+func (l *agentLogic) calculateCommission(effectiveProfit, accumulationProfit, directMemberTotalProfit decimal.Decimal, activeUserNumber int32,
 	commissionSettings []*userGroup.AgentCommissionRebateSetting, exchangeRates []*userGroup.ExchageRate, defaultCurrency string, companyMode int32) (decimal.Decimal,
 	*userGroup.AgentCommissionRebateSetting, error) {
 	if accumulationProfit.Equal(decimal.Zero) || len(commissionSettings) == 0 {
 		logx.WithContext(l.ctx).Errorf("calculateCommission error, accumulationProfit: %v, commissionSettings: %v", accumulationProfit.String(), commissionSettings)
+		return decimal.Zero, nil, nil
+	}
+
+	// 累计利润或有效盈亏或直属会员总盈亏大于等于0时佣金为零
+	if accumulationProfit.GreaterThanOrEqual(decimal.Zero) || directMemberTotalProfit.GreaterThanOrEqual(decimal.Zero) ||
+		effectiveProfit.GreaterThanOrEqual(decimal.Zero) {
 		return decimal.Zero, nil, nil
 	}
 
