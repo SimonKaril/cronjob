@@ -195,6 +195,7 @@ func (l *UsersRebateLogic) UsersRebateChildWorkflowForCompany(ctx workflow.Conte
 // ExecuteUserRebateDailyActivity 执行具体退水操作
 func (l *UsersRebateLogic) ExecuteUserRebateDailyActivity(ctx context.Context, companyId int64, userId int64, currency string, totalAmount string) (string, error) {
 	var orderList []*cashFlow.RebateDepositOrder
+
 	orderList = append(orderList, &cashFlow.RebateDepositOrder{
 		CompanyId:  companyId,
 		UserId:     userId,
