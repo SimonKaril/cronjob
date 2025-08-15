@@ -286,7 +286,7 @@ func (l *agentLogic) calculateNegativeCommissionAccumulationAmount(lastMonthReba
 
 // 计算佣金
 // 佣金 = 累计利润 * 佣金百分比
-func (l *agentLogic) calculateCommission(effectiveProfit, accumulationProfit decimal.Decimal, activeUserNumber int32,
+func (l *agentLogic) calculateCommission(effectiveProfit, accumulationProfit, directMemberTotalProfit decimal.Decimal, activeUserNumber int32,
 	commissionSettings []*userGroup.AgentCommissionRebateSetting, exchangeRates []*userGroup.ExchageRate, defaultCurrency string, companyMode int32) (decimal.Decimal,
 	*userGroup.AgentCommissionRebateSetting, error) {
 	if accumulationProfit.Equal(decimal.Zero) || len(commissionSettings) == 0 {
@@ -294,10 +294,9 @@ func (l *agentLogic) calculateCommission(effectiveProfit, accumulationProfit dec
 		return decimal.Zero, nil, nil
 	}
 
-	// 1.累计利润或有效盈亏或直属会员总盈亏小于0时佣金为零
-	if accumulationProfit.LessThanOrEqual(decimal.Zero) || effectiveProfit.LessThanOrEqual(decimal.Zero) {
-		logx.WithContext(l.ctx).Errorf("calculateCommissiona ccumulationProfit error: accumulationProfit: %v "+
-			"effectiveProfit: %v", accumulationProfit, effectiveProfit)
+	// 累计利润或有效盈亏或直属会员总盈亏大于等于0时佣金为零
+	if accumulationProfit.GreaterThanOrEqual(decimal.Zero) || directMemberTotalProfit.GreaterThanOrEqual(decimal.Zero) ||
+		effectiveProfit.GreaterThanOrEqual(decimal.Zero) {
 		return decimal.Zero, nil, nil
 	}
 
@@ -371,7 +370,7 @@ func (l *agentLogic) calculateCommission(effectiveProfit, accumulationProfit dec
 				return decimal.Zero, nil, err
 			}
 		}
-		if effectiveProfit.LessThan(totalProfitSetting) && idx == 0 {
+		if effectiveProfit.Mul(decimal.NewFromInt(-1)).LessThan(totalProfitSetting) && idx == 0 {
 			// 有效盈亏小于最低总盈利要求时，佣金为0
 			logx.WithContext(l.ctx).Errorf("calculateCommissiona effectiveProfit less than totalProfitSetting, "+
 				"effectiveProfit: %v, commissionSettings: %+v", effectiveProfit.String(), commissionSettings)
@@ -379,7 +378,7 @@ func (l *agentLogic) calculateCommission(effectiveProfit, accumulationProfit dec
 		}
 
 		// 有效盈亏、活跃人数需满足对应的派发佣金条件
-		if effectiveProfit.GreaterThan(totalProfitSetting) {
+		if effectiveProfit.Mul(decimal.NewFromInt(-1)).GreaterThan(totalProfitSetting) {
 			if companyMode == int32(users.CompanyMode_Credit) {
 				rebateSettingList = append(rebateSettingList, userGroup.AgentCommissionRebateSetting{
 					Id:                     setting.Id,
@@ -440,7 +439,7 @@ func (l *agentLogic) calculateCommission(effectiveProfit, accumulationProfit dec
 		}
 	}
 
-	return accumulationProfit.Mul(agentCommissionPercent).Div(decimal.NewFromInt(100)),
+	return accumulationProfit.Mul(agentCommissionPercent).Mul(decimal.NewFromInt(-1)).Div(decimal.NewFromInt(100)),
 		&rebateSetting, nil
 }
 
@@ -611,8 +610,8 @@ func getLastNmonthCommissionDate(unixMilliTimestamp int64, month int) int64 {
 // 有效盈亏
 func calculateEffectiveProfit(directMemberTotalProfit, directMemberRebate,
 	promotionAllowance, vipMemberCommission decimal.Decimal) decimal.Decimal {
-	// 当月有效盈亏 = 直属会员总盈亏（月）-（直属会员退水+ 活动金 + vip会员佣金）
-	effectiveProfit := directMemberTotalProfit.Sub(directMemberRebate).Sub(promotionAllowance).Sub(vipMemberCommission)
+	// 当月有效盈亏 = 直属会员总盈亏（月）+（直属会员退水+ 活动金 + vip会员佣金）
+	effectiveProfit := directMemberTotalProfit.Add(directMemberRebate).Add(promotionAllowance).Add(vipMemberCommission)
 	return effectiveProfit
 }
 

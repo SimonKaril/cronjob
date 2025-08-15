@@ -1,7 +1,6 @@
 package agent
 
 import (
-	"errors"
 	"fmt"
 	"math/rand/v2"
 	"slices"
@@ -109,7 +108,7 @@ func (l *agentLogic) AgentCommissionRebateProductHandler(ctx workflow.Context, t
 
 	if err != nil {
 		logger.Error("LoadLocation error", "error", err.Error())
-		return err
+		return nil
 	}
 
 	commissionTime := time.Now().In(tz).AddDate(0, monthOffset, 0)
@@ -118,7 +117,7 @@ func (l *agentLogic) AgentCommissionRebateProductHandler(ctx workflow.Context, t
 	commissionDate, err := time.ParseInLocation(base.YearMonthFormat, lasterMonthStr, tz)
 	if err != nil {
 		logger.Error("AgentCommissionRebateProductHandler commissionDate parse timezone error", "error", err.Error())
-		return err
+		return nil
 	}
 	commissionDateMilli := commissionDate.In(tz).UnixMilli()
 	logger.Info("AgentCommissionRebateProductHandler time info",
@@ -131,7 +130,7 @@ func (l *agentLogic) AgentCommissionRebateProductHandler(ctx workflow.Context, t
 	endTime, err := time.ParseInLocation(base.YearMonthFormat, endTimeStr, tz)
 	if err != nil {
 		logger.Error("AgentCommissionRebateProductHandler endTime parse timezone error", "error", err.Error())
-		return err
+		return nil
 	}
 	endTimestampMilli := endTime.UnixMilli() - 1
 
@@ -143,7 +142,7 @@ func (l *agentLogic) AgentCommissionRebateProductHandler(ctx workflow.Context, t
 	var details []*userGroup.ListAgentCommissionReportPushInfoItem
 	err = workflow.ExecuteActivity(ctx, l.FetchAgentCommissionReportPushInfo, commissionDateMilli, companyId).Get(ctx, &details)
 	if err != nil {
-		return err
+		return nil
 	}
 
 	if len(details) == 0 {
@@ -164,14 +163,14 @@ func (l *agentLogic) AgentCommissionRebateProductHandler(ctx workflow.Context, t
 			"error", err,
 			"companyId", companyId,
 			"endTimestampMilli", endTimestampMilli)
-		return err
+		return nil
 	}
 
 	if companyMode == int32(users.CompanyMode_Cash) && len(exchangeRates) == 0 {
 		logger.Error("AgentCommissionRebateProductHandler exchange rates is empty",
 			"companyId", companyId,
 			"endTimestampMilli", endTimestampMilli)
-		return fmt.Errorf("exchange rates not found, companyId: %v, endTimestampMilli: %v", companyId, endTimestampMilli)
+		return nil
 	}
 
 	// 信用公司只使用默认币种下注
@@ -193,7 +192,7 @@ func (l *agentLogic) AgentCommissionRebateProductHandler(ctx workflow.Context, t
 	err = workflow.ExecuteActivity(ctx, l.GetUserInfosByCompanyIdActivity, companyId).Get(ctx, &agentLevelOneMap)
 	if err != nil {
 		logger.Error("AgentCommissionRebateProductHandler get userInfosByCompanyId error", "error", err.Error())
-		return err
+		return nil
 	}
 
 	// 删除非指定的一级代理
@@ -216,13 +215,13 @@ func (l *agentLogic) AgentCommissionRebateProductHandler(ctx workflow.Context, t
 	var settings []*userGroup.AgentLevelsCommissionRebateSetting
 	err = workflow.ExecuteActivity(ctx, l.FetchAgentLevelsCommissionRebateSetting, companyId).Get(ctx, &settings)
 	if err != nil {
-		return err
+		return nil
 	}
 
 	var rebateSettings []*userGroup.AgentCommissionRebateSetting
 	err = workflow.ExecuteActivity(ctx, l.FetchAgentCommissionRebateSetting, companyId).Get(ctx, &rebateSettings)
 	if err != nil {
-		return err
+		return nil
 	}
 
 	logger.Info("AgentCommissionRebateProductHandler agentLevelOneMap", "agentLevelOneMap", agentLevelOneMap)
@@ -231,7 +230,7 @@ func (l *agentLogic) AgentCommissionRebateProductHandler(ctx workflow.Context, t
 	var companyUser *users.User
 	err = workflow.ExecuteActivity(ctx, l.FetchUserInfoByUserId, companyId).Get(ctx, &companyUser)
 	if err != nil {
-		return err
+		return nil
 	}
 
 	// 按照总代理分组计算
@@ -244,13 +243,13 @@ func (l *agentLogic) AgentCommissionRebateProductHandler(ctx workflow.Context, t
 				"error", err.Error(),
 				"currencys", currencies,
 				"commissionDate", commissionDate)
-			return err
+			return nil
 		}
 		if len(checkCommissionDetailsResp.SumValidBetAmountInfo) > 0 || len(checkCommissionDetailsResp.DepositInfo) > 0 {
 			logger.Error("AgentCommissionRebateProductHandler report service not push all agent data",
 				"userBetInfo", checkCommissionDetailsResp.SumValidBetAmountInfo,
 				"depositInfo", checkCommissionDetailsResp.DepositInfo)
-			return errors.New("report rpc service not push all agent data")
+			return nil
 		}
 
 		logger.Info("AgentCommissionRebateProductHandler detailsMap", "detailsMap", detailsMap)
@@ -270,7 +269,7 @@ func (l *agentLogic) AgentCommissionRebateProductHandler(ctx workflow.Context, t
 		ActiveNumberSettingMap := generateRebateModelResp.ActiveNumberSetting
 		if err != nil {
 			logger.Error("AgentCommissionRebateProductHandler generate rebate model error", "error", err.Error())
-			return err
+			return nil
 		}
 		if len(rebateTotals) == 0 {
 			logger.Info("AgentCommissionRebateProductHandler rebateTotals is empty", "companyId", companyId, "commissionDateMilli", commissionDateMilli)
@@ -283,7 +282,7 @@ func (l *agentLogic) AgentCommissionRebateProductHandler(ctx workflow.Context, t
 		rebateTotals, extraCommissionDetails, err = l.calculateExtraCommission(rebateTotals, settings, userMap, exchangeRates)
 		if err != nil {
 			logger.Error("AgentCommissionRebateProductHandler fail to calculate extra commission err", "error", err)
-			return err
+			return nil
 		}
 		logger.Info("AgentCommissionRebateProductHandler calculateExtraCommission successful",
 			"extraCommissionDetails", extraCommissionDetails)
@@ -317,7 +316,7 @@ func (l *agentLogic) AgentCommissionRebateProductHandler(ctx workflow.Context, t
 				subRebatesTotal,
 				subExtraCommissionDetails).Get(ctx, nil)
 			if err != nil {
-				return err
+				return nil
 			}
 		}
 	}
