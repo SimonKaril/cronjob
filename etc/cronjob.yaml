@@ -20,11 +20,11 @@ CronjobInterval:
   CommissionAccumulationMonths: 2
   BatchMemberSize: 5000 # 会员升降级每次处理会员的数量
   CleanupGuestDataInterval: "0 1 * * *" # 每天凌晨1点执行清理过期的访客数据
-  ## 会员退水
-  # UsersRebateCheckIntervalForTesting: "0 */1 * * *"  # 每间隔1小时0分时执行检查
-  # UsersRebateRelatedLatestInHoursForTesting: 1 # 正整数,下注退水记录处理最近1小时内的
-  # UsersRebateCheckInterval: "0 */1 * * *"  # 每间隔1小时0分时执行检查
-  # UsersRebateCompanyTimeZoneHourClock: 8   # 公司时区的每天早上8点执行上一天的返水分发
+  # 会员退水
+  UsersRebateCheckIntervalForTesting: "0 */1 * * *"  # 每间隔1小时0分时执行检查
+  UsersRebateRelatedLatestInHoursForTesting: 1 # 正整数,下注退水记录处理最近1小时内的
+  UsersRebateCheckInterval: "0 */1 * * *"  # 每间隔1小时0分时执行检查
+  UsersRebateCompanyTimeZoneHourClock: 8   # 公司时区的每天早上8点执行上一天的返水分发
 
 Temporal:
   Host: "localhost:7233"
