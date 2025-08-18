@@ -2,15 +2,16 @@ package main
 
 import (
 	"flag"
+	"os"
+	"os/signal"
+	"syscall"
+
 	"git.168tzi.com/cash/cronjob/base"
 	"git.168tzi.com/cash/cronjob/internal/config"
 	"git.168tzi.com/cash/cronjob/internal/svc"
 	"git.168tzi.com/cash/cronjob/internal/workflows"
 	"github.com/zeromicro/go-zero/core/conf"
 	"github.com/zeromicro/go-zero/core/logx"
-	"os"
-	"os/signal"
-	"syscall"
 )
 
 var configFile = flag.String("f", "etc/cronjob.yaml", "the config file")
