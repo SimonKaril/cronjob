@@ -83,7 +83,8 @@ func (l *UsersRebateLogic) UsersRebateWorkflow(ctx workflow.Context, mode string
 			WorkflowID: fmt.Sprintf("users_rebate_child_workflow_companyId_%v", companyInfo.Company.User.CompanyId),
 			TaskQueue:  UsersRebateWorkflowQueue,
 		})
-		if mode != service.ProMode && mode != service.PreMode {
+		if mode != service.ProMode {
+			// && mode != service.PreMode Pre环境也走测试环境
 			// 非生产环境dev,为了方便QA人员验证,仅处理最近UsersRebateRelatedLatestInHoursForTesting小时内的返水记录进行处理
 			now := time.Now()
 			companyZone, _ := time.LoadLocation(companyInfo.Company.CompanyExtra.Timezone)
