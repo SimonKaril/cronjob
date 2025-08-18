@@ -45,7 +45,8 @@ func (l *UsersRebateLogic) StartUsersRebateTask(ctx *svc.ServiceContext) error {
 	var checkInterval string
 	var processRebateClock int
 	var latestInHoursForTesting int
-	if ctx.Config.Mode != service.ProMode && ctx.Config.Mode != service.PreMode {
+	if ctx.Config.Mode != service.ProMode {
+		//&& ctx.Config.Mode != service.PreMode
 		checkInterval = ctx.Config.CronjobInterval.UsersRebateCheckIntervalForTesting
 		latestInHoursForTesting = ctx.Config.CronjobInterval.UsersRebateRelatedLatestInHoursForTesting
 	} else {
