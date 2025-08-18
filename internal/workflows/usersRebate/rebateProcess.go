@@ -46,7 +46,6 @@ func (l *UsersRebateLogic) StartUsersRebateTask(ctx *svc.ServiceContext) error {
 	var processRebateClock int
 	var latestInHoursForTesting int
 	if ctx.Config.Mode != service.ProMode {
-		//&& ctx.Config.Mode != service.PreMode
 		checkInterval = ctx.Config.CronjobInterval.UsersRebateCheckIntervalForTesting
 		latestInHoursForTesting = ctx.Config.CronjobInterval.UsersRebateRelatedLatestInHoursForTesting
 	} else {
@@ -85,15 +84,17 @@ func (l *UsersRebateLogic) UsersRebateWorkflow(ctx workflow.Context, mode string
 			TaskQueue:  UsersRebateWorkflowQueue,
 		})
 		if mode != service.ProMode {
-			// && mode != service.PreMode Pre环境也走测试环境
 			// 非生产环境dev,为了方便QA人员验证,仅处理最近UsersRebateRelatedLatestInHoursForTesting小时内的返水记录进行处理
-			now := time.Now()
 			companyZone, _ := time.LoadLocation(companyInfo.Company.CompanyExtra.Timezone)
+			now := time.Now()
+			beforeNow := now.Add(-time.Duration(rebateOrderTimeRangeForTesting) * time.Hour)
+
 			// 转换为指定公司时区的实时日期与时间，然后再获取统计下注记录的起止时间
 			curTimeInZone := time.Date(now.Year(), now.Month(), now.Day(), now.Hour(), now.Minute(), now.Second(), now.Nanosecond(), now.Location()).In(companyZone)
-			beforeTimeInZone := curTimeInZone.Add(-time.Duration(rebateOrderTimeRangeForTesting) * time.Hour)
+			beforeTimeInZone := time.Date(beforeNow.Year(), beforeNow.Month(), beforeNow.Day(), beforeNow.Hour(), beforeNow.Minute(), beforeNow.Second(),
+				beforeNow.Nanosecond(), beforeNow.Location()).In(companyZone)
 
-			logx.WithContext(l.ctx).Infof("UsersRebateWorkflow systemTime(%+v), rebate time between BeginTime(%+v) and EndTime(%+v)", now, beforeTimeInZone, curTimeInZone)
+			logx.WithContext(l.ctx).Infof("UsersRebateWorkflow systemTime(%+v), rebate time between BeginTime(%+v) and EndTime(%+v)", now, beforeTimeInZone.UnixMilli(), curTimeInZone.UnixMilli())
 			future := workflow.ExecuteChildWorkflow(ctx, l.UsersRebateChildWorkflowForCompany, companyInfo.Company.User.CompanyId, beforeTimeInZone.UnixMilli(), curTimeInZone.UnixMilli())
 			futures = append(futures, future)
 		} else {
@@ -128,7 +129,7 @@ func (l *UsersRebateLogic) UsersRebateWorkflow(ctx workflow.Context, mode string
 }
 
 func (l *UsersRebateLogic) ListUserRebateRecordForCompanyActivity(ctx context.Context, companyId int64, beginTime int64, endTime int64) ([]*cashFlow.RebateRecordDetail, error) {
-	if companyId <= 0 || beginTime <= 0 || endTime <= 0 || beginTime > endTime {
+	if companyId <= 0 || beginTime <= 0 || endTime <= 0 || beginTime >= endTime {
 		logx.WithContext(l.ctx).Errorf("ListUserRebateRecordForCompanyActivity Check Param Error, InParam companyId(%+v) beginTime(%+v) endTime(%+v)", companyId, beginTime, endTime)
 		return nil, errors.New(svcErr.ErrorParamTxt)
 	}
