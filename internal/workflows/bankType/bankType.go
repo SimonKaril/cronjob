@@ -1,0 +1,61 @@
+package bankType
+
+import (
+	"context"
+	"fmt"
+	"time"
+
+	"git.168tzi.com/cash/cronjob/internal/svc"
+	"github.com/zeromicro/go-zero/core/service"
+	"go.temporal.io/sdk/client"
+)
+
+// 银行类型自动分类工作流队列
+const AutoClassifyWorkflowQueue = "bankType-auto-classify-queue"
+
+func NewLogic(ctx context.Context, svcCtx *svc.ServiceContext) *logic {
+	return &logic{
+		ctx:    ctx,
+		svcCtx: svcCtx,
+	}
+}
+
+type logic struct {
+	ctx    context.Context
+	svcCtx *svc.ServiceContext
+	now    int64
+}
+
+func (l *logic) nowTime(timezone string, now time.Time) int64 {
+	loc := time.UTC
+	if timezone != "" {
+		loc, _ = time.LoadLocation(timezone)
+	}
+	now = now.In(loc)
+	var t time.Time
+	if l.svcCtx.Config.Mode == service.DevMode || l.svcCtx.Config.Mode == service.TestMode {
+		t = time.Date(now.Year(), now.Month(), now.Day(), now.Hour(), (now.Minute()/20)*20, 0, 0, loc)
+	} else {
+		t = time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, loc)
+	}
+	return t.UnixMilli()
+}
+
+func (l *logic) Upsert(options client.ScheduleOptions, id string) error {
+	schedule := l.svcCtx.TemporalCli.ScheduleClient().GetHandle(l.ctx, id)
+	fmt.Printf("schedule: %v\n", schedule)
+	updateOptions := client.ScheduleUpdateOptions{
+		DoUpdate: func(input client.ScheduleUpdateInput) (*client.ScheduleUpdate, error) {
+			input.Description.Schedule.Spec = &options.Spec
+			input.Description.Schedule.Action = options.Action
+			return &client.ScheduleUpdate{
+				Schedule: &input.Description.Schedule,
+			}, nil
+		},
+	}
+	if err := schedule.Update(l.ctx, updateOptions); err == nil {
+		return nil
+	}
+	_, err := l.svcCtx.TemporalCli.ScheduleClient().Create(l.ctx, options)
+	return err
+}

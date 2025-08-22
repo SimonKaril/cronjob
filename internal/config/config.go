@@ -21,6 +21,8 @@ type CronjobInterval struct {
 	UsersRebateRelatedLatestInHoursForTesting int
 	UsersRebateCheckInterval                  string
 	UsersRebateCompanyTimeZoneHourClock       int
+	// 会员自动分类
+	BankTypeAutoClassifyInterval string
 }
 
 type Config struct {
