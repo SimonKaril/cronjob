@@ -21,12 +21,13 @@ func NewLogic(ctx context.Context, svcCtx *svc.ServiceContext) *logic {
 }
 
 type logic struct {
-	ctx    context.Context
-	svcCtx *svc.ServiceContext
-	now    int64
+	ctx      context.Context
+	svcCtx   *svc.ServiceContext
+	now      int64
+	dayStart int64
 }
 
-func (l *logic) nowTime(timezone string, now time.Time) int64 {
+func (l *logic) dayStartTime(timezone string, now time.Time) int64 {
 	loc := time.UTC
 	if timezone != "" {
 		loc, _ = time.LoadLocation(timezone)
