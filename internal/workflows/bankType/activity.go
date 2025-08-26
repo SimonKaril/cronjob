@@ -111,12 +111,9 @@ func (l *logic) ListAgentAutoStrategiesActivity(ctx context.Context, companyId i
 }
 
 // SumDepositRangeActivity 批量汇总充值（指定时间范围）
-func (l *logic) SumDepositRangeActivity(ctx context.Context, userIds []int64, baseCurrency string, start, end int64) (map[int64]decimal.Decimal, error) {
-	req := &cashFlow.SumAmountForUserDepositListRequest{UserDepositList: make([]*cashFlow.UserDepositListRequest, 0, len(userIds))}
-	for _, uid := range userIds {
-		req.UserDepositList = append(req.UserDepositList, &cashFlow.UserDepositListRequest{UserId: uid, Currency: []string{baseCurrency}, CreateTimeStart: start, CreateTimeEnd: end})
-	}
-	resp, err := l.svcCtx.RpcCli.CashFlowRpcClient().SumAmountForUserDepositList(l.ctx, req)
+func (l *logic) SumDepositRangeActivity(ctx context.Context, userIds []int64, currency string, start, end int64) (map[int64]decimal.Decimal, error) {
+	req := &cashFlow.GetUsersDepositAmountRequest{Ids: userIds, StartTime: start, EndTime: end}
+	resp, err := l.svcCtx.RpcCli.CashFlowRpcClient().GetUsersDepositAmount(l.ctx, req)
 	if err != nil {
 		return nil, err
 	}
@@ -124,66 +121,46 @@ func (l *logic) SumDepositRangeActivity(ctx context.Context, userIds []int64, ba
 		return nil, errors.New(resp.BaseResp.Message)
 	}
 	res := make(map[int64]decimal.Decimal)
-	for uid, info := range resp.Sum {
+	for uid, info := range resp.Data {
 		if info == nil {
 			continue
 		}
-		if amt, ok := info.Amount[baseCurrency]; ok {
+		if amt, ok := info.Amount[currency]; ok {
 			res[uid] = decimal.RequireFromString(amt)
 		}
 	}
 	return res, nil
 }
 
-// BatchSumDepositDeltaActivity 批量计算用户在昨日与D-181的存款差
-func (l *logic) BatchSumDepositDeltaActivity(ctx context.Context, companyId int64, userIds []int64, baseCurrency string, dayStart, day181Start int64) (map[int64]decimal.Decimal, error) {
-	// 昨日
-	yReq := &cashFlow.SumAmountForUserDepositListRequest{UserDepositList: make([]*cashFlow.UserDepositListRequest, 0, len(userIds))}
-	for _, uid := range userIds {
-		yReq.UserDepositList = append(yReq.UserDepositList, &cashFlow.UserDepositListRequest{UserId: uid, Currency: []string{baseCurrency}, CreateTimeStart: dayStart, CreateTimeEnd: l.now})
-	}
-	yResp, err := l.svcCtx.RpcCli.CashFlowRpcClient().SumAmountForUserDepositList(l.ctx, yReq)
-	if err != nil {
-		return nil, err
-	}
-	if yResp.BaseResp.Code != svcErr.Success {
-		return nil, errors.New(yResp.BaseResp.Message)
-	}
-	// D-181 到 D-180 的窗口移除
-	oReq := &cashFlow.SumAmountForUserDepositListRequest{UserDepositList: make([]*cashFlow.UserDepositListRequest, 0, len(userIds))}
-	for _, uid := range userIds {
-		oReq.UserDepositList = append(oReq.UserDepositList, &cashFlow.UserDepositListRequest{UserId: uid, Currency: []string{baseCurrency}, CreateTimeStart: day181Start, CreateTimeEnd: dayStart})
-	}
-	oResp, err := l.svcCtx.RpcCli.CashFlowRpcClient().SumAmountForUserDepositList(l.ctx, oReq)
-	if err != nil {
-		return nil, err
-	}
-	if oResp.BaseResp.Code != svcErr.Success {
-		return nil, errors.New(oResp.BaseResp.Message)
-	}
-	res := make(map[int64]decimal.Decimal)
-	for uid, info := range yResp.Sum {
-		if info != nil {
-			res[uid] = decimal.RequireFromString(info.Amount[baseCurrency])
-		}
-	}
-	for uid, info := range oResp.Sum {
-		remove := decimal.Zero
-		if info != nil {
-			remove = decimal.RequireFromString(info.Amount[baseCurrency])
-		}
-		if v, ok := res[uid]; ok {
-			res[uid] = v.Sub(remove)
-		} else {
-			res[uid] = remove.Neg()
-		}
-	}
-	return res, nil
+type userInfo struct {
+	userType             int32
+	userId               int64
+	currentConfigId      int64
+	currentConfigType    string
+	targetConfigId       int64
+	targetConfigType     string
+	assignSource         int32
+	RollingDepositAmount decimal.Decimal
+	lastCalcDate         int64
 }
 
 // PersistRollingActivity 统一持久化滚动窗口（首日/每日皆用）
-func (l *logic) PersistRollingActivity(ctx context.Context, req *userGroup.PublishBankTypeClassifyRequest) error {
-	logx.WithContext(l.ctx).Infof("PersistRollingActivity req(%+v)", req)
+func (l *logic) PersistRollingActivity(ctx context.Context, info *userInfo) error {
+	logx.WithContext(l.ctx).Infof("PersistRollingActivity req(%+v)", info)
+	if info.currentConfigId == info.targetConfigId {
+		return nil
+	}
+	req := &userGroup.PublishBankTypeClassifyRequest{
+		UserType:             info.userType,
+		UserId:               info.userId,
+		CurrentConfigId:      info.currentConfigId,
+		CurrentConfigType:    info.currentConfigType,
+		TargetConfigId:       info.targetConfigId,
+		TargetConfigType:     info.targetConfigType,
+		AssignSource:         info.assignSource,
+		RollingDepositAmount: info.RollingDepositAmount.String(),
+		RollingLastCalcDate:  info.lastCalcDate,
+	}
 	resp, err := l.svcCtx.RpcCli.BankTypeRpcClient().PublishBankTypeClassify(l.ctx, req)
 	if err != nil {
 		return err
@@ -194,206 +171,38 @@ func (l *logic) PersistRollingActivity(ctx context.Context, req *userGroup.Publi
 	return nil
 }
 
+type classifyParams struct {
+	upgradeMap   map[UpgradeMapKey]UpgradeMapItem
+	downgradeMap map[DowngradeMapKey]DowngradeMapItem
+	userInfoMap  map[int64]userInfo
+}
+
 // ClassifyUsersActivity 对一批用户做升级/降级判定与落地（升级优先；无命中保持不变）
-func (l *logic) ClassifyUsersActivity(ctx context.Context, userType int32, companyId int64, userIds []int64) error {
-	if len(userIds) == 0 {
-		return nil
-	}
-	// 拉策略
-	var (
-		memberStrats []*userGroup.MemberBankTypeAutoStrategy
-		agentStrats  []*userGroup.AgentBankTypeAutoStrategy
-		err          error
-	)
-	if userType == int32(users.UserType_UserTypeMember) {
-		memberStrats, err = l.ListMemberAutoStrategiesActivity(ctx, companyId)
-	} else {
-		agentStrats, err = l.ListAgentAutoStrategiesActivity(ctx, companyId)
-	}
-	if err != nil {
-		return err
-	}
-	// 拉当前银行类型（含config与滚动金额）
-	if userType == int32(users.UserType_UserTypeMember) {
-		req := &userGroup.ListMemberBankTypeRequest{CompanyId: companyId, WithConfig: true, UserIds: userIds}
-		resp, e := l.svcCtx.RpcCli.BankTypeRpcClient().ListMemberBankType(l.ctx, req)
-		if e != nil || resp.BaseResp.Code != svcErr.Success {
-			if e != nil {
-				return e
-			}
-			return errors.New(resp.BaseResp.Message)
-		}
-		for _, item := range resp.MemberBankTypes {
-			mb := item.MemberBankType
-			if mb == nil || mb.AssignSource == userGroup.BankTypeAssignSource_BankTypeAssignSourceManual {
-				continue
-			}
-			currId := mb.CurrentConfigId
-			currType := item.CurrentConfig.GetType()
-			rolling := decimal.RequireFromString(mb.RollingDepositAmount)
-			// 升级判定
-			targetId := int64(0)
-			minOrder := int32(1 << 30)
-			for _, s := range memberStrats {
-				if s == nil || s.Status != userGroup.BankTypeStatus_BankTypeEnabled {
-					continue
-				}
-				include := false
-				for _, sc := range s.SourceConfigs {
-					if sc != nil && sc.Id == currId && sc.Type == currType {
-						include = true
-						break
-					}
-				}
-				if !include {
-					continue
-				}
-				th := decimal.RequireFromString(s.ThresholdAmount)
-				if rolling.Cmp(th) >= 0 && s.StrategyOrder < minOrder {
-					minOrder = s.StrategyOrder
-					targetId = s.TargetConfigId
-				}
-			}
-			if targetId > 0 && targetId != currId {
-				pub := &userGroup.PublishBankTypeClassifyRequest{
-					UserType:             userType,
-					UserId:               mb.UserId,
-					CurrentConfigId:      currId,
-					TargetConfigId:       targetId,
-					AssignSource:         int32(userGroup.BankTypeAssignSource_BankTypeAssignSourceSystem),
-					RollingDepositAmount: mb.RollingDepositAmount,
-					RollingLastCalcDate:  mb.RollingLastCalcDate,
-				}
-				_, _ = l.svcCtx.RpcCli.BankTypeRpcClient().PublishBankTypeClassify(l.ctx, pub)
-				continue
-			}
-			// 降级判定：若当前目标策略阈值未达标，则按阈值落位
-			currStratTh := decimal.Zero
-			currStratOrder := int32(1 << 30)
-			for _, s := range memberStrats {
-				if s.TargetConfigId == currId {
-					currStratTh = decimal.RequireFromString(s.ThresholdAmount)
-					if s.StrategyOrder < currStratOrder {
-						currStratOrder = s.StrategyOrder
-					}
-				}
-			}
-			if currStratOrder != int32(1<<30) && rolling.Cmp(currStratTh) < 0 {
-				// 找到满足阈值的最低顺序策略
-				bestId := int64(0)
-				bestOrder := int32(1 << 30)
-				for _, s := range memberStrats {
-					th := decimal.RequireFromString(s.ThresholdAmount)
-					if s.Status == userGroup.BankTypeStatus_BankTypeEnabled && rolling.Cmp(th) >= 0 && s.StrategyOrder < bestOrder {
-						bestOrder = s.StrategyOrder
-						bestId = s.TargetConfigId
-					}
-				}
-				if bestId > 0 && bestId != currId {
-					pub := &userGroup.PublishBankTypeClassifyRequest{
-						UserType:             userType,
-						UserId:               mb.UserId,
-						CurrentConfigId:      currId,
-						TargetConfigId:       bestId,
-						AssignSource:         int32(userGroup.BankTypeAssignSource_BankTypeAssignSourceSystem),
-						RollingDepositAmount: mb.RollingDepositAmount,
-						RollingLastCalcDate:  mb.RollingLastCalcDate,
-					}
-					_, _ = l.svcCtx.RpcCli.BankTypeRpcClient().PublishBankTypeClassify(l.ctx, pub)
-				}
-			}
-		}
-		return nil
-	}
-	// 代理
-	req := &userGroup.ListAgentBankTypeRequest{CompanyId: companyId, WithConfig: true, UserIds: userIds}
-	resp, e := l.svcCtx.RpcCli.BankTypeRpcClient().ListAgentBankType(l.ctx, req)
-	if e != nil || resp.BaseResp.Code != svcErr.Success {
-		if e != nil {
-			return e
-		}
-		return errors.New(resp.BaseResp.Message)
-	}
-	for _, item := range resp.AgentBankTypes {
-		ag := item.AgentBankType
-		if ag == nil || ag.AssignSource == userGroup.BankTypeAssignSource_BankTypeAssignSourceManual {
+func (l *logic) ClassifyUsersActivity(ctx context.Context, params *classifyParams) (map[int64]userInfo, error) {
+	upgradeMap, downgradeMap := params.upgradeMap, params.downgradeMap
+	userInfoMap := params.userInfoMap
+	for userId, info := range userInfoMap {
+		upgradeKey := UpgradeMapKey{SourceConfigId: info.currentConfigId, SourceType: info.currentConfigType}
+		upgradeMap, ok := upgradeMap[upgradeKey]
+		if !ok {
 			continue
 		}
-		currId := ag.CurrentConfigId
-		currType := item.CurrentConfig.GetType()
-		rolling := decimal.RequireFromString(ag.RollingDepositAmount)
-		// 升级判定
-		targetId := int64(0)
-		minOrder := int32(1 << 30)
-		for _, s := range agentStrats {
-			if s == nil || s.Status != userGroup.BankTypeStatus_BankTypeEnabled {
-				continue
-			}
-			include := false
-			for _, sc := range s.SourceConfigs {
-				if sc != nil && sc.Id == currId && sc.Type == currType {
-					include = true
-					break
-				}
-			}
-			if !include {
-				continue
-			}
-			th := decimal.RequireFromString(s.ThresholdAmount)
-			if rolling.Cmp(th) >= 0 && s.StrategyOrder < minOrder {
-				minOrder = s.StrategyOrder
-				targetId = s.TargetConfigId
-			}
+		if info.RollingDepositAmount.GreaterThan(upgradeMap.ThresholdAmount) {
+			info.targetConfigId = upgradeMap.TargetConfigId
+			info.targetConfigType = upgradeMap.TargetType
 		}
-		if targetId > 0 && targetId != currId {
-			pub := &userGroup.PublishBankTypeClassifyRequest{
-				UserType:             userType,
-				UserId:               ag.UserId,
-				CurrentConfigId:      currId,
-				TargetConfigId:       targetId,
-				AssignSource:         int32(userGroup.BankTypeAssignSource_BankTypeAssignSourceSystem),
-				RollingDepositAmount: ag.RollingDepositAmount,
-				RollingLastCalcDate:  ag.RollingLastCalcDate,
-			}
-			_, _ = l.svcCtx.RpcCli.BankTypeRpcClient().PublishBankTypeClassify(l.ctx, pub)
+		downgradeKey := DowngradeMapKey{SourceConfigId: info.currentConfigId, SourceType: info.currentConfigType}
+		downgradeMap, ok := downgradeMap[downgradeKey]
+		if !ok {
 			continue
 		}
-		// 降级判定
-		currStratTh := decimal.Zero
-		currStratOrder := int32(1 << 30)
-		for _, s := range agentStrats {
-			if s.TargetConfigId == currId {
-				currStratTh = decimal.RequireFromString(s.ThresholdAmount)
-				if s.StrategyOrder < currStratOrder {
-					currStratOrder = s.StrategyOrder
-				}
-			}
+		if info.RollingDepositAmount.LessThan(downgradeMap.ThresholdAmount) {
+			info.targetConfigId = downgradeMap.TargetConfigId
+			info.targetConfigType = downgradeMap.TargetType
 		}
-		if currStratOrder != int32(1<<30) && rolling.Cmp(currStratTh) < 0 {
-			bestId := int64(0)
-			bestOrder := int32(1 << 30)
-			for _, s := range agentStrats {
-				th := decimal.RequireFromString(s.ThresholdAmount)
-				if s.Status == userGroup.BankTypeStatus_BankTypeEnabled && rolling.Cmp(th) >= 0 && s.StrategyOrder < bestOrder {
-					bestOrder = s.StrategyOrder
-					bestId = s.TargetConfigId
-				}
-			}
-			if bestId > 0 && bestId != currId {
-				pub := &userGroup.PublishBankTypeClassifyRequest{
-					UserType:             userType,
-					UserId:               ag.UserId,
-					CurrentConfigId:      currId,
-					TargetConfigId:       bestId,
-					AssignSource:         int32(userGroup.BankTypeAssignSource_BankTypeAssignSourceSystem),
-					RollingDepositAmount: ag.RollingDepositAmount,
-					RollingLastCalcDate:  ag.RollingLastCalcDate,
-				}
-				_, _ = l.svcCtx.RpcCli.BankTypeRpcClient().PublishBankTypeClassify(l.ctx, pub)
-			}
-		}
+		userInfoMap[userId] = info
 	}
-	return nil
+	return userInfoMap, nil
 }
 
 // ---------- 升级/降级映射构造 ----------
@@ -406,7 +215,7 @@ type UpgradeMapKey struct {
 type UpgradeMapItem struct {
 	TargetConfigId  int64
 	TargetType      string
-	ThresholdAmount string
+	ThresholdAmount decimal.Decimal
 	StrategyOrder   int32
 }
 
@@ -418,7 +227,7 @@ type DowngradeMapKey struct {
 type DowngradeMapItem struct {
 	TargetConfigId  int64
 	TargetType      string
-	ThresholdAmount string
+	ThresholdAmount decimal.Decimal
 	StrategyId      int64
 	StrategyOrder   int32
 }
@@ -432,7 +241,7 @@ func (l *logic) BuildMemberUpgradeMapActivity(items []*userGroup.MemberBankTypeA
 			newItem := UpgradeMapItem{
 				TargetConfigId:  it.TargetConfigId,
 				TargetType:      it.TargetType,
-				ThresholdAmount: it.ThresholdAmount,
+				ThresholdAmount: decimal.RequireFromString(it.ThresholdAmount),
 				StrategyOrder:   it.StrategyOrder,
 			}
 			m[key] = newItem
@@ -450,7 +259,7 @@ func (l *logic) BuildAgentUpgradeMapActivity(items []*userGroup.AgentBankTypeAut
 			newItem := UpgradeMapItem{
 				TargetConfigId:  it.TargetConfigId,
 				TargetType:      it.TargetType,
-				ThresholdAmount: it.ThresholdAmount,
+				ThresholdAmount: decimal.RequireFromString(it.ThresholdAmount),
 				StrategyOrder:   it.StrategyOrder,
 			}
 			m[key] = newItem
@@ -473,7 +282,7 @@ func (l *logic) BuildMemberDowngradeMapActivity(strats []*userGroup.MemberBankTy
 			m[key] = DowngradeMapItem{
 				TargetConfigId:  s.TargetConfigId,
 				TargetType:      s.TargetType,
-				ThresholdAmount: s.ThresholdAmount,
+				ThresholdAmount: decimal.RequireFromString(s.ThresholdAmount),
 				StrategyId:      s.Id,
 				StrategyOrder:   s.StrategyOrder,
 			}
@@ -512,7 +321,7 @@ func (l *logic) BuildAgentDowngradeMapActivity(strats []*userGroup.AgentBankType
 			m[key] = DowngradeMapItem{
 				TargetConfigId:  s.TargetConfigId,
 				TargetType:      s.TargetType,
-				ThresholdAmount: s.ThresholdAmount,
+				ThresholdAmount: decimal.RequireFromString(s.ThresholdAmount),
 				StrategyId:      s.Id,
 				StrategyOrder:   s.StrategyOrder,
 			}
