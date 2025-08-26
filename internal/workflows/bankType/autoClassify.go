@@ -78,6 +78,118 @@ const (
 	period   = 180 * 24 * 60 * 60 * 1000 // 180天的毫秒数
 )
 
+type timeRange = [2]int64
+
+// buildUserInfoAgent 构造用户基线与滑动窗口
+func buildUserInfoAgent(items []*userGroup.AgentBankTypeWithConfig, dayStart int64) (map[int64]userInfo, map[timeRange][]int64, map[timeRange][]int64) {
+	amountAddMap, amountSubMap := make(map[timeRange][]int64), make(map[timeRange][]int64)
+	userInfoMap := make(map[int64]userInfo)
+	for _, it := range items {
+		userInfoMap[it.AgentBankType.UserId] = userInfo{
+			userId:               it.AgentBankType.UserId,
+			RollingDepositAmount: decimal.RequireFromString(it.AgentBankType.RollingDepositAmount),
+			lastCalcDate:         dayStart,
+			userType:             int32(users.UserType_UserTypeAgent),
+			currentConfigId:      it.AgentBankType.CurrentConfigId,
+			currentConfigType:    it.AgentBankType.CurrentType,
+			targetConfigId:       it.AgentBankType.CurrentConfigId,
+			targetConfigType:     it.AgentBankType.CurrentType,
+			assignSource:         int32(userGroup.BankTypeAssignSource_BankTypeAssignSourceSystem),
+		}
+		if it.AgentBankType.RollingLastCalcDate == 0 { // 初始化
+			key := timeRange{dayStart - period, dayStart}
+			amountAddMap[key] = append(amountAddMap[key], it.AgentBankType.UserId)
+		} else { // 增量
+			key := timeRange{it.AgentBankType.RollingLastCalcDate, dayStart}
+			amountAddMap[key] = append(amountAddMap[key], it.AgentBankType.UserId)
+			diff := dayStart - it.AgentBankType.RollingLastCalcDate
+			start := it.AgentBankType.RollingLastCalcDate - period
+			end := start + diff
+			if end > it.AgentBankType.CreateTime { // 减量
+				subKey := timeRange{start, end}
+				amountSubMap[subKey] = append(amountSubMap[subKey], it.AgentBankType.UserId)
+			}
+		}
+	}
+	return userInfoMap, amountAddMap, amountSubMap
+}
+
+// buildUserInfoMember 构造用户基线与滑动窗口
+func buildUserInfoMember(items []*userGroup.MemberBankTypeWithConfig, dayStart int64) (map[int64]userInfo, map[timeRange][]int64, map[timeRange][]int64) {
+	amountAddMap, amountSubMap := make(map[timeRange][]int64), make(map[timeRange][]int64)
+	userInfoMap := make(map[int64]userInfo)
+	for _, it := range items {
+		userInfoMap[it.MemberBankType.UserId] = userInfo{
+			userId:               it.MemberBankType.UserId,
+			RollingDepositAmount: decimal.RequireFromString(it.MemberBankType.RollingDepositAmount),
+			lastCalcDate:         dayStart,
+			userType:             int32(users.UserType_UserTypeMember),
+			currentConfigId:      it.MemberBankType.CurrentConfigId,
+			currentConfigType:    it.MemberBankType.CurrentType,
+			targetConfigId:       it.MemberBankType.CurrentConfigId,
+			targetConfigType:     it.MemberBankType.CurrentType,
+			assignSource:         int32(userGroup.BankTypeAssignSource_BankTypeAssignSourceSystem),
+		}
+		if it.MemberBankType.RollingLastCalcDate == 0 { // 初始化
+			key := timeRange{dayStart - period, dayStart}
+			amountAddMap[key] = append(amountAddMap[key], it.MemberBankType.UserId)
+		} else { // 增量
+			key := timeRange{it.MemberBankType.RollingLastCalcDate, dayStart}
+			amountAddMap[key] = append(amountAddMap[key], it.MemberBankType.UserId)
+			diff := dayStart - it.MemberBankType.RollingLastCalcDate
+			start := it.MemberBankType.RollingLastCalcDate - period
+			end := start + diff
+			if end > it.MemberBankType.CreateTime { // 减量
+				subKey := timeRange{start, end}
+				amountSubMap[subKey] = append(amountSubMap[subKey], it.MemberBankType.UserId)
+			}
+		}
+	}
+	return userInfoMap, amountAddMap, amountSubMap
+}
+
+// accumulateAmounts 汇总增量/减量到用户基线
+func (l *logic) accumulateAmounts(ctx workflow.Context, currency string, amountAddMap map[timeRange][]int64, amountSubMap map[timeRange][]int64, userInfoMap map[int64]userInfo) error {
+	for key, ids := range amountAddMap {
+		var amt map[int64]decimal.Decimal
+		if err := workflow.ExecuteActivity(ctx, l.SumDepositRangeActivity, ids, currency, key[0], key[1]).Get(ctx, &amt); err != nil {
+			return err
+		}
+		for uid, v := range amt {
+			info := userInfoMap[uid]
+			info.RollingDepositAmount = info.RollingDepositAmount.Add(v)
+			userInfoMap[uid] = info
+		}
+	}
+	for key, ids := range amountSubMap {
+		var amt map[int64]decimal.Decimal
+		if err := workflow.ExecuteActivity(ctx, l.SumDepositRangeActivity, ids, currency, key[0], key[1]).Get(ctx, &amt); err != nil {
+			return err
+		}
+		for uid, v := range amt {
+			info := userInfoMap[uid]
+			info.RollingDepositAmount = info.RollingDepositAmount.Sub(v)
+			userInfoMap[uid] = info
+		}
+	}
+	return nil
+}
+
+// classifyAndPersist 分类并发布
+func (l *logic) classifyAndPersist(ctx workflow.Context, upgradeMap map[UpgradeMapKey]UpgradeMapItem, downgradeMap map[DowngradeMapKey]DowngradeMapItem, userInfoMap map[int64]userInfo) error {
+	params := &classifyParams{userInfoMap: userInfoMap, upgradeMap: upgradeMap, downgradeMap: downgradeMap}
+	var classified map[int64]userInfo
+	if err := workflow.ExecuteActivity(ctx, l.ClassifyUsersActivity, params).Get(ctx, &classified); err != nil {
+		return err
+	}
+	for _, info := range classified {
+		if err := workflow.ExecuteActivity(ctx, l.PersistRollingActivity, &info).Get(ctx, nil); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // AgentAutoClassifyChild 代理子工作流
 func (l *logic) AgentAutoClassifyChild(ctx workflow.Context, company *users.Company, currency string) error {
 	ctx = workflow.WithActivityOptions(ctx, temporal.DefaultActivityOptions())
@@ -104,84 +216,12 @@ func (l *logic) AgentAutoClassifyChild(ctx workflow.Context, company *users.Comp
 		if len(items) == 0 {
 			break
 		}
-		// map key为startDate,endDate，value为userId
-		amountAddMap, amountSubMap := make(map[[2]int64][]int64), make(map[[2]int64][]int64)
-		userInfoMap := make(map[int64]userInfo)
-		for _, it := range items {
-			userInfoMap[it.AgentBankType.UserId] = userInfo{
-				userId:               it.AgentBankType.UserId,
-				RollingDepositAmount: decimal.RequireFromString(it.AgentBankType.RollingDepositAmount),
-				lastCalcDate:         l.dayStart,
-				userType:             int32(users.UserType_UserTypeAgent),
-				currentConfigId:      it.AgentBankType.CurrentConfigId,
-				currentConfigType:    it.AgentBankType.CurrentType,
-				targetConfigId:       it.AgentBankType.CurrentConfigId,
-				targetConfigType:     it.AgentBankType.CurrentType,
-				assignSource:         int32(userGroup.BankTypeAssignSource_BankTypeAssignSourceSystem),
-			}
-			if it.AgentBankType.RollingLastCalcDate == 0 { // 初始化
-				key := [2]int64{l.dayStart - period, l.dayStart}
-				amountAddMap[key] = append(amountAddMap[key], it.AgentBankType.UserId)
-			} else { // 增量
-				key := [2]int64{it.AgentBankType.RollingLastCalcDate, l.dayStart}
-				amountAddMap[key] = append(amountAddMap[key], it.AgentBankType.UserId)
-				diff := l.dayStart - it.AgentBankType.RollingLastCalcDate
-				start := it.AgentBankType.RollingLastCalcDate - period
-				end := start + diff
-				if end > it.AgentBankType.CreateTime { // 减量
-					subKey := [2]int64{start, end}
-					amountSubMap[subKey] = append(amountSubMap[subKey], it.AgentBankType.UserId)
-				}
-			}
-		}
-
-		// 按用户汇总增量金额
-		for key, ids := range amountAddMap {
-			var amt map[int64]decimal.Decimal
-			err := workflow.ExecuteActivity(ctx, l.SumDepositRangeActivity, ids, currency, key[0], key[1]).Get(ctx, &amt)
-			if err != nil {
-				return err
-			}
-			for uid, amt := range amt {
-				info, ok := userInfoMap[uid]
-				if !ok {
-					continue
-				}
-				info.RollingDepositAmount = info.RollingDepositAmount.Add(amt)
-				userInfoMap[uid] = info
-			}
-		}
-		// 按用户汇总减量金额
-		for key, ids := range amountSubMap {
-			var amt map[int64]decimal.Decimal
-			err := workflow.ExecuteActivity(ctx, l.SumDepositRangeActivity, ids, currency, key[0], key[1]).Get(ctx, &amt)
-			if err != nil {
-				return err
-			}
-			for uid, amt := range amt {
-				info, ok := userInfoMap[uid]
-				if !ok {
-					continue
-				}
-				info.RollingDepositAmount = info.RollingDepositAmount.Sub(amt)
-				userInfoMap[uid] = info
-			}
-		}
-		// 升级/降级
-		params := &classifyParams{
-			userInfoMap:  userInfoMap,
-			upgradeMap:   agentUpgradeMap,
-			downgradeMap: agentDowngradeMap,
-		}
-		var classifiedUserInfoMap map[int64]userInfo
-		err := workflow.ExecuteActivity(ctx, l.ClassifyUsersActivity, params).Get(ctx, &classifiedUserInfoMap)
-		if err != nil {
+		userInfoMap, amountAddMap, amountSubMap := buildUserInfoAgent(items, l.dayStart)
+		if err := l.accumulateAmounts(ctx, currency, amountAddMap, amountSubMap, userInfoMap); err != nil {
 			return err
 		}
-		for _, info := range classifiedUserInfoMap {
-			if err := workflow.ExecuteActivity(ctx, l.PersistRollingActivity, &info).Get(ctx, nil); err != nil {
-				return err
-			}
+		if err := l.classifyAndPersist(ctx, agentUpgradeMap, agentDowngradeMap, userInfoMap); err != nil {
+			return err
 		}
 		if int32(len(items)) < pageSize {
 			break
@@ -217,73 +257,12 @@ func (l *logic) MemberAutoClassifyChild(ctx workflow.Context, company *users.Com
 		if len(items) == 0 {
 			break
 		}
-		// map key为startDate,endDate，value为userId
-		amountAddMap := make(map[[2]int64][]int64)
-		amountSubMap := make(map[[2]int64][]int64)
-		userInfoMap := make(map[int64]userInfo)
-		for _, it := range items {
-			if it.MemberBankType.RollingLastCalcDate == 0 { // 初始化
-				key := [2]int64{l.dayStart - period, l.dayStart}
-				amountAddMap[key] = append(amountAddMap[key], it.MemberBankType.UserId)
-			} else { // 增量
-				key := [2]int64{it.MemberBankType.RollingLastCalcDate, l.dayStart}
-				amountAddMap[key] = append(amountAddMap[key], it.MemberBankType.UserId)
-				diff := l.dayStart - it.MemberBankType.RollingLastCalcDate
-				start := it.MemberBankType.RollingLastCalcDate - period
-				end := start + diff
-				if end > it.MemberBankType.CreateTime { // 减量
-					subKey := [2]int64{start, end}
-					amountSubMap[subKey] = append(amountSubMap[subKey], it.MemberBankType.UserId)
-				}
-			}
-		}
-		// 按用户汇总增量金额
-		for key, ids := range amountAddMap {
-			var amt map[int64]decimal.Decimal
-			err := workflow.ExecuteActivity(ctx, l.SumDepositRangeActivity, ids, currency, key[0], key[1]).Get(ctx, &amt)
-			if err != nil {
-				return err
-			}
-			for uid, amt := range amt {
-				info, ok := userInfoMap[uid]
-				if !ok {
-					continue
-				}
-				info.RollingDepositAmount = info.RollingDepositAmount.Add(amt)
-				userInfoMap[uid] = info
-			}
-		}
-		// 按用户汇总减量金额
-		for key, ids := range amountSubMap {
-			var amt map[int64]decimal.Decimal
-			err := workflow.ExecuteActivity(ctx, l.SumDepositRangeActivity, ids, currency, key[0], key[1]).Get(ctx, &amt)
-			if err != nil {
-				return err
-			}
-			for uid, amt := range amt {
-				info, ok := userInfoMap[uid]
-				if !ok {
-					continue
-				}
-				info.RollingDepositAmount = info.RollingDepositAmount.Sub(amt)
-				userInfoMap[uid] = info
-			}
-		}
-		// 升级/降级
-		params := &classifyParams{
-			userInfoMap:  userInfoMap,
-			upgradeMap:   memberUpgradeMap,
-			downgradeMap: memberDowngradeMap,
-		}
-		var classifiedUserInfoMap map[int64]userInfo
-		err := workflow.ExecuteActivity(ctx, l.ClassifyUsersActivity, params).Get(ctx, &classifiedUserInfoMap)
-		if err != nil {
+		userInfoMap, amountAddMap, amountSubMap := buildUserInfoMember(items, l.dayStart)
+		if err := l.accumulateAmounts(ctx, currency, amountAddMap, amountSubMap, userInfoMap); err != nil {
 			return err
 		}
-		for _, info := range classifiedUserInfoMap {
-			if err := workflow.ExecuteActivity(ctx, l.PersistRollingActivity, &info).Get(ctx, nil); err != nil {
-				return err
-			}
+		if err := l.classifyAndPersist(ctx, memberUpgradeMap, memberDowngradeMap, userInfoMap); err != nil {
+			return err
 		}
 		if int32(len(items)) < pageSize {
 			break
