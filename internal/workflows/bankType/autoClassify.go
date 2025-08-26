@@ -198,10 +198,16 @@ func (l *logic) AgentAutoClassifyChild(ctx workflow.Context, company *users.Comp
 	if err := workflow.ExecuteActivity(ctx, l.ListAgentAutoMapsActivity, company.User.Id).Get(ctx, &agentAutoMaps); err != nil {
 		return err
 	}
+	if len(agentAutoMaps) == 0 {
+		return nil
+	}
 	// list agent auto strategies
 	var agentStrategies []*userGroup.AgentBankTypeAutoStrategy
 	if err := workflow.ExecuteActivity(ctx, l.ListAgentAutoStrategiesActivity, company.User.Id).Get(ctx, &agentStrategies); err != nil {
 		return err
+	}
+	if len(agentStrategies) == 0 {
+		return nil
 	}
 	// build agent map
 	agentUpgradeMap := l.BuildAgentUpgradeMapActivity(agentAutoMaps)
@@ -239,10 +245,16 @@ func (l *logic) MemberAutoClassifyChild(ctx workflow.Context, company *users.Com
 	if err := workflow.ExecuteActivity(ctx, l.ListMemberAutoMapsActivity, company.User.Id).Get(ctx, &memberAutoMaps); err != nil {
 		return err
 	}
+	if len(memberAutoMaps) == 0 {
+		return nil
+	}
 	// list member auto strategies
 	var memberStrategies []*userGroup.MemberBankTypeAutoStrategy
 	if err := workflow.ExecuteActivity(ctx, l.ListMemberAutoStrategiesActivity, company.User.Id).Get(ctx, &memberStrategies); err != nil {
 		return err
+	}
+	if len(memberStrategies) == 0 {
+		return nil
 	}
 	// build member map
 	memberUpgradeMap := l.BuildMemberUpgradeMapActivity(memberAutoMaps)
