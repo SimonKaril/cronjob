@@ -177,29 +177,47 @@ type classifyParams struct {
 	userInfoMap  map[int64]userInfo
 }
 
+// tryUpgrade 升级判断：达标则写入目标并返回true
+func (l *logic) tryUpgrade(info *userInfo, upgrade map[UpgradeMapKey]UpgradeMapItem) bool {
+	key := UpgradeMapKey{SourceConfigId: info.currentConfigId, SourceType: info.currentConfigType}
+	item, ok := upgrade[key]
+	if !ok {
+		return false
+	}
+	if info.RollingDepositAmount.GreaterThanOrEqual(item.ThresholdAmount) {
+		info.targetConfigId = item.TargetConfigId
+		info.targetConfigType = item.TargetType
+		return true
+	}
+	return false
+}
+
+// tryDowngrade 降级判断：未达标则写入目标并返回true
+func (l *logic) tryDowngrade(info *userInfo, downgrade map[DowngradeMapKey]DowngradeMapItem) bool {
+	key := DowngradeMapKey{SourceConfigId: info.currentConfigId, SourceType: info.currentConfigType}
+	item, ok := downgrade[key]
+	if !ok {
+		return false
+	}
+	if info.RollingDepositAmount.LessThan(item.ThresholdAmount) {
+		info.targetConfigId = item.TargetConfigId
+		info.targetConfigType = item.TargetType
+		return true
+	}
+	return false
+}
+
 // ClassifyUsersActivity 对一批用户做升级/降级判定与落地（升级优先；无命中保持不变）
 func (l *logic) ClassifyUsersActivity(ctx context.Context, params *classifyParams) (map[int64]userInfo, error) {
 	upgradeMap, downgradeMap := params.upgradeMap, params.downgradeMap
 	userInfoMap := params.userInfoMap
-	for userId, info := range userInfoMap {
-		upgradeKey := UpgradeMapKey{SourceConfigId: info.currentConfigId, SourceType: info.currentConfigType}
-		upgradeMap, ok := upgradeMap[upgradeKey]
-		if !ok {
+	for userId, v := range userInfoMap {
+		info := v
+		if l.tryUpgrade(&info, upgradeMap) {
+			userInfoMap[userId] = info
 			continue
 		}
-		if info.RollingDepositAmount.GreaterThan(upgradeMap.ThresholdAmount) {
-			info.targetConfigId = upgradeMap.TargetConfigId
-			info.targetConfigType = upgradeMap.TargetType
-		}
-		downgradeKey := DowngradeMapKey{SourceConfigId: info.currentConfigId, SourceType: info.currentConfigType}
-		downgradeMap, ok := downgradeMap[downgradeKey]
-		if !ok {
-			continue
-		}
-		if info.RollingDepositAmount.LessThan(downgradeMap.ThresholdAmount) {
-			info.targetConfigId = downgradeMap.TargetConfigId
-			info.targetConfigType = downgradeMap.TargetType
-		}
+		_ = l.tryDowngrade(&info, downgradeMap)
 		userInfoMap[userId] = info
 	}
 	return userInfoMap, nil
