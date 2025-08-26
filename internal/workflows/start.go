@@ -11,6 +11,7 @@ import (
 	"git.168tzi.com/cash/cronjob/internal/svc"
 	"git.168tzi.com/cash/cronjob/internal/workflows/agent"
 	"git.168tzi.com/cash/cronjob/internal/workflows/balanceReset"
+	"git.168tzi.com/cash/cronjob/internal/workflows/bankType"
 	"git.168tzi.com/cash/cronjob/internal/workflows/clearGuest"
 	"git.168tzi.com/cash/cronjob/internal/workflows/memberVip"
 	"git.168tzi.com/cash/cronjob/internal/workflows/usersRebate"
@@ -110,5 +111,15 @@ func ClearGuestTask(ctx *svc.ServiceContext) {
 	if err := l.StartClearGuestWorkflow(); err != nil {
 		logx.Severef("StartClearGuestWorkflow occur error: %v", err)
 		panic(err)
+	}
+}
+
+func BankTypeTask(ctx *svc.ServiceContext) {
+	l := bankType.NewLogic(ctx)
+	for tz := range utils.AvailableTimezone {
+		if err := l.StartAutoClassifyWorkflow(tz); err != nil {
+			logx.Severef("StartAutoClassifyWorkflow occur error: %v", err)
+			panic(err)
+		}
 	}
 }

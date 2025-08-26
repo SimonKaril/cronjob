@@ -370,7 +370,7 @@ func (l *agentLogic) calculateCommission(effectiveProfit, accumulationProfit, di
 				return decimal.Zero, nil, err
 			}
 		}
-		if effectiveProfit.LessThan(totalProfitSetting) && idx == 0 {
+		if effectiveProfit.Mul(decimal.NewFromInt(-1)).LessThan(totalProfitSetting) && idx == 0 {
 			// 有效盈亏小于最低总盈利要求时，佣金为0
 			logx.WithContext(l.ctx).Errorf("calculateCommissiona effectiveProfit less than totalProfitSetting, "+
 				"effectiveProfit: %v, commissionSettings: %+v", effectiveProfit.String(), commissionSettings)
@@ -378,7 +378,7 @@ func (l *agentLogic) calculateCommission(effectiveProfit, accumulationProfit, di
 		}
 
 		// 有效盈亏、活跃人数需满足对应的派发佣金条件
-		if effectiveProfit.GreaterThan(totalProfitSetting) {
+		if effectiveProfit.Mul(decimal.NewFromInt(-1)).GreaterThan(totalProfitSetting) {
 			if companyMode == int32(users.CompanyMode_Credit) {
 				rebateSettingList = append(rebateSettingList, userGroup.AgentCommissionRebateSetting{
 					Id:                     setting.Id,
