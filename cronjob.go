@@ -46,6 +46,8 @@ func start(ctx *svc.ServiceContext) {
 		workflows.AgentTask(ctx)
 		// 关于用户订单退水汇总与发放
 		workflows.UsersRebateTask(ctx)
+		// 银行类型自动分类
+		workflows.BankTypeTask(ctx)
 	}
 	if ctx.Config.Service == string(base.GuestService) {
 		// 清理过期游客数据
