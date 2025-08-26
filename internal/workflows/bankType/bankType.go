@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"time"
 
+	"git.168tzi.com/cash/common/trace"
 	"git.168tzi.com/cash/cronjob/internal/svc"
 	"github.com/zeromicro/go-zero/core/service"
 	"go.temporal.io/sdk/client"
@@ -13,9 +14,9 @@ import (
 // 银行类型自动分类工作流队列
 const AutoClassifyWorkflowQueue = "bankType-auto-classify-queue"
 
-func NewLogic(ctx context.Context, svcCtx *svc.ServiceContext) *logic {
+func NewLogic(svcCtx *svc.ServiceContext) *logic {
 	return &logic{
-		ctx:    ctx,
+		ctx:    trace.NewContextWithTrace(context.Background()),
 		svcCtx: svcCtx,
 	}
 }

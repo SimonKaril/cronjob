@@ -5,6 +5,7 @@ import (
 	"git.168tzi.com/cash/cronjob/internal/svc"
 	"git.168tzi.com/cash/cronjob/internal/workflows/agent"
 	"git.168tzi.com/cash/cronjob/internal/workflows/balanceReset"
+	"git.168tzi.com/cash/cronjob/internal/workflows/bankType"
 	"git.168tzi.com/cash/cronjob/internal/workflows/clearGuest"
 	"git.168tzi.com/cash/cronjob/internal/workflows/memberVip"
 	"git.168tzi.com/cash/cronjob/internal/workflows/usersRebate"
@@ -105,6 +106,25 @@ func NewWorkers(ctx *svc.ServiceContext) {
 	clearGuestWorker.RegisterActivity(clearGuestLogic.DeleteGuestBetDetail)
 
 	// 其他任务可继续添加
+
+	bankTypeLogic := bankType.NewLogic(ctx)
+	bankTypeWorker := worker.New(ctx.TemporalCli, bankType.AutoClassifyWorkflowQueue, worker.Options{})
+
+	bankTypeWorker.RegisterWorkflow(bankTypeLogic.AutoClassifyWorkflow)
+	bankTypeWorker.RegisterWorkflow(bankTypeLogic.AgentAutoClassifyChild)
+	bankTypeWorker.RegisterWorkflow(bankTypeLogic.MemberAutoClassifyChild)
+
+	bankTypeWorker.RegisterActivity(bankTypeLogic.ListCompaniesActivity)
+	bankTypeWorker.RegisterActivity(bankTypeLogic.ListMemberBankTypePageActivity)
+	bankTypeWorker.RegisterActivity(bankTypeLogic.ListAgentBankTypePageActivity)
+	bankTypeWorker.RegisterActivity(bankTypeLogic.ListMemberAutoMapsActivity)
+	bankTypeWorker.RegisterActivity(bankTypeLogic.ListAgentAutoMapsActivity)
+	bankTypeWorker.RegisterActivity(bankTypeLogic.ListMemberAutoStrategiesActivity)
+	bankTypeWorker.RegisterActivity(bankTypeLogic.ListAgentAutoStrategiesActivity)
+	bankTypeWorker.RegisterActivity(bankTypeLogic.SumDepositRangeActivity)
+	bankTypeWorker.RegisterActivity(bankTypeLogic.PersistRollingActivity)
+	bankTypeWorker.RegisterActivity(bankTypeLogic.ClassifyUsersActivity)
+
 	if ctx.Config.Service == string(base.FormalService) {
 		workers = append(workers, levelChangeWorker)
 		workers = append(workers, promotionBonusWorker)
@@ -114,6 +134,7 @@ func NewWorkers(ctx *svc.ServiceContext) {
 		workers = append(workers, balanceResetWorker)
 		workers = append(workers, usersRebateWorker)
 		workers = append(workers, agentWorker)
+		workers = append(workers, bankTypeWorker)
 	}
 	if ctx.Config.Service == string(base.GuestService) {
 		workers = append(workers, clearGuestWorker)
