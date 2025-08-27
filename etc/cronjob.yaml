@@ -50,12 +50,6 @@ Log:
   Encoding: json
   KeepDays: 7
 
-MysqlConfig:
-  DataSource:
-    - "root:tRyf6U58C1EI@tcp(localhost:3306)/cash_sys?charset=utf8mb4&parseTime=true"
-  MaxIdleConns: 1000
-  MaxOpenConns: 1000
-  MaxLifeTime: 1000
 
 UsersRpc:
   Etcd:
