@@ -25,7 +25,6 @@ func (l *logic) StartAutoClassifyWorkflow(timezone string) error {
 		Action: &client.ScheduleWorkflowAction{
 			TaskQueue:                AutoClassifyWorkflowQueue,
 			Workflow:                 l.AutoClassifyWorkflow,
-			ID:                       fmt.Sprintf("%s-%d", AutoClassifyWorkflowQueue, l.now),
 			Args:                     []interface{}{timezone},
 			WorkflowExecutionTimeout: time.Minute * 60,
 			WorkflowTaskTimeout:      time.Minute * 5,
@@ -175,21 +174,6 @@ func (l *logic) accumulateAmounts(ctx workflow.Context, currency string, amountA
 	return nil
 }
 
-// classifyAndPersist 分类并发布
-func (l *logic) classifyAndPersist(ctx workflow.Context, upgradeMap map[UpgradeMapKey]UpgradeMapItem, downgradeMap map[DowngradeMapKey]DowngradeMapItem, userInfoMap map[int64]userInfo) error {
-	params := &classifyParams{userInfoMap: userInfoMap, upgradeMap: upgradeMap, downgradeMap: downgradeMap}
-	var classified map[int64]userInfo
-	if err := workflow.ExecuteActivity(ctx, l.ClassifyUsersActivity, params).Get(ctx, &classified); err != nil {
-		return err
-	}
-	for _, info := range classified {
-		if err := workflow.ExecuteActivity(ctx, l.PersistRollingActivity, &info).Get(ctx, nil); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
 // AgentAutoClassifyChild 代理子工作流
 func (l *logic) AgentAutoClassifyChild(ctx workflow.Context, company *users.Company, currency string) error {
 	ctx = workflow.WithActivityOptions(ctx, temporal.DefaultActivityOptions())
@@ -226,7 +210,7 @@ func (l *logic) AgentAutoClassifyChild(ctx workflow.Context, company *users.Comp
 		if err := l.accumulateAmounts(ctx, currency, amountAddMap, amountSubMap, userInfoMap); err != nil {
 			return err
 		}
-		if err := l.classifyAndPersist(ctx, agentUpgradeMap, agentDowngradeMap, userInfoMap); err != nil {
+		if err := workflow.ExecuteActivity(ctx, l.ClassifyAndPersistActivity, agentUpgradeMap, agentDowngradeMap, userInfoMap).Get(ctx, nil); err != nil {
 			return err
 		}
 		if int32(len(items)) < pageSize {
@@ -273,7 +257,7 @@ func (l *logic) MemberAutoClassifyChild(ctx workflow.Context, company *users.Com
 		if err := l.accumulateAmounts(ctx, currency, amountAddMap, amountSubMap, userInfoMap); err != nil {
 			return err
 		}
-		if err := l.classifyAndPersist(ctx, memberUpgradeMap, memberDowngradeMap, userInfoMap); err != nil {
+		if err := workflow.ExecuteActivity(ctx, l.ClassifyAndPersistActivity, memberUpgradeMap, memberDowngradeMap, userInfoMap).Get(ctx, nil); err != nil {
 			return err
 		}
 		if int32(len(items)) < pageSize {
