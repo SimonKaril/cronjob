@@ -4,6 +4,8 @@ go 1.23.0
 
 toolchain go1.23.6
 
+replace git.168tzi.com/cash/common => ../common
+
 require (
 	git.168tzi.com/cash/common v1.1.132-0.20250826081838-7a0dcf5caf4c
 	github.com/pkg/errors v0.9.1
