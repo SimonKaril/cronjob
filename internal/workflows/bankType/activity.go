@@ -144,33 +144,6 @@ type userInfo struct {
 	lastCalcDate         int64
 }
 
-// PersistRollingActivity 统一持久化滚动窗口（首日/每日皆用）
-func (l *logic) PersistRollingActivity(ctx context.Context, info *userInfo) error {
-	logx.WithContext(l.ctx).Infof("PersistRollingActivity req(%+v)", info)
-	if info.currentConfigId == info.targetConfigId {
-		return nil
-	}
-	req := &userGroup.PublishBankTypeClassifyRequest{
-		UserType:             info.userType,
-		UserId:               info.userId,
-		CurrentConfigId:      info.currentConfigId,
-		CurrentConfigType:    info.currentConfigType,
-		TargetConfigId:       info.targetConfigId,
-		TargetConfigType:     info.targetConfigType,
-		AssignSource:         info.assignSource,
-		RollingDepositAmount: info.RollingDepositAmount.String(),
-		RollingLastCalcDate:  info.lastCalcDate,
-	}
-	resp, err := l.svcCtx.RpcCli.BankTypeRpcClient().PublishBankTypeClassify(l.ctx, req)
-	if err != nil {
-		return err
-	}
-	if resp.BaseResp.Code != svcErr.Success {
-		return errors.New(resp.BaseResp.Message)
-	}
-	return nil
-}
-
 type classifyParams struct {
 	upgradeMap   map[UpgradeMapKey]UpgradeMapItem
 	downgradeMap map[DowngradeMapKey]DowngradeMapItem
@@ -207,8 +180,20 @@ func (l *logic) tryDowngrade(info *userInfo, downgrade map[DowngradeMapKey]Downg
 	return false
 }
 
-// ClassifyUsersActivity 对一批用户做升级/降级判定与落地（升级优先；无命中保持不变）
-func (l *logic) ClassifyUsersActivity(ctx context.Context, params *classifyParams) (map[int64]userInfo, error) {
+// ClassifyAndPersistActivity 分类并发布
+func (l *logic) ClassifyAndPersistActivity(ctx context.Context, upgradeMap map[UpgradeMapKey]UpgradeMapItem, downgradeMap map[DowngradeMapKey]DowngradeMapItem, userInfoMap map[int64]userInfo) error {
+	params := &classifyParams{userInfoMap: userInfoMap, upgradeMap: upgradeMap, downgradeMap: downgradeMap}
+	classified := l.classifyUsers(params)
+	for _, info := range classified {
+		if err := l.persistRolling(context.TODO(), &info); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// classifyUsers 对一批用户做升级/降级判定与落地（升级优先；无命中保持不变）
+func (l *logic) classifyUsers(params *classifyParams) map[int64]userInfo {
 	upgradeMap, downgradeMap := params.upgradeMap, params.downgradeMap
 	userInfoMap := params.userInfoMap
 	for userId, v := range userInfoMap {
@@ -220,7 +205,34 @@ func (l *logic) ClassifyUsersActivity(ctx context.Context, params *classifyParam
 		_ = l.tryDowngrade(&info, downgradeMap)
 		userInfoMap[userId] = info
 	}
-	return userInfoMap, nil
+	return userInfoMap
+}
+
+// persistRolling 统一持久化滚动窗口（首日/每日皆用）
+func (l *logic) persistRolling(ctx context.Context, info *userInfo) error {
+	logx.WithContext(l.ctx).Infof("persistRolling req(%+v)", info)
+	if info.currentConfigId == info.targetConfigId {
+		return nil
+	}
+	req := &userGroup.PublishBankTypeClassifyRequest{
+		UserType:             info.userType,
+		UserId:               info.userId,
+		CurrentConfigId:      info.currentConfigId,
+		CurrentConfigType:    info.currentConfigType,
+		TargetConfigId:       info.targetConfigId,
+		TargetConfigType:     info.targetConfigType,
+		AssignSource:         info.assignSource,
+		RollingDepositAmount: info.RollingDepositAmount.String(),
+		RollingLastCalcDate:  info.lastCalcDate,
+	}
+	resp, err := l.svcCtx.RpcCli.BankTypeRpcClient().PublishBankTypeClassify(ctx, req)
+	if err != nil {
+		return err
+	}
+	if resp.BaseResp.Code != svcErr.Success {
+		return errors.New(resp.BaseResp.Message)
+	}
+	return nil
 }
 
 // ---------- 升级/降级映射构造 ----------
