@@ -4,8 +4,6 @@ go 1.23.0
 
 toolchain go1.23.6
 
-replace git.168tzi.com/cash/common => ../common
-
 require (
 	git.168tzi.com/cash/common v1.1.132-0.20250826081838-7a0dcf5caf4c
 	github.com/pkg/errors v0.9.1
@@ -14,7 +12,6 @@ require (
 	github.com/zeromicro/go-zero v1.7.2
 	go.temporal.io/api v1.46.0
 	go.temporal.io/sdk v1.34.0
-	gorm.io/gorm v1.30.0
 )
 
 require (
@@ -127,7 +124,8 @@ require (
 	gopkg.in/yaml.v3 v3.0.1 // indirect
 	gorm.io/datatypes v1.2.6 // indirect
 	gorm.io/driver/mysql v1.5.7 // indirect
-	gorm.io/plugin/opentelemetry v0.1.7 // indirect
+	gorm.io/driver/sqlite v1.5.0 // indirect
+	gorm.io/gorm v1.30.0 // indirect
 	k8s.io/api v0.29.3 // indirect
 	k8s.io/apimachinery v0.29.4 // indirect
 	k8s.io/client-go v0.29.3 // indirect
