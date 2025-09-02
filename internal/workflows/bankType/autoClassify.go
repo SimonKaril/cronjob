@@ -25,7 +25,6 @@ func (l *logic) StartAutoClassifyWorkflow(timezone string) error {
 		Action: &client.ScheduleWorkflowAction{
 			TaskQueue:                AutoClassifyWorkflowQueue,
 			Workflow:                 l.AutoClassifyWorkflow,
-			ID:                       fmt.Sprintf("%s-%d", AutoClassifyWorkflowQueue, l.now),
 			Args:                     []interface{}{timezone},
 			WorkflowExecutionTimeout: time.Minute * 60,
 			WorkflowTaskTimeout:      time.Minute * 5,

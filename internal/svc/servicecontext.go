@@ -1,8 +1,13 @@
 package svc
 
 import (
+	"context"
+
 	"git.168tzi.com/cash/common/mq/kafka"
 	"git.168tzi.com/cash/common/plugin/mq/broker"
+	"git.168tzi.com/cash/common/protocol/system"
+	"git.168tzi.com/cash/common/svcErr"
+	"git.168tzi.com/cash/common/trace"
 	"git.168tzi.com/cash/cronjob/base"
 	"git.168tzi.com/cash/cronjob/internal/config"
 	"github.com/zeromicro/go-zero/core/logx"
@@ -14,6 +19,7 @@ type ServiceContext struct {
 	RpcCli      RpcClient
 	Kafka       broker.Broker
 	TemporalCli client.Client
+	Timezones   []string
 }
 
 func NewServiceContext(c config.Config) *ServiceContext {
@@ -34,6 +40,21 @@ func NewServiceContext(c config.Config) *ServiceContext {
 		panic(0)
 	}
 
+	rpcCli := newRpcClient(c)
+	// 获取时区
+	var timezones []string
+	timezonesResp, err := rpcCli.SystemRpcClient().ListTimezoneInfo(trace.NewContextWithTrace(context.Background()), &system.ListTimezoneInfoRequest{})
+	if err != nil || timezonesResp.BaseResp.Code != svcErr.Success {
+		logx.Severef("MemberVipTask ListTimezoneInfo error!  err(%+v)", err)
+		panic(err)
+	}
+
+	if len(timezonesResp.ListTimezoneInfo) > 0 {
+		for _, timezone := range timezonesResp.ListTimezoneInfo {
+			timezones = append(timezones, timezone.Timezone)
+		}
+	}
+
 	if c.Service == "" {
 		c.Service = string(base.FormalService)
 	}
@@ -41,7 +62,8 @@ func NewServiceContext(c config.Config) *ServiceContext {
 	return &ServiceContext{
 		Config:      c,
 		Kafka:       bk,
-		RpcCli:      newRpcClient(c),
+		RpcCli:      rpcCli,
 		TemporalCli: temporalCli,
+		Timezones:   timezones,
 	}
 }
