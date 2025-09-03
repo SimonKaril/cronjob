@@ -44,6 +44,8 @@ func (l *logic) AutoClassifyWorkflow(ctx workflow.Context, timezone string) erro
 	logger.Info("AutoClassifyWorkflow start", "tz", timezone)
 	defer logger.Info("AutoClassifyWorkflow end", "tz", timezone)
 	l.dayStart = l.dayStartTime(timezone, workflow.Now(ctx))
+	l.now = workflow.Now(ctx).UnixMilli()
+
 	ctx = workflow.WithActivityOptions(ctx, temporal.DefaultActivityOptions())
 	ctx = workflow.WithChildOptions(ctx, temporal.DefaultChildWorkflowOptions())
 
@@ -74,7 +76,6 @@ func (l *logic) AutoClassifyWorkflow(ctx workflow.Context, timezone string) erro
 
 const (
 	pageSize = int32(1000)
-	period   = 180 * 24 * 60 * 60 * 1000 // 180天的毫秒数
 )
 
 type timeRange = [2]int64
@@ -318,72 +319,4 @@ func buildClassifyRule(upgradeMap map[ClassifyMapKey]ClassifyMapItem, downgradeM
 		downgradeRules = append(downgradeRules, ClassifyRule{Key: k, Item: v})
 	}
 	return upgradeRules, downgradeRules
-}
-
-// buildUserInfoAgent 构造用户基线与滑动窗口
-func buildUserInfoAgent(items []*userGroup.AgentBankTypeWithConfig, dayStart int64) (map[int64]userInfo, map[timeRange][]int64, map[timeRange][]int64) {
-	amountAddMap, amountSubMap := make(map[timeRange][]int64), make(map[timeRange][]int64)
-	userInfoMap := make(map[int64]userInfo)
-	for _, it := range items {
-		userInfoMap[it.AgentBankType.UserId] = userInfo{
-			userId:               it.AgentBankType.UserId,
-			RollingDepositAmount: decimal.RequireFromString(it.AgentBankType.RollingDepositAmount),
-			lastCalcDate:         dayStart,
-			userType:             int32(users.UserType_UserTypeAgent),
-			currentConfigId:      it.AgentBankType.CurrentConfigId,
-			currentConfigType:    it.AgentBankType.CurrentType,
-			targetConfigId:       it.AgentBankType.CurrentConfigId,
-			targetConfigType:     it.AgentBankType.CurrentType,
-			assignSource:         int32(userGroup.BankTypeAssignSource_BankTypeAssignSourceSystem),
-		}
-		if it.AgentBankType.RollingLastCalcDate == 0 { // 初始化
-			key := timeRange{dayStart - period, dayStart}
-			amountAddMap[key] = append(amountAddMap[key], it.AgentBankType.UserId)
-		} else { // 增量
-			key := timeRange{it.AgentBankType.RollingLastCalcDate, dayStart}
-			amountAddMap[key] = append(amountAddMap[key], it.AgentBankType.UserId)
-			diff := dayStart - it.AgentBankType.RollingLastCalcDate
-			start := it.AgentBankType.RollingLastCalcDate - period
-			end := start + diff
-			if end > it.AgentBankType.CreateTime { // 减量
-				subKey := timeRange{start, end}
-				amountSubMap[subKey] = append(amountSubMap[subKey], it.AgentBankType.UserId)
-			}
-		}
-	}
-	return userInfoMap, amountAddMap, amountSubMap
-}
-
-// buildUserInfoMember 构造用户基线与滑动窗口
-func buildUserInfoMember(items []*userGroup.MemberBankTypeWithConfig, dayStart int64) (map[int64]userInfo, map[timeRange][]int64, map[timeRange][]int64) {
-	amountAddMap, amountSubMap := make(map[timeRange][]int64), make(map[timeRange][]int64)
-	userInfoMap := make(map[int64]userInfo)
-	for _, it := range items {
-		userInfoMap[it.MemberBankType.UserId] = userInfo{
-			userId:               it.MemberBankType.UserId,
-			RollingDepositAmount: decimal.RequireFromString(it.MemberBankType.RollingDepositAmount),
-			lastCalcDate:         dayStart,
-			userType:             int32(users.UserType_UserTypeMember),
-			currentConfigId:      it.MemberBankType.CurrentConfigId,
-			currentConfigType:    it.MemberBankType.CurrentType,
-			targetConfigId:       it.MemberBankType.CurrentConfigId,
-			targetConfigType:     it.MemberBankType.CurrentType,
-			assignSource:         int32(userGroup.BankTypeAssignSource_BankTypeAssignSourceSystem),
-		}
-		if it.MemberBankType.RollingLastCalcDate == 0 { // 初始化
-			key := timeRange{dayStart - period, dayStart}
-			amountAddMap[key] = append(amountAddMap[key], it.MemberBankType.UserId)
-		} else { // 增量
-			key := timeRange{it.MemberBankType.RollingLastCalcDate, dayStart}
-			amountAddMap[key] = append(amountAddMap[key], it.MemberBankType.UserId)
-			diff := dayStart - it.MemberBankType.RollingLastCalcDate
-			start := it.MemberBankType.RollingLastCalcDate - period
-			end := start + diff
-			if end > it.MemberBankType.CreateTime { // 减量
-				subKey := timeRange{start, end}
-				amountSubMap[subKey] = append(amountSubMap[subKey], it.MemberBankType.UserId)
-			}
-		}
-	}
-	return userInfoMap, amountAddMap, amountSubMap
 }
