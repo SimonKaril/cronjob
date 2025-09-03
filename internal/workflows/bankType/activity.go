@@ -8,6 +8,7 @@ import (
 	"git.168tzi.com/cash/common/protocol/userGroup"
 	"git.168tzi.com/cash/common/protocol/users"
 	"git.168tzi.com/cash/common/svcErr"
+	"git.168tzi.com/cash/cronjob/internal/svc"
 	"github.com/shopspring/decimal"
 	"github.com/zeromicro/go-zero/core/logx"
 )
@@ -132,6 +133,26 @@ func (l *logic) SumDepositRangeActivity(ctx context.Context, userIds []int64, cu
 	return res, nil
 }
 
+// ---------- 升级/降级映射构造 ----------
+
+type ClassifyMapKey struct {
+	SourceConfigId int64
+	SourceType     string
+}
+
+type ClassifyMapItem struct {
+	TargetConfigId  int64
+	TargetType      string
+	ThresholdAmount decimal.Decimal
+	StrategyOrder   int32
+}
+
+// 用于跨 Temporal 边界传输的可 JSON 序列化结构(map转成slice)
+type ClassifyRule struct {
+	Key  ClassifyMapKey
+	Item ClassifyMapItem
+}
+
 type userInfo struct {
 	userType             int32
 	userId               int64
@@ -144,15 +165,35 @@ type userInfo struct {
 	lastCalcDate         int64
 }
 
-type classifyParams struct {
-	upgradeMap   map[UpgradeMapKey]UpgradeMapItem
-	downgradeMap map[DowngradeMapKey]DowngradeMapItem
-	userInfoMap  map[int64]userInfo
+// ClassifyAndPersistActivity 分类并发布（使用可 JSON 序列化的活动入参）
+func (l *logic) ClassifyAndPersistActivity(ctx context.Context, upgradeRules []ClassifyRule, downgradeRules []ClassifyRule, userInfoMap map[int64]userInfo) error {
+	// 在 Activity 内部重建查找用的 map，避免在参数中使用不可编码的 map key
+	upgradeMap := make(map[ClassifyMapKey]ClassifyMapItem, len(upgradeRules))
+	for _, r := range upgradeRules {
+		key := ClassifyMapKey{SourceConfigId: r.Key.SourceConfigId, SourceType: r.Key.SourceType}
+		upgradeMap[key] = r.Item
+	}
+	downgradeMap := make(map[ClassifyMapKey]ClassifyMapItem, len(downgradeRules))
+	for _, r := range downgradeRules {
+		key := ClassifyMapKey{SourceConfigId: r.Key.SourceConfigId, SourceType: r.Key.SourceType}
+		downgradeMap[key] = r.Item
+	}
+
+	// 执行分类并持久化
+	for _, info := range userInfoMap {
+		if !tryUpgrade(&info, upgradeMap) {
+			_ = tryDowngrade(&info, downgradeMap)
+		}
+		if err := persistRolling(context.TODO(), &l.svcCtx.RpcCli, &info); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // tryUpgrade 升级判断：达标则写入目标并返回true
-func (l *logic) tryUpgrade(info *userInfo, upgrade map[UpgradeMapKey]UpgradeMapItem) bool {
-	key := UpgradeMapKey{SourceConfigId: info.currentConfigId, SourceType: info.currentConfigType}
+func tryUpgrade(info *userInfo, upgrade map[ClassifyMapKey]ClassifyMapItem) bool {
+	key := ClassifyMapKey{SourceConfigId: info.currentConfigId, SourceType: info.currentConfigType}
 	item, ok := upgrade[key]
 	if !ok {
 		return false
@@ -166,8 +207,8 @@ func (l *logic) tryUpgrade(info *userInfo, upgrade map[UpgradeMapKey]UpgradeMapI
 }
 
 // tryDowngrade 降级判断：未达标则写入目标并返回true
-func (l *logic) tryDowngrade(info *userInfo, downgrade map[DowngradeMapKey]DowngradeMapItem) bool {
-	key := DowngradeMapKey{SourceConfigId: info.currentConfigId, SourceType: info.currentConfigType}
+func tryDowngrade(info *userInfo, downgrade map[ClassifyMapKey]ClassifyMapItem) bool {
+	key := ClassifyMapKey{SourceConfigId: info.currentConfigId, SourceType: info.currentConfigType}
 	item, ok := downgrade[key]
 	if !ok {
 		return false
@@ -180,37 +221,9 @@ func (l *logic) tryDowngrade(info *userInfo, downgrade map[DowngradeMapKey]Downg
 	return false
 }
 
-// ClassifyAndPersistActivity 分类并发布
-func (l *logic) ClassifyAndPersistActivity(ctx context.Context, upgradeMap map[UpgradeMapKey]UpgradeMapItem, downgradeMap map[DowngradeMapKey]DowngradeMapItem, userInfoMap map[int64]userInfo) error {
-	params := &classifyParams{userInfoMap: userInfoMap, upgradeMap: upgradeMap, downgradeMap: downgradeMap}
-	classified := l.classifyUsers(params)
-	for _, info := range classified {
-		if err := l.persistRolling(context.TODO(), &info); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// classifyUsers 对一批用户做升级/降级判定与落地（升级优先；无命中保持不变）
-func (l *logic) classifyUsers(params *classifyParams) map[int64]userInfo {
-	upgradeMap, downgradeMap := params.upgradeMap, params.downgradeMap
-	userInfoMap := params.userInfoMap
-	for userId, v := range userInfoMap {
-		info := v
-		if l.tryUpgrade(&info, upgradeMap) {
-			userInfoMap[userId] = info
-			continue
-		}
-		_ = l.tryDowngrade(&info, downgradeMap)
-		userInfoMap[userId] = info
-	}
-	return userInfoMap
-}
-
 // persistRolling 统一持久化滚动窗口（首日/每日皆用）
-func (l *logic) persistRolling(ctx context.Context, info *userInfo) error {
-	logx.WithContext(l.ctx).Infof("persistRolling req(%+v)", info)
+func persistRolling(ctx context.Context, rpcCli *svc.RpcClient, info *userInfo) error {
+	logx.WithContext(ctx).Infof("persistRolling req(%+v)", info)
 	if info.currentConfigId == info.targetConfigId {
 		return nil
 	}
@@ -225,7 +238,7 @@ func (l *logic) persistRolling(ctx context.Context, info *userInfo) error {
 		RollingDepositAmount: info.RollingDepositAmount.String(),
 		RollingLastCalcDate:  info.lastCalcDate,
 	}
-	resp, err := l.svcCtx.RpcCli.BankTypeRpcClient().PublishBankTypeClassify(ctx, req)
+	resp, err := rpcCli.BankTypeRpcClient().PublishBankTypeClassify(ctx, req)
 	if err != nil {
 		return err
 	}
@@ -233,146 +246,4 @@ func (l *logic) persistRolling(ctx context.Context, info *userInfo) error {
 		return errors.New(resp.BaseResp.Message)
 	}
 	return nil
-}
-
-// ---------- 升级/降级映射构造 ----------
-
-type UpgradeMapKey struct {
-	SourceConfigId int64
-	SourceType     string
-}
-
-type UpgradeMapItem struct {
-	TargetConfigId  int64
-	TargetType      string
-	ThresholdAmount decimal.Decimal
-	StrategyOrder   int32
-}
-
-type DowngradeMapKey struct {
-	SourceConfigId int64
-	SourceType     string
-}
-
-type DowngradeMapItem struct {
-	TargetConfigId  int64
-	TargetType      string
-	ThresholdAmount decimal.Decimal
-	StrategyId      int64
-	StrategyOrder   int32
-}
-
-// BuildMemberUpgradeMapActivity 基于 AutoMap 构造：source(key)->候选目标(取strategy_order最小者)
-func (l *logic) BuildMemberUpgradeMapActivity(items []*userGroup.MemberBankTypeAutoMap) map[UpgradeMapKey]UpgradeMapItem {
-	m := make(map[UpgradeMapKey]UpgradeMapItem)
-	for _, it := range items {
-		key := UpgradeMapKey{SourceConfigId: it.SourceConfigId, SourceType: it.SourceType}
-		if old, ok := m[key]; !ok || it.StrategyOrder < old.StrategyOrder {
-			newItem := UpgradeMapItem{
-				TargetConfigId:  it.TargetConfigId,
-				TargetType:      it.TargetType,
-				ThresholdAmount: decimal.RequireFromString(it.ThresholdAmount),
-				StrategyOrder:   it.StrategyOrder,
-			}
-			m[key] = newItem
-		}
-	}
-	return m
-}
-
-// BuildAgentUpgradeMapActivity 基于 AutoMap 构造：source(key)->候选目标(取strategy_order最小者)
-func (l *logic) BuildAgentUpgradeMapActivity(items []*userGroup.AgentBankTypeAutoMap) map[UpgradeMapKey]UpgradeMapItem {
-	m := make(map[UpgradeMapKey]UpgradeMapItem)
-	for _, it := range items {
-		key := UpgradeMapKey{SourceConfigId: it.SourceConfigId, SourceType: it.SourceType}
-		if old, ok := m[key]; !ok || it.StrategyOrder < old.StrategyOrder {
-			newItem := UpgradeMapItem{
-				TargetConfigId:  it.TargetConfigId,
-				TargetType:      it.TargetType,
-				ThresholdAmount: decimal.RequireFromString(it.ThresholdAmount),
-				StrategyOrder:   it.StrategyOrder,
-			}
-			m[key] = newItem
-		}
-	}
-	return m
-}
-
-// BuildMemberDowngradeMapActivity 基于策略构造：source(key)->候选目标(取strategy_order最小者)
-// 需要采用双循环
-func (l *logic) BuildMemberDowngradeMapActivity(strats []*userGroup.MemberBankTypeAutoStrategy) map[DowngradeMapKey]DowngradeMapItem {
-	m := make(map[DowngradeMapKey]DowngradeMapItem)
-	// 先构造基础索引
-	for _, s := range strats {
-		if s == nil {
-			continue
-		}
-		key := DowngradeMapKey{SourceConfigId: s.TargetConfigId, SourceType: s.TargetType}
-		if _, ok := m[key]; !ok || s.StrategyOrder < m[key].StrategyOrder {
-			m[key] = DowngradeMapItem{
-				TargetConfigId:  s.TargetConfigId,
-				TargetType:      s.TargetType,
-				ThresholdAmount: decimal.RequireFromString(s.ThresholdAmount),
-				StrategyId:      s.Id,
-				StrategyOrder:   s.StrategyOrder,
-			}
-		}
-		// 找前一个策略（降级）
-		for _, ts := range strats {
-			if ts == nil || ts.Status != userGroup.BankTypeStatus_BankTypeEnabled || ts.TargetConfigId != s.TargetConfigId {
-				continue
-			}
-			if ts.StrategyOrder == m[key].StrategyOrder-1 {
-				item := DowngradeMapItem{
-					TargetConfigId:  ts.TargetConfigId,
-					TargetType:      ts.TargetType,
-					ThresholdAmount: m[key].ThresholdAmount,
-					StrategyId:      ts.Id,
-					StrategyOrder:   ts.StrategyOrder,
-				}
-				m[key] = item
-				break
-			}
-		}
-	}
-	return m
-}
-
-// BuildAgentDowngradeMapActivity 同上（代理）
-func (l *logic) BuildAgentDowngradeMapActivity(strats []*userGroup.AgentBankTypeAutoStrategy) map[DowngradeMapKey]DowngradeMapItem {
-	m := make(map[DowngradeMapKey]DowngradeMapItem)
-	// 先构造基础索引
-	for _, s := range strats {
-		if s == nil {
-			continue
-		}
-		key := DowngradeMapKey{SourceConfigId: s.TargetConfigId, SourceType: s.TargetType}
-		if _, ok := m[key]; !ok || s.StrategyOrder < m[key].StrategyOrder {
-			m[key] = DowngradeMapItem{
-				TargetConfigId:  s.TargetConfigId,
-				TargetType:      s.TargetType,
-				ThresholdAmount: decimal.RequireFromString(s.ThresholdAmount),
-				StrategyId:      s.Id,
-				StrategyOrder:   s.StrategyOrder,
-			}
-		}
-		// 找前一个策略（降级）
-		for _, ts := range strats {
-			if ts == nil || ts.Status != userGroup.BankTypeStatus_BankTypeEnabled || ts.TargetConfigId != s.TargetConfigId {
-				continue
-			}
-			if ts.StrategyOrder == m[key].StrategyOrder-1 {
-				item := DowngradeMapItem{
-					TargetConfigId:  ts.TargetConfigId,
-					TargetType:      ts.TargetType,
-					ThresholdAmount: m[key].ThresholdAmount,
-					StrategyId:      ts.Id,
-					StrategyOrder:   ts.StrategyOrder,
-				}
-				m[key] = item
-				break
-			}
-		}
-	}
-	return m
 }
