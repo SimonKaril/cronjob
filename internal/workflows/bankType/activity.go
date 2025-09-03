@@ -11,6 +11,7 @@ import (
 	"git.168tzi.com/cash/cronjob/internal/svc"
 	"github.com/shopspring/decimal"
 	"github.com/zeromicro/go-zero/core/logx"
+	"github.com/zeromicro/go-zero/core/service"
 	"go.temporal.io/sdk/activity"
 )
 
@@ -112,8 +113,32 @@ func (l *logic) ListAgentAutoStrategiesActivity(ctx context.Context, companyId i
 	return resp.Items, nil
 }
 
-// ---------- 升级/降级映射构造 ----------
+// 常量定义
+var (
+	period       = int64(180 * 24 * 60 * 60 * 1000) // 180天的毫秒数
+	skipInterval = int64(24 * 60 * 60 * 1000)       // 24小时毫秒数
 
+	testPeriod       = int64(20 * 60 * 1000) // 测试期间，20分钟毫秒数
+	testSkipInterval = int64(10 * 60 * 1000) // 测试期间，10分钟毫秒数
+)
+
+// 代码使用变量
+var (
+	per    int64 // 代码使用变量
+	skiInt int64 // 代码使用变量
+)
+
+func setPeriodAndSkipInterval(mode string) {
+	if mode == service.DevMode || mode == service.TestMode {
+		per = testPeriod
+		skiInt = testSkipInterval
+	} else {
+		per = period
+		skiInt = skipInterval
+	}
+}
+
+// ---------- 升级/降级映射构造 ----------
 type ClassifyMapKey struct {
 	SourceConfigId int64
 	SourceType     string
@@ -153,7 +178,8 @@ type ClassifyAndPersistAgentParams struct {
 
 // ClassifyAndPersistAgentActivity 代理银行类型分类并发布（使用可 JSON 序列化的活动入参）
 func (l *logic) ClassifyAndPersistAgentActivity(ctx context.Context, params ClassifyAndPersistAgentParams) error {
-	userInfoMap, amountAddMap, amountSubMap := buildUserInfoAgent(params.Items, l.dayStart)
+	setPeriodAndSkipInterval(l.svcCtx.Config.Mode)
+	userInfoMap, amountAddMap, amountSubMap := l.buildUserInfoAgent(params.Items, l.dayStart)
 	if err := l.accumulateAmountsWithHeartbeat(ctx, params.Currency, amountAddMap, amountSubMap, userInfoMap); err != nil {
 		return err
 	}
@@ -190,7 +216,8 @@ type ClassifyAndPersistMemberParams struct {
 
 // ClassifyAndPersistMemberActivity 会员银行类型分类并发布（使用可 JSON 序列化的活动入参）
 func (l *logic) ClassifyAndPersistMemberActivity(ctx context.Context, params ClassifyAndPersistMemberParams) error {
-	userInfoMap, amountAddMap, amountSubMap := buildUserInfoMember(params.Items, l.dayStart)
+	setPeriodAndSkipInterval(l.svcCtx.Config.Mode)
+	userInfoMap, amountAddMap, amountSubMap := l.buildUserInfoMember(params.Items, l.dayStart)
 	if err := l.accumulateAmountsWithHeartbeat(ctx, params.Currency, amountAddMap, amountSubMap, userInfoMap); err != nil {
 		return err
 	}
@@ -213,6 +240,87 @@ func (l *logic) ClassifyAndPersistMemberActivity(ctx context.Context, params Cla
 		}
 	}
 	return nil
+}
+
+// buildUserInfoAgent 构造用户基线与滑动窗口
+func (l *logic) buildUserInfoAgent(items []*userGroup.AgentBankTypeWithConfig, dayStart int64) (map[int64]userInfo, map[timeRange][]int64, map[timeRange][]int64) {
+	amountAddMap, amountSubMap := make(map[timeRange][]int64), make(map[timeRange][]int64)
+	userInfoMap := make(map[int64]userInfo)
+	for _, it := range items {
+		if l.isSkipClassification(it.AgentBankType.AssignSource, it.AgentBankType.UpdateTime) {
+			continue
+		}
+		userInfoMap[it.AgentBankType.UserId] = userInfo{
+			userId:               it.AgentBankType.UserId,
+			RollingDepositAmount: decimal.RequireFromString(it.AgentBankType.RollingDepositAmount),
+			lastCalcDate:         dayStart,
+			userType:             int32(users.UserType_UserTypeAgent),
+			currentConfigId:      it.AgentBankType.CurrentConfigId,
+			currentConfigType:    it.AgentBankType.CurrentType,
+			targetConfigId:       it.AgentBankType.CurrentConfigId,
+			targetConfigType:     it.AgentBankType.CurrentType,
+			assignSource:         int32(userGroup.BankTypeAssignSource_BankTypeAssignSourceSystem),
+		}
+		if it.AgentBankType.RollingLastCalcDate == 0 { // 初始化
+			key := timeRange{dayStart - per, dayStart}
+			amountAddMap[key] = append(amountAddMap[key], it.AgentBankType.UserId)
+		} else { // 增量
+			key := timeRange{it.AgentBankType.RollingLastCalcDate, dayStart}
+			amountAddMap[key] = append(amountAddMap[key], it.AgentBankType.UserId)
+			diff := dayStart - it.AgentBankType.RollingLastCalcDate
+			start := it.AgentBankType.RollingLastCalcDate - per
+			end := start + diff
+			if end > it.AgentBankType.CreateTime { // 减量
+				subKey := timeRange{start, end}
+				amountSubMap[subKey] = append(amountSubMap[subKey], it.AgentBankType.UserId)
+			}
+		}
+	}
+	return userInfoMap, amountAddMap, amountSubMap
+}
+
+// buildUserInfoMember 构造用户基线与滑动窗口
+func (l *logic) buildUserInfoMember(items []*userGroup.MemberBankTypeWithConfig, dayStart int64) (map[int64]userInfo, map[timeRange][]int64, map[timeRange][]int64) {
+	amountAddMap, amountSubMap := make(map[timeRange][]int64), make(map[timeRange][]int64)
+	userInfoMap := make(map[int64]userInfo)
+	for _, it := range items {
+		if l.isSkipClassification(it.MemberBankType.AssignSource, it.MemberBankType.UpdateTime) {
+			continue
+		}
+		userInfoMap[it.MemberBankType.UserId] = userInfo{
+			userId:               it.MemberBankType.UserId,
+			RollingDepositAmount: decimal.RequireFromString(it.MemberBankType.RollingDepositAmount),
+			lastCalcDate:         dayStart,
+			userType:             int32(users.UserType_UserTypeMember),
+			currentConfigId:      it.MemberBankType.CurrentConfigId,
+			currentConfigType:    it.MemberBankType.CurrentType,
+			targetConfigId:       it.MemberBankType.CurrentConfigId,
+			targetConfigType:     it.MemberBankType.CurrentType,
+			assignSource:         int32(userGroup.BankTypeAssignSource_BankTypeAssignSourceSystem),
+		}
+		if it.MemberBankType.RollingLastCalcDate == 0 { // 初始化
+			key := timeRange{dayStart - per, dayStart}
+			amountAddMap[key] = append(amountAddMap[key], it.MemberBankType.UserId)
+		} else { // 增量
+			key := timeRange{it.MemberBankType.RollingLastCalcDate, dayStart}
+			amountAddMap[key] = append(amountAddMap[key], it.MemberBankType.UserId)
+			diff := dayStart - it.MemberBankType.RollingLastCalcDate
+			start := it.MemberBankType.RollingLastCalcDate - per
+			end := start + diff
+			if end > it.MemberBankType.CreateTime { // 减量
+				subKey := timeRange{start, end}
+				amountSubMap[subKey] = append(amountSubMap[subKey], it.MemberBankType.UserId)
+			}
+		}
+	}
+	return userInfoMap, amountAddMap, amountSubMap
+}
+
+func (l *logic) isSkipClassification(source userGroup.BankTypeAssignSource, updateTime int64) bool {
+	if source != userGroup.BankTypeAssignSource_BankTypeAssignSourceManual {
+		return false
+	}
+	return updateTime >= l.now-skiInt && updateTime < l.now
 }
 
 // accumulateAmounts 汇总增量/减量到用户基线
