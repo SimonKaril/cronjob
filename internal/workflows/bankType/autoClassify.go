@@ -73,14 +73,14 @@ func (l *logic) AutoClassifyWorkflow(ctx workflow.Context, timezone string) erro
 }
 
 const (
-	pageSize = int32(500)
+	pageSize = int32(1000)
 	period   = 180 * 24 * 60 * 60 * 1000 // 180天的毫秒数
 )
 
 type timeRange = [2]int64
 
 // AgentAutoClassifyChild 代理子工作流
-func (l *logic) AgentAutoClassifyChild(ctx workflow.Context, company *users.Company, currency string) error {
+func (l *logic) AgentAutoClassifyChild(ctx workflow.Context, company *users.Company, currency string, startPage int32) error {
 	ctx = workflow.WithActivityOptions(ctx, temporal.DefaultActivityOptions())
 	// list agent auto maps
 	var agentAutoMaps []*userGroup.AgentBankTypeAutoMap
@@ -104,7 +104,7 @@ func (l *logic) AgentAutoClassifyChild(ctx workflow.Context, company *users.Comp
 	// build classify rule
 	upgradeRules, downgradeRules := buildClassifyRule(agentUpgradeMap, agentDowngradeMap)
 	// list agent bank types
-	page := int32(1)
+	page := startPage
 	for {
 		var items []*userGroup.AgentBankTypeWithConfig
 		if err := workflow.ExecuteActivity(ctx, l.ListAgentBankTypePageActivity, company.User.Id, page, pageSize).Get(ctx, &items); err != nil {
@@ -113,11 +113,13 @@ func (l *logic) AgentAutoClassifyChild(ctx workflow.Context, company *users.Comp
 		if len(items) == 0 {
 			break
 		}
-		userInfoMap, amountAddMap, amountSubMap := buildUserInfoAgent(items, l.dayStart)
-		if err := l.accumulateAmounts(ctx, currency, amountAddMap, amountSubMap, userInfoMap); err != nil {
-			return err
+		params := ClassifyAndPersistAgentParams{
+			UpgradeRules:   upgradeRules,
+			DowngradeRules: downgradeRules,
+			Items:          items,
+			Currency:       currency,
 		}
-		if err := workflow.ExecuteActivity(ctx, l.ClassifyAndPersistActivity, upgradeRules, downgradeRules, userInfoMap).Get(ctx, nil); err != nil {
+		if err := workflow.ExecuteActivity(ctx, l.ClassifyAndPersistAgentActivity, params).Get(ctx, nil); err != nil {
 			return err
 		}
 		if int32(len(items)) < pageSize {
@@ -162,11 +164,13 @@ func (l *logic) MemberAutoClassifyChild(ctx workflow.Context, company *users.Com
 		if len(items) == 0 {
 			break
 		}
-		userInfoMap, amountAddMap, amountSubMap := buildUserInfoMember(items, l.dayStart)
-		if err := l.accumulateAmounts(ctx, currency, amountAddMap, amountSubMap, userInfoMap); err != nil {
-			return err
+		params := ClassifyAndPersistMemberParams{
+			UpgradeRules:   upgradeRules,
+			DowngradeRules: downgradeRules,
+			Items:          items,
+			Currency:       currency,
 		}
-		if err := workflow.ExecuteActivity(ctx, l.ClassifyAndPersistActivity, upgradeRules, downgradeRules, userInfoMap).Get(ctx, nil); err != nil {
+		if err := workflow.ExecuteActivity(ctx, l.ClassifyAndPersistMemberActivity, params).Get(ctx, nil); err != nil {
 			return err
 		}
 		if int32(len(items)) < pageSize {
@@ -366,31 +370,4 @@ func buildUserInfoMember(items []*userGroup.MemberBankTypeWithConfig, dayStart i
 		}
 	}
 	return userInfoMap, amountAddMap, amountSubMap
-}
-
-// accumulateAmounts 汇总增量/减量到用户基线
-func (l *logic) accumulateAmounts(ctx workflow.Context, currency string, amountAddMap map[timeRange][]int64, amountSubMap map[timeRange][]int64, userInfoMap map[int64]userInfo) error {
-	for key, ids := range amountAddMap {
-		var amt map[int64]decimal.Decimal
-		if err := workflow.ExecuteActivity(ctx, l.SumDepositRangeActivity, ids, currency, key[0], key[1]).Get(ctx, &amt); err != nil {
-			return err
-		}
-		for uid, v := range amt {
-			info := userInfoMap[uid]
-			info.RollingDepositAmount = info.RollingDepositAmount.Add(v)
-			userInfoMap[uid] = info
-		}
-	}
-	for key, ids := range amountSubMap {
-		var amt map[int64]decimal.Decimal
-		if err := workflow.ExecuteActivity(ctx, l.SumDepositRangeActivity, ids, currency, key[0], key[1]).Get(ctx, &amt); err != nil {
-			return err
-		}
-		for uid, v := range amt {
-			info := userInfoMap[uid]
-			info.RollingDepositAmount = info.RollingDepositAmount.Sub(v)
-			userInfoMap[uid] = info
-		}
-	}
-	return nil
 }
