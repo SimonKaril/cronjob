@@ -58,10 +58,10 @@ func (l *logic) AutoClassifyWorkflow(ctx workflow.Context, timezone string) erro
 			defer ch.Send(ctx, nil)
 			currency := comp.Company.User.DefaultCurrency
 			// 子工作流：先代理，再会员（保持业务顺序）
-			if err := workflow.ExecuteChildWorkflow(ctx, l.AgentAutoClassifyChild, comp.Company, currency).Get(ctx, nil); err != nil {
+			if err := workflow.ExecuteChildWorkflow(ctx, l.AgentAutoClassifyChild, comp.Company, currency, int32(1)).Get(ctx, nil); err != nil {
 				return
 			}
-			if err := workflow.ExecuteChildWorkflow(ctx, l.MemberAutoClassifyChild, comp.Company, currency).Get(ctx, nil); err != nil {
+			if err := workflow.ExecuteChildWorkflow(ctx, l.MemberAutoClassifyChild, comp.Company, currency, int32(1)).Get(ctx, nil); err != nil {
 				return
 			}
 		})
@@ -105,6 +105,10 @@ func (l *logic) AgentAutoClassifyChild(ctx workflow.Context, company *users.Comp
 	upgradeRules, downgradeRules := buildClassifyRule(agentUpgradeMap, agentDowngradeMap)
 	// list agent bank types
 	page := startPage
+	if page == 0 {
+		page = 1
+	}
+	pagesProcessed := 0
 	for {
 		var items []*userGroup.AgentBankTypeWithConfig
 		if err := workflow.ExecuteActivity(ctx, l.ListAgentBankTypePageActivity, company.User.Id, page, pageSize).Get(ctx, &items); err != nil {
@@ -126,12 +130,16 @@ func (l *logic) AgentAutoClassifyChild(ctx workflow.Context, company *users.Comp
 			break
 		}
 		page++
+		pagesProcessed++
+		if pagesProcessed%50 == 0 { // 每50页续传一次, 清理历史数据, 防止temporal history堆积
+			return workflow.NewContinueAsNewError(ctx, l.AgentAutoClassifyChild, company, currency, page)
+		}
 	}
 	return nil
 }
 
 // MemberAutoClassifyChild 会员子工作流
-func (l *logic) MemberAutoClassifyChild(ctx workflow.Context, company *users.Company, currency string) error {
+func (l *logic) MemberAutoClassifyChild(ctx workflow.Context, company *users.Company, currency string, startPage int32) error {
 	ctx = workflow.WithActivityOptions(ctx, temporal.DefaultActivityOptions())
 	// list member auto maps
 	var memberAutoMaps []*userGroup.MemberBankTypeAutoMap
@@ -155,7 +163,11 @@ func (l *logic) MemberAutoClassifyChild(ctx workflow.Context, company *users.Com
 	// build classify rule
 	upgradeRules, downgradeRules := buildClassifyRule(memberUpgradeMap, memberDowngradeMap)
 	// list member bank types
-	page := int32(1)
+	page := startPage
+	if page == 0 {
+		page = 1
+	}
+	pagesProcessed := 0
 	for {
 		var items []*userGroup.MemberBankTypeWithConfig
 		if err := workflow.ExecuteActivity(ctx, l.ListMemberBankTypePageActivity, company.User.Id, page, pageSize).Get(ctx, &items); err != nil {
@@ -177,6 +189,10 @@ func (l *logic) MemberAutoClassifyChild(ctx workflow.Context, company *users.Com
 			break
 		}
 		page++
+		pagesProcessed++
+		if pagesProcessed%50 == 0 { // 每50页续传一次, 清理历史数据, 防止temporal history堆积
+			return workflow.NewContinueAsNewError(ctx, l.MemberAutoClassifyChild, company, currency, page)
+		}
 	}
 	return nil
 }

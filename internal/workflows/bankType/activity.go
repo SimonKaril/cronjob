@@ -11,6 +11,7 @@ import (
 	"git.168tzi.com/cash/cronjob/internal/svc"
 	"github.com/shopspring/decimal"
 	"github.com/zeromicro/go-zero/core/logx"
+	"go.temporal.io/sdk/activity"
 )
 
 // ListCompaniesActivity 按时区过滤公司列表
@@ -153,7 +154,7 @@ type ClassifyAndPersistAgentParams struct {
 // ClassifyAndPersistAgentActivity 代理银行类型分类并发布（使用可 JSON 序列化的活动入参）
 func (l *logic) ClassifyAndPersistAgentActivity(ctx context.Context, params ClassifyAndPersistAgentParams) error {
 	userInfoMap, amountAddMap, amountSubMap := buildUserInfoAgent(params.Items, l.dayStart)
-	if err := l.accumulateAmounts(params.Currency, amountAddMap, amountSubMap, userInfoMap); err != nil {
+	if err := l.accumulateAmountsWithHeartbeat(ctx, params.Currency, amountAddMap, amountSubMap, userInfoMap); err != nil {
 		return err
 	}
 	// 在 Activity 内部重建查找用的 map，避免在参数中使用不可编码的 map key
@@ -190,7 +191,7 @@ type ClassifyAndPersistMemberParams struct {
 // ClassifyAndPersistMemberActivity 会员银行类型分类并发布（使用可 JSON 序列化的活动入参）
 func (l *logic) ClassifyAndPersistMemberActivity(ctx context.Context, params ClassifyAndPersistMemberParams) error {
 	userInfoMap, amountAddMap, amountSubMap := buildUserInfoMember(params.Items, l.dayStart)
-	if err := l.accumulateAmounts(params.Currency, amountAddMap, amountSubMap, userInfoMap); err != nil {
+	if err := l.accumulateAmountsWithHeartbeat(ctx, params.Currency, amountAddMap, amountSubMap, userInfoMap); err != nil {
 		return err
 	}
 	upgradeMap := make(map[ClassifyMapKey]ClassifyMapItem, len(params.UpgradeRules))
@@ -215,7 +216,8 @@ func (l *logic) ClassifyAndPersistMemberActivity(ctx context.Context, params Cla
 }
 
 // accumulateAmounts 汇总增量/减量到用户基线
-func (l *logic) accumulateAmounts(currency string, amountAddMap map[timeRange][]int64, amountSubMap map[timeRange][]int64, userInfoMap map[int64]userInfo) error {
+func (l *logic) accumulateAmountsWithHeartbeat(ctx context.Context, currency string, amountAddMap map[timeRange][]int64, amountSubMap map[timeRange][]int64, userInfoMap map[int64]userInfo) error {
+	processed := 0
 	for key, ids := range amountAddMap {
 		amt, err := l.sumDepositRange(ids, currency, key[0], key[1])
 		if err != nil {
@@ -225,6 +227,10 @@ func (l *logic) accumulateAmounts(currency string, amountAddMap map[timeRange][]
 			info := userInfoMap[uid]
 			info.RollingDepositAmount = info.RollingDepositAmount.Add(v)
 			userInfoMap[uid] = info
+		}
+		processed++
+		if processed%10 == 0 {
+			activity.RecordHeartbeat(ctx, processed)
 		}
 	}
 	for key, ids := range amountSubMap {
@@ -236,6 +242,10 @@ func (l *logic) accumulateAmounts(currency string, amountAddMap map[timeRange][]
 			info := userInfoMap[uid]
 			info.RollingDepositAmount = info.RollingDepositAmount.Sub(v)
 			userInfoMap[uid] = info
+		}
+		processed++
+		if processed%10 == 0 {
+			activity.RecordHeartbeat(ctx, processed)
 		}
 	}
 	return nil
