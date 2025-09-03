@@ -121,8 +121,8 @@ func NewWorkers(ctx *svc.ServiceContext) {
 	bankTypeWorker.RegisterActivity(bankTypeLogic.ListAgentAutoMapsActivity)
 	bankTypeWorker.RegisterActivity(bankTypeLogic.ListMemberAutoStrategiesActivity)
 	bankTypeWorker.RegisterActivity(bankTypeLogic.ListAgentAutoStrategiesActivity)
-	bankTypeWorker.RegisterActivity(bankTypeLogic.SumDepositRangeActivity)
-	bankTypeWorker.RegisterActivity(bankTypeLogic.ClassifyAndPersistActivity)
+	bankTypeWorker.RegisterActivity(bankTypeLogic.ClassifyAndPersistAgentActivity)
+	bankTypeWorker.RegisterActivity(bankTypeLogic.ClassifyAndPersistMemberActivity)
 
 	if ctx.Config.Service == string(base.FormalService) {
 		workers = append(workers, levelChangeWorker)
