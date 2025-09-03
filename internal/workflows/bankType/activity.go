@@ -36,7 +36,7 @@ func (l *logic) ListCompaniesActivity(ctx context.Context, timezone string) ([]*
 
 // ListMemberBankTypePageActivity 分页列出会员银行类型
 func (l *logic) ListMemberBankTypePageActivity(ctx context.Context, companyId int64, page, pageSize int32) ([]*userGroup.MemberBankTypeWithConfig, error) {
-	req := &userGroup.ListMemberBankTypeRequest{CompanyId: companyId, WithConfig: true, Pagination: &userGroup.Pagination{Page: int64(page), PageSize: int64(pageSize)}}
+	req := &userGroup.ListMemberBankTypeRequest{CompanyId: companyId, Pagination: &userGroup.Pagination{Page: int64(page), PageSize: int64(pageSize)}}
 	resp, err := l.svcCtx.RpcCli.BankTypeRpcClient().ListMemberBankType(l.ctx, req)
 	if err != nil {
 		return nil, err
@@ -49,7 +49,7 @@ func (l *logic) ListMemberBankTypePageActivity(ctx context.Context, companyId in
 
 // ListAgentBankTypePageActivity 分页列出代理银行类型
 func (l *logic) ListAgentBankTypePageActivity(ctx context.Context, companyId int64, page, pageSize int32) ([]*userGroup.AgentBankTypeWithConfig, error) {
-	req := &userGroup.ListAgentBankTypeRequest{CompanyId: companyId, WithConfig: true, Pagination: &userGroup.Pagination{Page: int64(page), PageSize: int64(pageSize)}}
+	req := &userGroup.ListAgentBankTypeRequest{CompanyId: companyId, Pagination: &userGroup.Pagination{Page: int64(page), PageSize: int64(pageSize)}}
 	resp, err := l.svcCtx.RpcCli.BankTypeRpcClient().ListAgentBankType(l.ctx, req)
 	if err != nil {
 		return nil, err
