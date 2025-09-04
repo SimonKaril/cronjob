@@ -119,7 +119,7 @@ var (
 	skipInterval = int64(24 * 60 * 60 * 1000)       // 24小时毫秒数
 
 	testPeriod       = int64(20 * 60 * 1000) // 测试期间，20分钟毫秒数
-	testSkipInterval = int64(10 * 60 * 1000) // 测试期间，10分钟毫秒数
+	testSkipInterval = int64(20 * 60 * 1000) // 测试期间，20分钟毫秒数
 )
 
 // 代码使用变量
@@ -167,6 +167,7 @@ type userInfo struct {
 	assignSource         int32
 	RollingDepositAmount decimal.Decimal
 	lastCalcDate         int64
+	isSkipClassification bool
 }
 
 type ClassifyAndPersistAgentParams struct {
@@ -247,9 +248,6 @@ func (l *logic) buildUserInfoAgent(items []*userGroup.AgentBankTypeWithConfig, d
 	amountAddMap, amountSubMap := make(map[timeRange][]int64), make(map[timeRange][]int64)
 	userInfoMap := make(map[int64]userInfo)
 	for _, it := range items {
-		if l.isSkipClassification(it.AgentBankType.AssignSource, it.AgentBankType.UpdateTime) {
-			continue
-		}
 		userInfoMap[it.AgentBankType.UserId] = userInfo{
 			userId:               it.AgentBankType.UserId,
 			RollingDepositAmount: decimal.RequireFromString(it.AgentBankType.RollingDepositAmount),
@@ -260,6 +258,7 @@ func (l *logic) buildUserInfoAgent(items []*userGroup.AgentBankTypeWithConfig, d
 			targetConfigId:       it.AgentBankType.CurrentConfigId,
 			targetConfigType:     it.AgentBankType.CurrentType,
 			assignSource:         int32(userGroup.BankTypeAssignSource_BankTypeAssignSourceSystem),
+			isSkipClassification: l.isSkipClassification(it.AgentBankType.AssignSource, it.AgentBankType.ConfigUpdatedAt),
 		}
 		if it.AgentBankType.RollingLastCalcDate == 0 { // 初始化
 			key := timeRange{dayStart - per, dayStart}
@@ -284,9 +283,6 @@ func (l *logic) buildUserInfoMember(items []*userGroup.MemberBankTypeWithConfig,
 	amountAddMap, amountSubMap := make(map[timeRange][]int64), make(map[timeRange][]int64)
 	userInfoMap := make(map[int64]userInfo)
 	for _, it := range items {
-		if l.isSkipClassification(it.MemberBankType.AssignSource, it.MemberBankType.UpdateTime) {
-			continue
-		}
 		userInfoMap[it.MemberBankType.UserId] = userInfo{
 			userId:               it.MemberBankType.UserId,
 			RollingDepositAmount: decimal.RequireFromString(it.MemberBankType.RollingDepositAmount),
@@ -297,6 +293,7 @@ func (l *logic) buildUserInfoMember(items []*userGroup.MemberBankTypeWithConfig,
 			targetConfigId:       it.MemberBankType.CurrentConfigId,
 			targetConfigType:     it.MemberBankType.CurrentType,
 			assignSource:         int32(userGroup.BankTypeAssignSource_BankTypeAssignSourceSystem),
+			isSkipClassification: l.isSkipClassification(it.MemberBankType.AssignSource, it.MemberBankType.ConfigUpdatedAt),
 		}
 		if it.MemberBankType.RollingLastCalcDate == 0 { // 初始化
 			key := timeRange{dayStart - per, dayStart}
@@ -383,6 +380,9 @@ func (l *logic) sumDepositRange(userIds []int64, currency string, start, end int
 
 // tryUpgrade 升级判断：达标则写入目标并返回true
 func tryUpgrade(info *userInfo, upgrade map[ClassifyMapKey]ClassifyMapItem) bool {
+	if info.isSkipClassification {
+		return false
+	}
 	key := ClassifyMapKey{SourceConfigId: info.currentConfigId, SourceType: info.currentConfigType}
 	item, ok := upgrade[key]
 	if !ok {
@@ -398,6 +398,9 @@ func tryUpgrade(info *userInfo, upgrade map[ClassifyMapKey]ClassifyMapItem) bool
 
 // tryDowngrade 降级判断：未达标则写入目标并返回true
 func tryDowngrade(info *userInfo, downgrade map[ClassifyMapKey]ClassifyMapItem) bool {
+	if info.isSkipClassification {
+		return false
+	}
 	key := ClassifyMapKey{SourceConfigId: info.currentConfigId, SourceType: info.currentConfigType}
 	item, ok := downgrade[key]
 	if !ok {
@@ -414,9 +417,6 @@ func tryDowngrade(info *userInfo, downgrade map[ClassifyMapKey]ClassifyMapItem) 
 // persistRolling 统一持久化滚动窗口（首日/每日皆用）
 func persistRolling(ctx context.Context, rpcCli *svc.RpcClient, info *userInfo) error {
 	logx.WithContext(ctx).Infof("persistRolling req(%+v)", info)
-	if info.currentConfigId == info.targetConfigId {
-		return nil
-	}
 	req := &userGroup.PublishBankTypeClassifyRequest{
 		UserType:             info.userType,
 		UserId:               info.userId,
