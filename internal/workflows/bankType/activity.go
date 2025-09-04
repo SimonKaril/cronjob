@@ -224,13 +224,11 @@ func (l *logic) ClassifyAndPersistMemberActivity(ctx context.Context, params Cla
 	}
 	upgradeMap := make(map[ClassifyMapKey]ClassifyMapItem, len(params.UpgradeRules))
 	for _, r := range params.UpgradeRules {
-		key := ClassifyMapKey{SourceConfigId: r.Key.SourceConfigId, SourceType: r.Key.SourceType}
-		upgradeMap[key] = r.Item
+		upgradeMap[r.Key] = r.Item
 	}
 	downgradeMap := make(map[ClassifyMapKey]ClassifyMapItem, len(params.DowngradeRules))
 	for _, r := range params.DowngradeRules {
-		key := ClassifyMapKey{SourceConfigId: r.Key.SourceConfigId, SourceType: r.Key.SourceType}
-		downgradeMap[key] = r.Item
+		downgradeMap[r.Key] = r.Item
 	}
 	for _, info := range userInfoMap {
 		if !tryUpgrade(&info, upgradeMap) {
