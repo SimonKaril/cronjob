@@ -253,11 +253,14 @@ func buildMemberDowngradeMap(strats []*userGroup.MemberBankTypeAutoStrategy) map
 			}
 		}
 		// 找前一个策略（降级）
+		// 初始化最大order
+		maxOrder := int32(0)
 		for _, ts := range strats {
-			if ts == nil || ts.Status != userGroup.BankTypeStatus_BankTypeEnabled || ts.TargetConfigId != s.TargetConfigId {
+			if ts == nil || ts.Status != userGroup.BankTypeStatus_BankTypeEnabled ||
+				ts.TargetConfigId == s.TargetConfigId || ts.StrategyOrder > s.StrategyOrder {
 				continue
 			}
-			if ts.StrategyOrder == m[key].StrategyOrder-1 {
+			if ts.StrategyOrder > maxOrder {
 				item := ClassifyMapItem{
 					TargetConfigId:  ts.TargetConfigId,
 					TargetType:      ts.TargetType,
@@ -265,7 +268,7 @@ func buildMemberDowngradeMap(strats []*userGroup.MemberBankTypeAutoStrategy) map
 					StrategyOrder:   ts.StrategyOrder,
 				}
 				m[key] = item
-				break
+				maxOrder = ts.StrategyOrder
 			}
 		}
 	}
