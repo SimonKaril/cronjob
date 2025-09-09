@@ -202,12 +202,13 @@ func (l *logic) MemberAutoClassifyChild(ctx workflow.Context, company *users.Com
 func buildMemberUpgradeMap(items []*userGroup.MemberBankTypeAutoMap) map[ClassifyMapKey]ClassifyMapItem {
 	m := make(map[ClassifyMapKey]ClassifyMapItem)
 	for _, it := range items {
+		thresholdAmount := decimal.RequireFromString(it.ThresholdAmount)
 		key := ClassifyMapKey{SourceConfigId: it.SourceConfigId, SourceType: it.SourceType}
-		if old, ok := m[key]; !ok || it.StrategyOrder < old.StrategyOrder {
+		if old, ok := m[key]; !ok || thresholdAmount.LessThan(old.ThresholdAmount) {
 			newItem := ClassifyMapItem{
 				TargetConfigId:  it.TargetConfigId,
 				TargetType:      it.TargetType,
-				ThresholdAmount: decimal.RequireFromString(it.ThresholdAmount),
+				ThresholdAmount: thresholdAmount,
 				StrategyOrder:   it.StrategyOrder,
 			}
 			m[key] = newItem
@@ -220,12 +221,13 @@ func buildMemberUpgradeMap(items []*userGroup.MemberBankTypeAutoMap) map[Classif
 func buildAgentUpgradeMap(items []*userGroup.AgentBankTypeAutoMap) map[ClassifyMapKey]ClassifyMapItem {
 	m := make(map[ClassifyMapKey]ClassifyMapItem)
 	for _, it := range items {
+		thresholdAmount := decimal.RequireFromString(it.ThresholdAmount)
 		key := ClassifyMapKey{SourceConfigId: it.SourceConfigId, SourceType: it.SourceType}
-		if old, ok := m[key]; !ok || it.StrategyOrder < old.StrategyOrder {
+		if old, ok := m[key]; !ok || thresholdAmount.LessThan(old.ThresholdAmount) {
 			newItem := ClassifyMapItem{
 				TargetConfigId:  it.TargetConfigId,
 				TargetType:      it.TargetType,
-				ThresholdAmount: decimal.RequireFromString(it.ThresholdAmount),
+				ThresholdAmount: thresholdAmount,
 				StrategyOrder:   it.StrategyOrder,
 			}
 			m[key] = newItem
@@ -243,24 +245,29 @@ func buildMemberDowngradeMap(strats []*userGroup.MemberBankTypeAutoStrategy) map
 		if s == nil {
 			continue
 		}
+		thresholdAmount := decimal.RequireFromString(s.ThresholdAmount)
 		key := ClassifyMapKey{SourceConfigId: s.TargetConfigId, SourceType: s.TargetType}
-		if _, ok := m[key]; !ok || s.StrategyOrder < m[key].StrategyOrder {
+		if _, ok := m[key]; !ok || thresholdAmount.LessThan(m[key].ThresholdAmount) {
 			m[key] = ClassifyMapItem{
 				TargetConfigId:  s.TargetConfigId,
 				TargetType:      s.TargetType,
-				ThresholdAmount: decimal.RequireFromString(s.ThresholdAmount),
+				ThresholdAmount: thresholdAmount,
 				StrategyOrder:   s.StrategyOrder,
 			}
 		}
 		// 找前一个策略（降级）
-		// 初始化最大order
-		maxOrder := int32(0)
+		// 初始化最大threshold amount
+		maxThresholdAmount := decimal.Zero
 		for _, ts := range strats {
-			if ts == nil || ts.Status != userGroup.BankTypeStatus_BankTypeEnabled ||
-				ts.TargetConfigId == s.TargetConfigId || ts.StrategyOrder > s.StrategyOrder {
+			if ts == nil {
 				continue
 			}
-			if ts.StrategyOrder > maxOrder {
+			tsThresholdAmount := decimal.RequireFromString(ts.ThresholdAmount)
+			if ts.Status != userGroup.BankTypeStatus_BankTypeEnabled ||
+				ts.TargetConfigId == s.TargetConfigId || tsThresholdAmount.GreaterThanOrEqual(thresholdAmount) {
+				continue
+			}
+			if tsThresholdAmount.GreaterThan(maxThresholdAmount) {
 				item := ClassifyMapItem{
 					TargetConfigId:  ts.TargetConfigId,
 					TargetType:      ts.TargetType,
@@ -268,7 +275,7 @@ func buildMemberDowngradeMap(strats []*userGroup.MemberBankTypeAutoStrategy) map
 					StrategyOrder:   ts.StrategyOrder,
 				}
 				m[key] = item
-				maxOrder = ts.StrategyOrder
+				maxThresholdAmount = tsThresholdAmount
 			}
 		}
 	}
@@ -283,21 +290,29 @@ func buildAgentDowngradeMap(strats []*userGroup.AgentBankTypeAutoStrategy) map[C
 		if s == nil {
 			continue
 		}
+		thresholdAmount := decimal.RequireFromString(s.ThresholdAmount)
 		key := ClassifyMapKey{SourceConfigId: s.TargetConfigId, SourceType: s.TargetType}
-		if _, ok := m[key]; !ok || s.StrategyOrder < m[key].StrategyOrder {
+		if _, ok := m[key]; !ok || thresholdAmount.LessThan(m[key].ThresholdAmount) {
 			m[key] = ClassifyMapItem{
 				TargetConfigId:  s.TargetConfigId,
 				TargetType:      s.TargetType,
-				ThresholdAmount: decimal.RequireFromString(s.ThresholdAmount),
+				ThresholdAmount: thresholdAmount,
 				StrategyOrder:   s.StrategyOrder,
 			}
 		}
 		// 找前一个策略（降级）
+		// 初始化最大threshold amount
+		maxThresholdAmount := decimal.Zero
 		for _, ts := range strats {
-			if ts == nil || ts.Status != userGroup.BankTypeStatus_BankTypeEnabled || ts.TargetConfigId != s.TargetConfigId {
+			if ts == nil {
 				continue
 			}
-			if ts.StrategyOrder == m[key].StrategyOrder-1 {
+			tsThresholdAmount := decimal.RequireFromString(ts.ThresholdAmount)
+			if ts.Status != userGroup.BankTypeStatus_BankTypeEnabled ||
+				ts.TargetConfigId != s.TargetConfigId || tsThresholdAmount.GreaterThanOrEqual(thresholdAmount) {
+				continue
+			}
+			if tsThresholdAmount.GreaterThan(maxThresholdAmount) {
 				item := ClassifyMapItem{
 					TargetConfigId:  ts.TargetConfigId,
 					TargetType:      ts.TargetType,
@@ -305,7 +320,7 @@ func buildAgentDowngradeMap(strats []*userGroup.AgentBankTypeAutoStrategy) map[C
 					StrategyOrder:   ts.StrategyOrder,
 				}
 				m[key] = item
-				break
+				maxThresholdAmount = tsThresholdAmount
 			}
 		}
 	}
