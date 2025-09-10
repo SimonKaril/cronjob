@@ -3,6 +3,8 @@ package usersRebate
 import (
 	"context"
 	"fmt"
+	"time"
+
 	"git.168tzi.com/cash/common/protocol/cashFlow"
 	"git.168tzi.com/cash/common/protocol/users"
 	"git.168tzi.com/cash/common/svcErr"
@@ -16,7 +18,6 @@ import (
 	"go.temporal.io/sdk/client"
 	"go.temporal.io/sdk/temporal"
 	"go.temporal.io/sdk/workflow"
-	"time"
 )
 
 const (
@@ -241,6 +242,8 @@ func (l *UsersRebateLogic) UpdateUserRebateRecordDailyActivity(ctx context.Conte
 		Currency:            record.Currency,
 		Ids:                 ids,
 		RebateTransactionId: ackRebateTxId,
+		Status:              int32(cashFlow.RebateRecordDispatchStatus_RebateDispatchStatusCompleted),
+		DispatchTime:        time.Now().UnixMilli(),
 	})
 	if err != nil {
 		logx.WithContext(l.ctx).Errorf("UpdateUserRebateRecordDailyActivity BatchUpdateRebateRecord userId(%+v) err(%+v)", record.UserId, err)
