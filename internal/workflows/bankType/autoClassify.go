@@ -309,7 +309,7 @@ func buildAgentDowngradeMap(strats []*userGroup.AgentBankTypeAutoStrategy) map[C
 			}
 			tsThresholdAmount := decimal.RequireFromString(ts.ThresholdAmount)
 			if ts.Status != userGroup.BankTypeStatus_BankTypeEnabled ||
-				ts.TargetConfigId != s.TargetConfigId || tsThresholdAmount.GreaterThanOrEqual(thresholdAmount) {
+				ts.TargetConfigId == s.TargetConfigId || tsThresholdAmount.GreaterThanOrEqual(thresholdAmount) {
 				continue
 			}
 			if tsThresholdAmount.GreaterThan(maxThresholdAmount) {
