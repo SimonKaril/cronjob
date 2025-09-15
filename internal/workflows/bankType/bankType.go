@@ -2,11 +2,11 @@ package bankType
 
 import (
 	"context"
-	"fmt"
 	"time"
 
 	"git.168tzi.com/cash/common/trace"
 	"git.168tzi.com/cash/cronjob/internal/svc"
+	"github.com/zeromicro/go-zero/core/logx"
 	"github.com/zeromicro/go-zero/core/service"
 	"go.temporal.io/sdk/client"
 )
@@ -45,7 +45,7 @@ func (l *logic) dayStartTime(timezone string, now time.Time) int64 {
 
 func (l *logic) Upsert(options client.ScheduleOptions, id string) error {
 	schedule := l.svcCtx.TemporalCli.ScheduleClient().GetHandle(l.ctx, id)
-	fmt.Printf("schedule: %v\n", schedule)
+	logx.WithContext(l.ctx).Infof("Update or Creating schedule: %+v\n", options)
 	updateOptions := client.ScheduleUpdateOptions{
 		DoUpdate: func(input client.ScheduleUpdateInput) (*client.ScheduleUpdate, error) {
 			input.Description.Schedule.Spec = &options.Spec

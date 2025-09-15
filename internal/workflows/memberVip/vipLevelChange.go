@@ -30,9 +30,10 @@ func (l *vipLogic) StartVipLevelChangeWorkflow(timezone string) error {
 			TaskQueue:                VipLevelChangeWorkflowQueue,
 			Workflow:                 l.VipLevelChange,
 			Args:                     []interface{}{timezone},
-			WorkflowExecutionTimeout: time.Minute * 60,
-			WorkflowTaskTimeout:      time.Minute * 5,
 			RetryPolicy:              temporal.DefaultRetryPolicy(),
+			WorkflowExecutionTimeout: time.Minute * 10,
+			WorkflowRunTimeout:       time.Minute * 10,
+			WorkflowTaskTimeout:      time.Minute,
 		},
 	}
 	err := l.Upsert(options, id)
@@ -103,6 +104,8 @@ type LevelPromotionResp struct {
 }
 
 func (l *vipLogic) SingleCompanyVipLevelChange(ctx workflow.Context, company *users.Company, vipConfig []*userGroup.VipLevelWithConfig) error {
+	ctx = workflow.WithActivityOptions(ctx, temporal.DefaultActivityOptions())
+	ctx = workflow.WithChildOptions(ctx, temporal.DefaultChildWorkflowOptions())
 	logger := workflow.GetLogger(ctx)
 	logger.Info("processCompanyVipLevelChange", "company", company.User.Account)
 
