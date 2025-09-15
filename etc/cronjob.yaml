@@ -10,7 +10,7 @@ Mode: dev
 Service: formal   # guest 或 formal
 
 CronjobInterval:
-  VipLevelChangeInterval: "*/30 * * * *"
+  VipLevelChangeInterval: "*/10 * * * *"
   CashbackDistributionInterval: "*/10 * * * *"
   VipPromotionBonusInterval: "*/10 * * * *"
   BalanceResetCheckIntervalForTesting: "*/30 * * * *" # 测试dev或test环境下，每30分钟执行重置

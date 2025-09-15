@@ -26,9 +26,11 @@ func MemberVipTask(ctx *svc.ServiceContext) {
 	}
 
 	// 返现派发任务(每10分钟)
-	if err := l.StartCashbackWorkflow(); err != nil {
-		logx.Severef("add cashback workflows error: %v", err)
-		panic(err)
+	for _, tz := range ctx.Timezones {
+		if err := l.StartCashbackWorkflow(tz); err != nil {
+			logx.Severef("add cashback workflows error: %v", err)
+			panic(err)
+		}
 	}
 
 	// 晋级彩金派发任务(每10分钟)
