@@ -98,9 +98,11 @@ func (l *vipLogic) GetExchangeRateActivity(ctx context.Context, company *users.C
 	rateCtx := metadata.SetOutgoingContextMetadataMap(l.ctx, map[string]interface{}{"Unscoped": true})
 	currencyResp, err := l.svcCtx.RpcCli.CurrencyRpcClient().ListManualExchangeRate(rateCtx, currencyReq)
 	if err != nil {
+		logx.WithContext(l.ctx).Infof("GetExchangeRateActivity req(%v) err(%v)", currencyReq, err)
 		return nil, err
 	}
 	if currencyResp.BaseResp.Code != svcErr.Success {
+		logx.WithContext(l.ctx).Infof("GetExchangeRateActivity req(%v) err(%v)", currencyReq, currencyResp.BaseResp.Message)
 		return nil, errors.New(currencyResp.BaseResp.Message)
 	}
 	for _, v := range currencyResp.Info {
