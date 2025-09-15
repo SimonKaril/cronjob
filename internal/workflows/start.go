@@ -18,15 +18,11 @@ func MemberVipTask(ctx *svc.ServiceContext) {
 	// 时区相关的任务
 	for _, tz := range ctx.Timezones {
 		// 会员晋级保级降级任务(每天凌晨12点)
-		err := l.StartVipLevelChangeWorkflow(tz)
-		if err != nil {
+		if err := l.StartVipLevelChangeWorkflow(tz); err != nil {
 			logx.Severef("add timezone workflows error: %v", err)
 			panic(err)
 		}
-	}
-
-	// 返现派发任务(每10分钟)
-	for _, tz := range ctx.Timezones {
+		// 返现派发任务(每10分钟)
 		if err := l.StartCashbackWorkflow(tz); err != nil {
 			logx.Severef("add cashback workflows error: %v", err)
 			panic(err)
