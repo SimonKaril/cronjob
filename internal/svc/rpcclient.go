@@ -189,3 +189,17 @@ func (r *RpcClient) FinanceRpcClient() finance.FinanceClient {
 	}
 	return finance.NewFinanceClient(r.financeCli.Conn())
 }
+
+func (r *RpcClient) BankTypeRpcClient() userGroup.BankTypeClient {
+	r.userGroupMtx.Lock()
+	defer r.userGroupMtx.Unlock()
+	if r.userGroupCli == nil {
+		cli, err := zrpc.NewClient(r.userGroupCfg)
+		if err != nil {
+			logx.Errorf("init userGroup rpc client err(%+v)", err)
+		} else {
+			r.userGroupCli = cli
+		}
+	}
+	return userGroup.NewBankTypeClient(r.userGroupCli.Conn())
+}

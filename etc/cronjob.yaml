@@ -25,6 +25,8 @@ CronjobInterval:
   UsersRebateRelatedLatestInHoursForTesting: 48 # 正整数,下注退水记录处理最近48小时(2天)内的
   UsersRebateCheckInterval: "0 */1 * * *"  # 每间隔1小时0分时执行检查
   UsersRebateCompanyTimeZoneHourClock: 8   # 公司时区的每天早上8点执行上一天的返水分发
+  # 银行类型自动分类
+  BankTypeAutoClassifyInterval: "30 6 * * *" # 公司时区每天早晨6.30am执行银行类型自动分类
 
 Temporal:
   Host: "localhost:7233"
@@ -49,12 +51,6 @@ Log:
   Encoding: json
   KeepDays: 7
 
-MysqlConfig:
-  DataSource:
-    - "root:tRyf6U58C1EI@tcp(localhost:3306)/cash_sys?charset=utf8mb4&parseTime=true"
-  MaxIdleConns: 1000
-  MaxOpenConns: 1000
-  MaxLifeTime: 1000
 
 UsersRpc:
   Etcd:

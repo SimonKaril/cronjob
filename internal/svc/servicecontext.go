@@ -1,25 +1,25 @@
 package svc
 
 import (
-	"git.168tzi.com/cash/common/database/gorm"
+	"context"
+
 	"git.168tzi.com/cash/common/mq/kafka"
 	"git.168tzi.com/cash/common/plugin/mq/broker"
-	"git.168tzi.com/cash/cronjob/dao/db"
+	"git.168tzi.com/cash/common/protocol/system"
+	"git.168tzi.com/cash/common/svcErr"
+	"git.168tzi.com/cash/common/trace"
+	"git.168tzi.com/cash/cronjob/base"
 	"git.168tzi.com/cash/cronjob/internal/config"
 	"github.com/zeromicro/go-zero/core/logx"
 	"go.temporal.io/sdk/client"
 )
 
-type DBOperator struct {
-	VipLevelChangeRecordDao db.VipLevelChangeRecordDao
-}
-
 type ServiceContext struct {
 	Config      config.Config
 	RpcCli      RpcClient
 	Kafka       broker.Broker
-	DBOperator  *DBOperator
 	TemporalCli client.Client
+	Timezones   []string
 }
 
 func NewServiceContext(c config.Config) *ServiceContext {
@@ -30,34 +30,40 @@ func NewServiceContext(c config.Config) *ServiceContext {
 		panic(0)
 	}
 
-	_conn, err := gorm.Connect(&c.MysqlConfig)
-	if err != nil {
-		logx.Errorf("db connection err(%+v)", err)
-		panic(0)
-	}
-	sqlDB, err := _conn.DB()
-	if err != nil {
-		logx.Errorf("db connection err(%+v)", err)
-		panic(0)
-	}
-	if sqlDB.Ping() != nil {
-		logx.Errorf("db ping err(%+v)", err)
-	}
-	conn := *_conn
-	dbOpr := &DBOperator{
-		VipLevelChangeRecordDao: db.NewVipMemberOpr(conn),
-	}
-
 	temporalCli, err := client.Dial(client.Options{
 		HostPort:  c.Temporal.Host,
 		Namespace: c.Temporal.Namespace,
 	})
 
+	if err != nil {
+		logx.Severef("init temporal client err (%+v)", err)
+		panic(0)
+	}
+
+	rpcCli := newRpcClient(c)
+	// 获取时区
+	var timezones []string
+	timezonesResp, err := rpcCli.SystemRpcClient().ListTimezoneInfo(trace.NewContextWithTrace(context.Background()), &system.ListTimezoneInfoRequest{})
+	if err != nil || timezonesResp.BaseResp.Code != svcErr.Success {
+		logx.Severef("MemberVipTask ListTimezoneInfo error!  err(%+v)", err)
+		panic(err)
+	}
+
+	if len(timezonesResp.ListTimezoneInfo) > 0 {
+		for _, timezone := range timezonesResp.ListTimezoneInfo {
+			timezones = append(timezones, timezone.Timezone)
+		}
+	}
+
+	if c.Service == "" {
+		c.Service = string(base.FormalService)
+	}
+
 	return &ServiceContext{
 		Config:      c,
 		Kafka:       bk,
-		RpcCli:      newRpcClient(c),
-		DBOperator:  dbOpr,
+		RpcCli:      rpcCli,
 		TemporalCli: temporalCli,
+		Timezones:   timezones,
 	}
 }

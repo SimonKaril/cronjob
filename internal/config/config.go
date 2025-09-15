@@ -1,7 +1,6 @@
 package config
 
 import (
-	"git.168tzi.com/cash/common/database/gorm"
 	"github.com/zeromicro/go-zero/zrpc"
 )
 
@@ -21,12 +20,13 @@ type CronjobInterval struct {
 	UsersRebateRelatedLatestInHoursForTesting int
 	UsersRebateCheckInterval                  string
 	UsersRebateCompanyTimeZoneHourClock       int
+	// 会员自动分类
+	BankTypeAutoClassifyInterval string
 }
 
 type Config struct {
 	zrpc.RpcServerConf
 	Service         string
-	MysqlConfig     gorm.MysqlConfig
 	CronjobInterval CronjobInterval
 	Kafka           struct {
 		Address []string
