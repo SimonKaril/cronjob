@@ -33,7 +33,6 @@ func (l *vipLogic) StartCashbackWorkflow(timezone string) error {
 			TaskQueue:                VipCashbackDistributionWorkflowQueue,
 			Workflow:                 l.CashbackDistribution,
 			Args:                     []interface{}{timezone},
-			ID:                       fmt.Sprintf("cash_back_workflow_%v", l.now),
 			RetryPolicy:              temporal.DefaultRetryPolicy(),
 			WorkflowExecutionTimeout: time.Minute * 10,
 			WorkflowRunTimeout:       time.Minute * 10,
