@@ -21,15 +21,18 @@ import (
 	"go.temporal.io/sdk/workflow"
 )
 
-func (l *vipLogic) StartCashbackWorkflow() error {
+func (l *vipLogic) StartCashbackWorkflow(timezone string) error {
+	id := fmt.Sprintf("%s-%s", VipCashbackDistributionWorkflowQueue, timezone)
 	options := client.ScheduleOptions{
-		ID: VipCashbackDistributionWorkflowQueue,
+		ID: id,
 		Spec: client.ScheduleSpec{
 			CronExpressions: []string{l.svcCtx.Config.CronjobInterval.CashbackDistributionInterval},
+			TimeZoneName:    timezone,
 		},
 		Action: &client.ScheduleWorkflowAction{
 			TaskQueue:                VipCashbackDistributionWorkflowQueue,
 			Workflow:                 l.CashbackDistribution,
+			Args:                     []interface{}{timezone},
 			ID:                       fmt.Sprintf("cash_back_workflow_%v", l.now),
 			RetryPolicy:              temporal.DefaultRetryPolicy(),
 			WorkflowExecutionTimeout: time.Minute * 10,
@@ -37,7 +40,7 @@ func (l *vipLogic) StartCashbackWorkflow() error {
 			WorkflowTaskTimeout:      time.Minute,
 		},
 	}
-	err := l.Upsert(options, VipCashbackDistributionWorkflowQueue)
+	err := l.Upsert(options, id)
 	if err != nil {
 		logx.WithContext(l.ctx).Errorf("Unable to start MemberCashbackDistribution err(%+v)", err)
 	}
@@ -45,12 +48,12 @@ func (l *vipLogic) StartCashbackWorkflow() error {
 }
 
 // CashbackDistribution workflow
-func (l *vipLogic) CashbackDistribution(ctx workflow.Context) error {
+func (l *vipLogic) CashbackDistribution(ctx workflow.Context, timezone string) error {
 	logger := workflow.GetLogger(ctx)
 	logger.Info("MemberCashbackDistribution start")
 	ctx = workflow.WithActivityOptions(ctx, temporal.DefaultActivityOptions())
 
-	l.now = l.nowTime("", workflow.Now(ctx))
+	l.now = l.nowTime(timezone, workflow.Now(ctx))
 
 	var companyList []*users.CompanyElementInfo
 	err := workflow.ExecuteActivity(ctx, l.ListCompanyActivity, context.Background()).Get(ctx, &companyList)
