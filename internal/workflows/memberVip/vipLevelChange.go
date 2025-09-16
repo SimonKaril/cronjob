@@ -13,7 +13,6 @@ import (
 	"git.168tzi.com/cash/common/svcErr"
 	"github.com/shopspring/decimal"
 	"github.com/zeromicro/go-zero/core/logx"
-	"github.com/zeromicro/go-zero/core/service"
 	"go.temporal.io/sdk/client"
 	"go.temporal.io/sdk/workflow"
 )
@@ -116,11 +115,7 @@ func (l *vipLogic) SingleCompanyVipLevelChange(ctx workflow.Context, company *us
 		return err
 	}
 	logger.Info("ExchangeRate", "company", company.User.Account, "exchangeRate", exchangeRate)
-	timestamp := l.now - (24 * time.Hour.Milliseconds()) // 获取过去一天有更新过的Vip记录
-	if l.svcCtx.Config.Mode == service.DevMode || l.svcCtx.Config.Mode == service.TestMode {
-		timestamp = l.now - (10 * time.Minute.Milliseconds()) // 测试和开发环境获取过去10分钟内有更新过的Vip记录
-	}
-	req := &userGroup.StreamVipMemberRequest{CompanyId: company.User.Id, IncludeZero: true, Timestamp: timestamp}
+	req := &userGroup.StreamVipMemberRequest{CompanyId: company.User.Id, IncludeZero: true}
 	stream, err := l.svcCtx.RpcCli.MemberVipRpcClient().StreamVipMember(l.ctx, req)
 	if err != nil {
 		logger.Error("StreamVipMember rpc error", "request", req, "error", err)
