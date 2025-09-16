@@ -103,7 +103,7 @@ func (l *SnapshotBalanceLogic) SnapshotUserWalletsWorkflowForCompany(ctx workflo
 	nowCompanyZone := now.New(time.Now().In(companyZone))
 	startOfDay := nowCompanyZone.BeginningOfDay().UnixMilli()
 
-	logger.Info("Before ResetMemberWalletBalanceActivity length memberIds is %+v, startOfDay:%d", len(memberIds), startOfDay)
+	logger.Info("Before SnapshotUserWalletsWorkflowForCompany length memberIds is %+v, startOfDay:%d", len(memberIds), startOfDay)
 
 	if len(memberIds) > 0 {
 		for _, memberId := range memberIds {
@@ -117,7 +117,7 @@ func (l *SnapshotBalanceLogic) SnapshotUserWalletsWorkflowForCompany(ctx workflo
 		}
 	}
 
-	logger.Info("After All ResetMemberWalletBalanceActivity exec ok")
+	logger.Info("After All SnapshotUserWalletsWorkflowForCompany companyId:%d exec ok", companyInfo.Company.User.CompanyId)
 	return nil
 }
 
@@ -139,15 +139,15 @@ func (l *SnapshotBalanceLogic) SnapshotBalanceWorkflow(ctx workflow.Context, mod
 			TaskQueue:  BalanceSnapshotWorkflowQueue,
 		})
 		if mode != service.ProMode {
+			logger.Info("SnapshotBalanceWorkflow systemTime(%+v) companyId:%d", time.Now(), companyInfo.Company.User.CompanyId)
 			// 非生产环境
 			future := workflow.ExecuteChildWorkflow(ctx, l.SnapshotUserWalletsWorkflowForCompany, companyInfo)
 			futures = append(futures, future)
 		} else {
-			now.BeginningOfDay()
 			companyZone, _ := time.LoadLocation(companyInfo.Company.CompanyExtra.Timezone)
 			hours, _, _ := time.Now().In(companyZone).Clock()
 			if hours == companyTimeZoneHourClock {
-				logger.Info("SnapshotBalanceWorkflow systemTime(%+v) companyZone(%+v) companyHours(%+v)", time.Now(), companyZone, hours)
+				logger.Info("SnapshotBalanceWorkflow systemTime(%+v) companyZone(%+v) companyHours(%+v) companyId:%d", time.Now(), companyZone, hours, companyInfo.Company.User.CompanyId)
 				// 为该公司所设置时区的时钟点，配置默认0点，需要执行该公司的余额快照操作
 				future := workflow.ExecuteChildWorkflow(ctx, l.SnapshotUserWalletsWorkflowForCompany, companyInfo)
 				futures = append(futures, future)
