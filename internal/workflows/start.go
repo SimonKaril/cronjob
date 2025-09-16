@@ -4,6 +4,7 @@ import (
 	"git.168tzi.com/cash/cronjob/internal/svc"
 	"git.168tzi.com/cash/cronjob/internal/workflows/agent"
 	"git.168tzi.com/cash/cronjob/internal/workflows/balanceReset"
+	"git.168tzi.com/cash/cronjob/internal/workflows/balanceSnapshot"
 	"git.168tzi.com/cash/cronjob/internal/workflows/bankType"
 	"git.168tzi.com/cash/cronjob/internal/workflows/clearGuest"
 	"git.168tzi.com/cash/cronjob/internal/workflows/memberVip"
@@ -79,5 +80,14 @@ func BankTypeTask(ctx *svc.ServiceContext) {
 			logx.Severef("StartAutoClassifyWorkflow occur error: %v", err)
 			panic(err)
 		}
+	}
+}
+
+func BalanceSnapshotTask(ctx *svc.ServiceContext) {
+	l := balanceSnapshot.NewSnapshotBalanceLogic(ctx)
+	// 开启快照用户余额
+	if err := l.StartSnapshotBalanceTask(ctx); err != nil {
+		logx.Severef("StartSnapshotBalanceTask occur error: %v", err)
+		panic(err)
 	}
 }

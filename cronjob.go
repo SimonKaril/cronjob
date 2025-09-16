@@ -48,6 +48,8 @@ func start(ctx *svc.ServiceContext) {
 		workflows.UsersRebateTask(ctx)
 		// 银行类型自动分类
 		workflows.BankTypeTask(ctx)
+		// 根据公司的时区快照会员的余额
+		workflows.BalanceSnapshotTask(ctx)
 	}
 	if ctx.Config.Service == string(base.GuestService) {
 		// 清理过期游客数据

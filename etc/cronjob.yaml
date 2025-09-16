@@ -27,6 +27,10 @@ CronjobInterval:
   UsersRebateCompanyTimeZoneHourClock: 8   # 公司时区的每天早上8点执行上一天的返水分发
   # 银行类型自动分类
   BankTypeAutoClassifyInterval: "30 6 * * *" # 公司时区每天早晨6.30am执行银行类型自动分类
+  # 快照用户余额
+  BalanceSnapshotCheckInterval: "0 */1 * * *"  # 每间隔1小时0分时执行检查
+  BalanceSnapshotCheckIntervalForTesting: "*/30 * * * *" # 测试dev或test环境下，每30分钟执行重置
+  BalanceSnapshotCompanyTimeZoneHourClock: 0   # 填写0-23数值
 
 Temporal:
   Host: "localhost:7233"
