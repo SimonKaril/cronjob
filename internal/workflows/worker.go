@@ -5,6 +5,7 @@ import (
 	"git.168tzi.com/cash/cronjob/internal/svc"
 	"git.168tzi.com/cash/cronjob/internal/workflows/agent"
 	"git.168tzi.com/cash/cronjob/internal/workflows/balanceReset"
+	"git.168tzi.com/cash/cronjob/internal/workflows/balanceSnapshot"
 	"git.168tzi.com/cash/cronjob/internal/workflows/bankType"
 	"git.168tzi.com/cash/cronjob/internal/workflows/clearGuest"
 	"git.168tzi.com/cash/cronjob/internal/workflows/memberVip"
@@ -120,6 +121,15 @@ func NewWorkers(ctx *svc.ServiceContext) {
 	bankTypeWorker.RegisterActivity(bankTypeLogic.ClassifyAndPersistAgentActivity)
 	bankTypeWorker.RegisterActivity(bankTypeLogic.ClassifyAndPersistMemberActivity)
 
+	// 用户余额快照
+	balanceSnapshotLogic := balanceSnapshot.NewSnapshotBalanceLogic(ctx)
+	balanceSnapshotWorker := worker.New(ctx.TemporalCli, balanceSnapshot.BalanceSnapshotWorkflowQueue, worker.Options{})
+	balanceSnapshotWorker.RegisterWorkflow(balanceSnapshotLogic.SnapshotBalanceWorkflow)
+	balanceSnapshotWorker.RegisterWorkflow(balanceSnapshotLogic.SnapshotUserWalletsWorkflowForCompany)
+	balanceSnapshotWorker.RegisterActivity(balanceSnapshotLogic.ListAllCompanyElementInfoActivity)
+	balanceSnapshotWorker.RegisterActivity(balanceSnapshotLogic.ListMemberIdsByCompanyIdActivity)
+	balanceSnapshotWorker.RegisterActivity(balanceSnapshotLogic.SnapshotUserWalletsActivity)
+
 	if ctx.Config.Service == string(base.FormalService) {
 		workers = append(workers, levelChangeWorker)
 		workers = append(workers, promotionBonusWorker)
@@ -130,6 +140,7 @@ func NewWorkers(ctx *svc.ServiceContext) {
 		workers = append(workers, usersRebateWorker)
 		workers = append(workers, agentWorker)
 		workers = append(workers, bankTypeWorker)
+		workers = append(workers, balanceSnapshotWorker)
 	}
 	if ctx.Config.Service == string(base.GuestService) {
 		workers = append(workers, clearGuestWorker)
