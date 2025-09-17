@@ -83,8 +83,8 @@ func (l *SnapshotBalanceLogic) RetryPolicy() *temporal.RetryPolicy {
 
 func (l *SnapshotBalanceLogic) ActivityOptions() workflow.ActivityOptions {
 	return workflow.ActivityOptions{
-		ScheduleToCloseTimeout: 5 * time.Minute,
-		StartToCloseTimeout:    time.Minute,
+		ScheduleToCloseTimeout: 40 * time.Minute,
+		StartToCloseTimeout:    20 * time.Minute,
 		RetryPolicy:            l.RetryPolicy(),
 	}
 }
