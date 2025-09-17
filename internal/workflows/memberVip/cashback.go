@@ -52,7 +52,7 @@ func (l *vipLogic) CashbackDistribution(ctx workflow.Context, timezone string) e
 	logger.Info("MemberCashbackDistribution start")
 	ctx = workflow.WithActivityOptions(ctx, temporal.DefaultActivityOptions())
 
-	l.now = l.nowTime(timezone, workflow.Now(ctx))
+	l.now = l.nowTime(timezone, workflow.Now(ctx), VipCashbackDistributionWorkflowQueue)
 
 	var companyList []*users.CompanyElementInfo
 	err := workflow.ExecuteActivity(ctx, l.ListCompanyActivity, context.Background()).Get(ctx, &companyList)
@@ -142,7 +142,7 @@ func (l *vipLogic) SingleCompanyCashbackDistribution(ctx workflow.Context, compa
 			return err
 		}
 		if rollback {
-			err = workflow.ExecuteActivity(ctx, l.CashbackRollback, cashback.Id).Get(ctx, nil)
+			err = workflow.ExecuteActivity(ctx, l.CashbackRollback, cashback.Id, err.Error()).Get(ctx, nil)
 			if err != nil {
 				logger.Error("CashbackRollback failed for company", "companyId", company.Company.User.Id, "error", err)
 				return err
@@ -156,10 +156,10 @@ func (l *vipLogic) SingleCompanyCashbackDistribution(ctx workflow.Context, compa
 func (l *vipLogic) MemberCashbackDistribution(cashback *userGroup.CashbackRecord, rates map[string]string, currency string) (rollback bool, err error) {
 	// 更新返现记录状态
 	updateReq := userGroup.UpdateCashbackRecordRequest{
-		Id:      []int64{cashback.Id},
-		Claimed: new(bool),
+		Id:             []int64{cashback.Id},
+		DispatchStatus: 1,
+		DispatchTime:   l.now,
 	}
-	*updateReq.Claimed = true
 	updateResp, err := l.svcCtx.RpcCli.MemberVipRpcClient().UpdateCashbackRecord(l.ctx, &updateReq)
 	if err != nil {
 		logx.WithContext(l.ctx).Errorf("UpdateCashbackRecord failed: %v", err)
@@ -180,7 +180,6 @@ func (l *vipLogic) MemberCashbackDistribution(cashback *userGroup.CashbackRecord
 	award := &mqMsg.MemberAward{
 		UserId:            cashback.UserId,
 		CreatorId:         cashback.CompanyId,
-		OrderId:           cashback.UniqueOrderId,
 		Currency:          currency,
 		Amount:            amount,
 		RequireAmountFlow: decimal.Zero,
@@ -195,11 +194,12 @@ func (l *vipLogic) MemberCashbackDistribution(cashback *userGroup.CashbackRecord
 	return false, nil
 }
 
-func (l *vipLogic) CashbackRollback(id int64) error {
+func (l *vipLogic) CashbackRollback(id int64, failReason string) error {
 	// 回滚返现记录状态
 	rollbackReq := userGroup.UpdateCashbackRecordRequest{
-		Id:      []int64{id},
-		Claimed: new(bool),
+		Id:             []int64{id},
+		DispatchStatus: 1,
+		FailReason:     failReason,
 	}
 	rollbackResp, err := l.svcCtx.RpcCli.MemberVipRpcClient().UpdateCashbackRecord(l.ctx, &rollbackReq)
 	if err != nil {
