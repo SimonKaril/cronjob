@@ -46,7 +46,7 @@ func (l *vipLogic) VipLevelChange(ctx workflow.Context, timezone string) error {
 	logger := workflow.GetLogger(ctx)
 	logger.Info("VipLevelChange start", "timezone", timezone)
 	defer logger.Info("VipLevelChange end", "timezone", timezone)
-	l.now = l.nowTime(timezone, workflow.Now(ctx))
+	l.now = l.nowTime(timezone, workflow.Now(ctx), VipLevelChangeWorkflowQueue)
 	ctx = workflow.WithActivityOptions(ctx, temporal.DefaultActivityOptions())
 	ctx = workflow.WithChildOptions(ctx, temporal.DefaultChildWorkflowOptions())
 	var companyList []*users.CompanyElementInfo
