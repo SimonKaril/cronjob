@@ -217,8 +217,6 @@ func (l *vipLogic) LevelRetentionActivity(ctx context.Context, vipConfigs []*use
 		if maintainCashflow.LessThan(decimal.RequireFromString(vipLevelConfig.MaintainCashFlow)) {
 			logx.WithContext(l.ctx).Infof("Cronjob VipLevelChange member downgrade for member(%v)", member)
 			// 保级周期内流水不满足保级流水，降级
-			vipMember.LevelUpdatedAt = l.now
-			vipMember.DowngradeAt = l.now
 			if member.CurrentLevel.Level == 1 {
 				// 如果从vip降级为普通会员，更改MemberExtra中IsVip的值
 				vipMember.CurrentLevelId = 0
@@ -245,18 +243,12 @@ func (l *vipLogic) LevelPromotionActivity(ctx context.Context, nextLevel *userGr
 	nextLevelRequirement, changeIsVip := nextLevel.VipLevelConfig, false
 
 	logx.WithContext(l.ctx).Infof("VipLevelChange member(%v) level(%v) deposit(%s) betAmount(%s)", member, nextLevel)
-	deposit, _ := decimal.NewFromString(member.VipMember.TotalDeposit)
-	betAmount, _ := decimal.NewFromString(member.VipMember.TotalCashFlow)
-	if deposit.Add(decimal.RequireFromString(member.VipMember.TotalDeposit)).LessThan(decimal.RequireFromString(nextLevelRequirement.TotalDeposit)) ||
-		betAmount.Add(decimal.RequireFromString(member.VipMember.TotalCashFlow)).LessThan(decimal.RequireFromString(nextLevelRequirement.CashFlowRequired)) {
+	if decimal.RequireFromString(member.VipMember.TotalDeposit).LessThan(decimal.RequireFromString(nextLevelRequirement.TotalDeposit)) ||
+		decimal.RequireFromString(member.VipMember.TotalCashFlow).LessThan(decimal.RequireFromString(nextLevelRequirement.CashFlowRequired)) {
 		return &LevelPromotionResp{Promoted: false, ChangeIsVip: changeIsVip, VipMember: nil}, nil
 	}
 	// 晋级
 	vipMember := member.VipMember
-	vipMember.LevelUpdatedAt = l.now
-	vipMember.LevelMaintainAt = l.now
-	vipMember.TotalDeposit = member.VipMember.TotalDeposit
-	vipMember.TotalCashFlow = member.VipMember.TotalCashFlow
 	vipMember.PeriodCashFlow = decimal.Zero.String()
 	if vipMember.CurrentLevelId == 0 {
 		changeIsVip = true
