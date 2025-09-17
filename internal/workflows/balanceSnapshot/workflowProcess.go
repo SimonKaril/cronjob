@@ -48,7 +48,7 @@ func (l *SnapshotBalanceLogic) ListMemberIdsByCompanyIdActivity(ctx context.Cont
 		return nil, errors.New(svcErr.ErrorRpcServiceTxt)
 	}
 
-	logx.WithContext(l.ctx).Infof("ListMemberIdsByCompanyIdActivity: companyId(%+v), resMemberInfo.UserIds(%+v)", resMemberInfo.UserIds)
+	logx.WithContext(l.ctx).Infof("ListMemberIdsByCompanyIdActivity: companyId(%+v), resMemberInfo.useIds len(%+v)", len(resMemberInfo.UserIds))
 	return resMemberInfo.UserIds, nil
 }
 
@@ -98,18 +98,18 @@ func (l *SnapshotBalanceLogic) SnapshotUserWalletsWorkflowForCompany(ctx workflo
 		logger.Error("ExecuteActivity ListMemberIdsByCompanyIdActivity companyId(%+v) error(%+v)", companyInfo.Company.User.CompanyId, err)
 		return err
 	}
-	//计算公司时区的当天的开始时间
+	//计算公司时区的前一天的结束时间
 	companyZone, _ := time.LoadLocation(companyInfo.Company.CompanyExtra.Timezone)
-	nowCompanyZone := now.New(time.Now().In(companyZone))
-	startOfDay := nowCompanyZone.BeginningOfDay().UnixMilli()
+	nowCompanyZone := now.New(time.Now().AddDate(0, 0, -1).In(companyZone))
+	endOfDay := nowCompanyZone.EndOfDay().UnixMilli()
 
-	logger.Info("Before SnapshotUserWalletsWorkflowForCompany length memberIds is %+v, startOfDay:%d", len(memberIds), startOfDay)
+	logger.Info("Before SnapshotUserWalletsWorkflowForCompany length memberIds is %+v, endOfDay:%d format:%s", len(memberIds), endOfDay, nowCompanyZone.EndOfDay().Format(time.DateOnly))
 
 	if len(memberIds) > 0 {
 		for _, memberId := range memberIds {
 			ctx = workflow.WithActivityOptions(ctx, l.ActivityOptions())
 			logx.WithContext(l.ctx).Infof("ready for SnapshotUserWalletsActivity memberId(%+v)", memberId)
-			err = workflow.ExecuteActivity(ctx, l.SnapshotUserWalletsActivity, memberId, startOfDay).Get(ctx, nil)
+			err = workflow.ExecuteActivity(ctx, l.SnapshotUserWalletsActivity, memberId, endOfDay).Get(ctx, nil)
 			if err != nil {
 				logger.Error("ExecuteActivity SnapshotUserWalletsActivity memberId(%+v) error(%+v)", memberId, err)
 				return err
