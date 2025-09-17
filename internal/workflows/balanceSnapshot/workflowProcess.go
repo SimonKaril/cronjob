@@ -48,7 +48,7 @@ func (l *SnapshotBalanceLogic) ListMemberIdsByCompanyIdActivity(ctx context.Cont
 		return nil, errors.New(svcErr.ErrorRpcServiceTxt)
 	}
 
-	logx.WithContext(l.ctx).Infof("ListMemberIdsByCompanyIdActivity: companyId(%+v), resMemberInfo.useIds len(%+v)", len(resMemberInfo.UserIds))
+	logx.WithContext(l.ctx).Infof("ListMemberIdsByCompanyIdActivity: companyId(%+v), users len(%+v)", len(resMemberInfo.UserIds))
 	return resMemberInfo.UserIds, nil
 }
 
