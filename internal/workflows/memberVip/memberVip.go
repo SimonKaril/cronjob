@@ -60,7 +60,7 @@ func (l *vipLogic) nowTime(timezone string, now time.Time) int64 {
 	now = now.In(loc)
 	var t time.Time
 	if l.svcCtx.Config.Mode == service.DevMode || l.svcCtx.Config.Mode == service.TestMode {
-		t = time.Date(now.Year(), now.Month(), now.Day(), now.Hour(), (now.Minute()/20)*20, 0, 0, loc)
+		t = time.Date(now.Year(), now.Month(), now.Day(), now.Hour(), (now.Minute()/10)*10, 0, 0, loc)
 	} else {
 		t = time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, loc)
 	}
