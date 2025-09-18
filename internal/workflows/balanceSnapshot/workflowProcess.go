@@ -48,7 +48,7 @@ func (l *SnapshotBalanceLogic) ListMemberIdsByCompanyIdActivity(ctx context.Cont
 		return nil, errors.New(svcErr.ErrorRpcServiceTxt)
 	}
 
-	logx.WithContext(l.ctx).Infof("ListMemberIdsByCompanyIdActivity: companyId(%+v), users len(%+v)", len(resMemberInfo.UserIds))
+	logx.WithContext(l.ctx).Infof("ListMemberIdsByCompanyIdActivity: companyId(%+v), users len(%+v)", companyId, len(resMemberInfo.UserIds))
 	return resMemberInfo.UserIds, nil
 }
 
@@ -89,6 +89,11 @@ func (l *SnapshotBalanceLogic) ActivityOptions() workflow.ActivityOptions {
 	}
 }
 
+type ActivityTask struct {
+	f        workflow.Future
+	memberId int64
+}
+
 func (l *SnapshotBalanceLogic) SnapshotUserWalletsWorkflowForCompany(ctx workflow.Context, companyInfo *users.CompanyElementInfo) error {
 	var memberIds []int64
 	logger := workflow.GetLogger(ctx)
@@ -106,12 +111,21 @@ func (l *SnapshotBalanceLogic) SnapshotUserWalletsWorkflowForCompany(ctx workflo
 	logger.Info("Before SnapshotUserWalletsWorkflowForCompany length memberIds is %+v, endOfDay:%d format:%s", len(memberIds), endOfDay, nowCompanyZone.EndOfDay().Format(time.DateOnly))
 
 	if len(memberIds) > 0 {
+		var tasks []ActivityTask
 		for _, memberId := range memberIds {
 			ctx = workflow.WithActivityOptions(ctx, l.ActivityOptions())
 			logx.WithContext(l.ctx).Infof("ready for SnapshotUserWalletsActivity memberId(%+v)", memberId)
-			err = workflow.ExecuteActivity(ctx, l.SnapshotUserWalletsActivity, memberId, endOfDay).Get(ctx, nil)
-			if err != nil {
-				logger.Error("ExecuteActivity SnapshotUserWalletsActivity memberId(%+v) error(%+v)", memberId, err)
+			future := workflow.ExecuteActivity(ctx, l.SnapshotUserWalletsActivity, memberId, endOfDay)
+			tasks = append(tasks, ActivityTask{f: future, memberId: memberId})
+		}
+
+		// 等待child workflow任务执行结束
+		for _, task := range tasks {
+			if task.f == nil {
+				continue
+			}
+			if err = task.f.Get(ctx, nil); err != nil {
+				logger.Error("SnapshotUserWalletsActivity,memberId:%d failed: %v", task.memberId, err)
 				return err
 			}
 		}
