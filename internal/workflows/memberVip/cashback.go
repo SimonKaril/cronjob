@@ -74,13 +74,16 @@ func (l *vipLogic) CashbackDistribution(ctx workflow.Context, timezone string) e
 	// 按公司分组 并行为每家公司启动子 Workflow
 	futures := make([]workflow.ChildWorkflowFuture, len(companyList))
 	for i, company := range companyList {
+		if company.Company.CompanyExtra.Timezone != timezone {
+			continue
+		}
 		cashbacks := cashbackList[company.Company.User.Id]
 		if len(cashbacks) == 0 {
 			logger.Info("listCashbackRecord no cashbackList for company", "companyId", company.Company.User.Id)
 			continue
 		}
 		cctx := workflow.WithChildOptions(ctx, workflow.ChildWorkflowOptions{
-			WorkflowID: fmt.Sprintf("cash_back_workflow_%v_%d", l.now, company.Company.User.Id),
+			WorkflowID: fmt.Sprintf("%s-%v-%d", "cashback", l.now, company.Company.User.Id),
 			TaskQueue:  SingleCompanyCashbackDistributionWorkflowQueue,
 		})
 		futures[i] = workflow.ExecuteChildWorkflow(cctx, l.SingleCompanyCashbackDistribution, company, cashbacks)
