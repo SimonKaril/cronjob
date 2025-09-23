@@ -3,13 +3,14 @@ package games
 import (
 	"context"
 	"errors"
+	"time"
+
 	"git.168tzi.com/cash/common/protocol/games"
 	"git.168tzi.com/cash/common/svcErr"
 	"git.168tzi.com/cash/cronjob/internal/workflows/temporal"
 	"github.com/zeromicro/go-zero/core/logx"
 	"go.temporal.io/sdk/client"
 	"go.temporal.io/sdk/workflow"
-	"time"
 )
 
 func (l *gamesLogic) StartGamesTranslationWorkflow() error {
@@ -35,7 +36,7 @@ func (l *gamesLogic) StartGamesTranslationWorkflow() error {
 }
 
 // GamesTranslation workflow
-func (l *gamesLogic) GamesTranslation(ctx workflow.Context, timezone string) error {
+func (l *gamesLogic) GamesTranslation(ctx workflow.Context) error {
 	logger := workflow.GetLogger(ctx)
 	logger.Info("gamesTranslation start")
 	ctx = workflow.WithActivityOptions(ctx, temporal.DefaultActivityOptions())
