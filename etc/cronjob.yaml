@@ -32,6 +32,9 @@ CronjobInterval:
   BalanceSnapshotCheckIntervalForTesting: "*/30 * * * *" # 测试dev或test环境下，每30分钟执行重置
   BalanceSnapshotCompanyTimeZoneHourClock: 0   # 填写0-23数值
 
+  # 游戏betDetail多语言
+  GamesBetDetailTranslation: "30 2 * * *" # 公司时区每天早晨2.30am执行游戏多语言翻译
+
 Temporal:
   Host: "localhost:7233"
   Namespace: "default"

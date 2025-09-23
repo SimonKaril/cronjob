@@ -50,6 +50,8 @@ func start(ctx *svc.ServiceContext) {
 		workflows.BankTypeTask(ctx)
 		// 根据公司的时区快照会员的余额
 		workflows.BalanceSnapshotTask(ctx)
+		// 游戏投注额内容多语言翻译
+		workflows.GamesTranslationTask(ctx)
 	}
 	if ctx.Config.Service == string(base.GuestService) {
 		// 清理过期游客数据

@@ -7,6 +7,7 @@ import (
 	"git.168tzi.com/cash/cronjob/internal/workflows/balanceSnapshot"
 	"git.168tzi.com/cash/cronjob/internal/workflows/bankType"
 	"git.168tzi.com/cash/cronjob/internal/workflows/clearGuest"
+	"git.168tzi.com/cash/cronjob/internal/workflows/games"
 	"git.168tzi.com/cash/cronjob/internal/workflows/memberVip"
 	"git.168tzi.com/cash/cronjob/internal/workflows/usersRebate"
 	"github.com/zeromicro/go-zero/core/logx"
@@ -87,6 +88,15 @@ func BalanceSnapshotTask(ctx *svc.ServiceContext) {
 	l := balanceSnapshot.NewSnapshotBalanceLogic(ctx)
 	// 开启快照用户余额
 	if err := l.StartSnapshotBalanceTask(ctx); err != nil {
+		logx.Severef("StartSnapshotBalanceTask occur error: %v", err)
+		panic(err)
+	}
+}
+
+func GamesTranslationTask(ctx *svc.ServiceContext) {
+	l := games.NewGamesLogic(ctx)
+	// 开启快照用户余额
+	if err := l.StartGamesTranslationWorkflow(); err != nil {
 		logx.Severef("StartSnapshotBalanceTask occur error: %v", err)
 		panic(err)
 	}
