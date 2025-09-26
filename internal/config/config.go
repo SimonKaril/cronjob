@@ -16,10 +16,10 @@ type CronjobInterval struct {
 	BatchMemberSize                     int
 	CleanupGuestDataInterval            string
 	// 用户会员退水
-	UsersRebateCheckIntervalForTesting        string
-	UsersRebateRelatedLatestInHoursForTesting int
-	UsersRebateCheckInterval                  string
-	UsersRebateCompanyTimeZoneHourClock       int
+	//UsersRebateCheckIntervalForTesting        string
+	//UsersRebateRelatedLatestInHoursForTesting int
+	UsersRebateCheckInterval string
+	//UsersRebateCompanyTimeZoneHourClock       int
 	// 会员自动分类
 	BankTypeAutoClassifyInterval string
 }
