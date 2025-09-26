@@ -13,7 +13,6 @@ import (
 	"github.com/pkg/errors"
 	"github.com/shopspring/decimal"
 	"github.com/zeromicro/go-zero/core/logx"
-	"github.com/zeromicro/go-zero/core/service"
 	"go.temporal.io/sdk/client"
 	"go.temporal.io/sdk/temporal"
 	"go.temporal.io/sdk/workflow"
@@ -43,22 +42,13 @@ func (l *UsersRebateLogic) UsersRebatePolicy() *temporal.RetryPolicy {
 
 func (l *UsersRebateLogic) StartUsersRebateTask(ctx *svc.ServiceContext) error {
 	var checkInterval string
-	var processRebateClock int
-	var latestInHoursForTesting int
-	if ctx.Config.Mode != service.ProMode {
-		checkInterval = ctx.Config.CronjobInterval.UsersRebateCheckIntervalForTesting
-		latestInHoursForTesting = ctx.Config.CronjobInterval.UsersRebateRelatedLatestInHoursForTesting
-	} else {
-		checkInterval = ctx.Config.CronjobInterval.UsersRebateCheckInterval
-		processRebateClock = ctx.Config.CronjobInterval.UsersRebateCompanyTimeZoneHourClock
-	}
-
+	checkInterval = ctx.Config.CronjobInterval.UsersRebateCheckInterval
 	options := client.StartWorkflowOptions{
-		ID:           fmt.Sprintf("users_rebate_parent_workflow_mode_%v", ctx.Config.Mode),
+		ID:           fmt.Sprintf("bet_rebate_workflow"),
 		TaskQueue:    UsersRebateWorkflowQueue,
-		CronSchedule: checkInterval,
+		CronSchedule: checkInterval, // cron表达式
 	}
-	_, err := l.svcCtx.TemporalCli.ExecuteWorkflow(l.ctx, options, l.UsersRebateWorkflow, ctx.Config.Mode, latestInHoursForTesting, processRebateClock)
+	_, err := l.svcCtx.TemporalCli.ExecuteWorkflow(l.ctx, options, l.UsersRebateWorkflow)
 	if err != nil {
 		logx.WithContext(l.ctx).Errorf("Unable to start ResetBalanceWorkflow err(%+v)", err)
 	}
@@ -66,7 +56,7 @@ func (l *UsersRebateLogic) StartUsersRebateTask(ctx *svc.ServiceContext) error {
 	return err
 }
 
-func (l *UsersRebateLogic) UsersRebateWorkflow(ctx workflow.Context, mode string, rebateOrderTimeRangeForTesting int, processRebateClock int) error {
+func (l *UsersRebateLogic) UsersRebateWorkflow(ctx workflow.Context) error {
 	var companyInfoList []*users.CompanyElementInfo
 	ctx = workflow.WithActivityOptions(ctx, l.UsersRebateActivityOptions())
 	wfLogger := workflow.GetLogger(ctx)
@@ -84,7 +74,7 @@ func (l *UsersRebateLogic) UsersRebateWorkflow(ctx workflow.Context, mode string
 		logx.WithContext(l.ctx).Infof("UsersRebateWorkflow  每个公司开启一个子任务 curTime(%+v), companyId(%+v)", time.Now(), companyInfo.Company.User.CompanyId)
 
 		ctx = workflow.WithChildOptions(ctx, workflow.ChildWorkflowOptions{
-			WorkflowID: fmt.Sprintf("users_rebate_child_workflow_companyId_%v", companyInfo.Company.User.CompanyId),
+			WorkflowID: fmt.Sprintf("bet_rebate_workflow_%v", companyInfo.Company.User.CompanyId),
 			TaskQueue:  UsersRebateWorkflowQueue,
 		})
 
