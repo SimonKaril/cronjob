@@ -2,11 +2,11 @@ package memberVip
 
 import (
 	"context"
-	"fmt"
 	"time"
 
 	"git.168tzi.com/cash/common/trace"
 	"git.168tzi.com/cash/cronjob/internal/svc"
+	"github.com/zeromicro/go-zero/core/logx"
 	"github.com/zeromicro/go-zero/core/service"
 	"go.temporal.io/sdk/client"
 )
@@ -35,7 +35,7 @@ func NewVipLogic(svcCtx *svc.ServiceContext) *vipLogic {
 
 func (l *vipLogic) Upsert(options client.ScheduleOptions, id string) error {
 	schedule := l.svcCtx.TemporalCli.ScheduleClient().GetHandle(l.ctx, id)
-	fmt.Printf("schedule: %v\n", schedule)
+	logx.WithContext(l.ctx).Infof("Update or Creating schedule: %+v\n", options)
 	updateOptions := client.ScheduleUpdateOptions{
 		DoUpdate: func(input client.ScheduleUpdateInput) (*client.ScheduleUpdate, error) {
 			input.Description.Schedule.Spec = &options.Spec
@@ -52,17 +52,20 @@ func (l *vipLogic) Upsert(options client.ScheduleOptions, id string) error {
 	return err
 }
 
-func (l *vipLogic) nowTime(timezone string, now time.Time) int64 {
+func (l *vipLogic) nowTime(timezone string, now time.Time, workflowType string) int64 {
 	loc := time.UTC
 	if timezone != "" {
 		loc, _ = time.LoadLocation(timezone)
 	}
 	now = now.In(loc)
 	var t time.Time
-	if l.svcCtx.Config.Mode == service.DevMode || l.svcCtx.Config.Mode == service.TestMode {
-		t = time.Date(now.Year(), now.Month(), now.Day(), now.Hour(), (now.Minute()/20)*20, 0, 0, loc)
-	} else {
+	switch {
+	case l.svcCtx.Config.Mode == service.DevMode || l.svcCtx.Config.Mode == service.TestMode || workflowType == VipPromotionBonusWorkflowQueue:
+		t = time.Date(now.Year(), now.Month(), now.Day(), now.Hour(), (now.Minute()/10)*10, 0, 0, loc)
+	case workflowType == VipLevelChangeWorkflowQueue:
 		t = time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, loc)
+	case workflowType == VipCashbackDistributionWorkflowQueue:
+		t = time.Date(now.Year(), now.Month(), now.Day(), 8, 0, 0, 0, loc)
 	}
 	return t.UnixMilli()
 }

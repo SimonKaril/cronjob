@@ -8,11 +8,9 @@ import (
 	"git.168tzi.com/cash/common/metadata"
 	"git.168tzi.com/cash/common/protocol/cashFlow"
 	"git.168tzi.com/cash/common/protocol/currency"
-	"git.168tzi.com/cash/common/protocol/games"
 	"git.168tzi.com/cash/common/protocol/userGroup"
 	"git.168tzi.com/cash/common/protocol/users"
 	"git.168tzi.com/cash/common/svcErr"
-	"git.168tzi.com/cash/cronjob/base"
 	"github.com/shopspring/decimal"
 	"github.com/zeromicro/go-zero/core/logx"
 	"github.com/zeromicro/go-zero/core/service"
@@ -87,21 +85,6 @@ func (l *vipLogic) ListVipConfigActivity(ctx context.Context, companyIds []int64
 	return resp, nil
 }
 
-func (l *vipLogic) ListUserIdsByCompanyActivity(ctx context.Context, companyId int64) ([]int64, error) {
-	logx.WithContext(l.ctx).Infof("ListUserIdsByCompanyActivity start for company(%d)", companyId)
-	defer logx.WithContext(l.ctx).Infof("ListUserIdsByCompanyActivity end for company(%d)", companyId)
-	listUserIdsResp, err := l.svcCtx.RpcCli.UserRpcClient().ListUserIdsByCompany(l.ctx, &users.ListUserIdsByCompanyRequest{CompanyId: []int64{companyId}})
-	if err != nil {
-		logx.WithContext(l.ctx).Errorf("ListUserIdsByCompany rpc err req(%v) err(%v)", companyId, err)
-		return nil, err
-	}
-	if listUserIdsResp.BaseResp.Code != svcErr.Success {
-		logx.WithContext(l.ctx).Errorf("ListUserIdsByCompany rpc err req(%v) err(%v)", companyId, listUserIdsResp.BaseResp.Message)
-		return nil, errors.New(listUserIdsResp.BaseResp.Message)
-	}
-	return listUserIdsResp.UserIds, nil
-}
-
 func (l *vipLogic) GetExchangeRateActivity(ctx context.Context, company *users.Company) (map[string]decimal.Decimal, error) {
 	logx.WithContext(l.ctx).Infof("GetExchangeRateActivity start for company(%s)", company.User.Account)
 	defer logx.WithContext(l.ctx).Infof("GetExchangeRateActivity end for company(%s)", company.User.Account)
@@ -115,106 +98,17 @@ func (l *vipLogic) GetExchangeRateActivity(ctx context.Context, company *users.C
 	rateCtx := metadata.SetOutgoingContextMetadataMap(l.ctx, map[string]interface{}{"Unscoped": true})
 	currencyResp, err := l.svcCtx.RpcCli.CurrencyRpcClient().ListManualExchangeRate(rateCtx, currencyReq)
 	if err != nil {
+		logx.WithContext(l.ctx).Infof("GetExchangeRateActivity req(%v) err(%v)", currencyReq, err)
 		return nil, err
 	}
 	if currencyResp.BaseResp.Code != svcErr.Success {
+		logx.WithContext(l.ctx).Infof("GetExchangeRateActivity req(%v) err(%v)", currencyReq, currencyResp.BaseResp.Message)
 		return nil, errors.New(currencyResp.BaseResp.Message)
 	}
 	for _, v := range currencyResp.Info {
 		exchangeRate[v.TargetCurrency] = decimal.RequireFromString(v.ExchangeRate)
 	}
 	return exchangeRate, nil
-}
-
-func (l *vipLogic) GetUserDepositActivity(ctx context.Context, members []*userGroup.VipMemberWithLevelAndConfig, exchangeRate map[string]decimal.Decimal) (map[int64]decimal.Decimal, error) {
-	logx.WithContext(l.ctx).Infof("GetUserDepositActivity start for %d members", len(members))
-	defer logx.WithContext(l.ctx).Infof("GetUserDepositActivity end for %d members", len(members))
-	currencies := make([]string, 0, len(exchangeRate))
-	for c := range exchangeRate {
-		currencies = append(currencies, c)
-	}
-
-	sumDepositReq := &cashFlow.SumAmountForUserDepositListRequest{
-		UserDepositList: make([]*cashFlow.UserDepositListRequest, 0, len(members)),
-	}
-
-	for _, member := range members {
-		sumDepositReq.UserDepositList = append(sumDepositReq.UserDepositList, &cashFlow.UserDepositListRequest{
-			UserId:          member.VipMember.UserId,
-			Currency:        currencies,
-			CreateTimeStart: member.VipMember.DowngradeAt,
-			CreateTimeEnd:   l.now,
-		})
-	}
-	depositResp, err := l.svcCtx.RpcCli.CashFlowRpcClient().SumAmountForUserDepositList(l.ctx, sumDepositReq)
-	if err != nil {
-		logx.WithContext(l.ctx).Errorf("SumAmountForUserDeposit err req(%v) err(%v)", &sumDepositReq, err)
-		return nil, err
-	}
-	if depositResp.BaseResp.Code != svcErr.Success {
-		logx.WithContext(l.ctx).Errorf("SumAmountForUserDeposit err req(%v) err(%v)", &sumDepositReq, depositResp.BaseResp.Message)
-		return nil, errors.New(depositResp.BaseResp.Message)
-	}
-	res := make(map[int64]decimal.Decimal)
-	for userId, depositInfo := range depositResp.Sum {
-		if depositInfo == nil {
-			continue
-		}
-		res[userId] = decimal.Zero
-		for c, amount := range depositInfo.Amount {
-			if _, exist := exchangeRate[c]; !exist {
-				continue
-			}
-			res[userId] = res[userId].Add(decimal.RequireFromString(amount).Div(exchangeRate[c]))
-		}
-	}
-	return res, nil
-}
-
-func (l *vipLogic) GetUserBetAmountActivity(ctx context.Context, members []*userGroup.VipMemberWithLevelAndConfig, exchangeRate map[string]decimal.Decimal, startTime base.StartTimeType, timezone string) (map[int64]decimal.Decimal, error) {
-	logx.WithContext(l.ctx).Infof("GetUserBetAmountActivity start for %d members", len(members))
-	defer logx.WithContext(l.ctx).Infof("GetUserBetAmountActivity end for %d members", len(members))
-	betAmountReq := &games.SumValidBetAmountByUnionAllRequest{
-		UserList: make([]*games.BetUserList, 0, len(members)),
-	}
-	for _, member := range members {
-		var start, end int64
-		if startTime == base.Maintain {
-			start = member.VipMember.LevelMaintainAt
-			end = l.getMaintainEndTime(member.VipMember.LevelMaintainAt, int64(member.VipLevelConfig.MaintainPeriod), timezone)
-		} else if startTime == base.Downgrade {
-			start = member.VipMember.DowngradeAt
-			end = l.now
-		}
-		betAmountReq.UserList = append(betAmountReq.UserList, &games.BetUserList{
-			UserId:         member.VipMember.UserId,
-			StartTimeStamp: start,
-			EndTimeStamp:   end,
-		})
-	}
-	betAmountResp, err := l.svcCtx.RpcCli.GamesRpcClient().SumValidBetAmountByUnionAll(l.ctx, betAmountReq)
-	if err != nil {
-		logx.WithContext(l.ctx).Errorf("SumValidBetAmount err req(%v) err(%v)", betAmountReq, err)
-		return nil, err
-	}
-	if betAmountResp.BaseResp.Code != svcErr.Success {
-		logx.WithContext(l.ctx).Errorf("SumValidBetAmount err req(%v) err(%v)", betAmountReq, betAmountResp.BaseResp.Message)
-		return nil, errors.New(betAmountResp.BaseResp.Message)
-	}
-
-	res := make(map[int64]decimal.Decimal)
-
-	for _, betInfo := range betAmountResp.List {
-		if _, exist := res[betInfo.UserId]; !exist {
-			res[betInfo.UserId] = decimal.Zero
-		}
-		if _, exist := exchangeRate[betInfo.Currency]; !exist {
-			continue
-		}
-		res[betInfo.UserId] = res[betInfo.UserId].Add(decimal.RequireFromString(betInfo.Amount).Div(exchangeRate[betInfo.Currency]))
-	}
-
-	return res, nil
 }
 
 func (l *vipLogic) ChangeIsVipActivity(ctx context.Context, userId int64, isVip bool) (*users.User, error) {
@@ -306,7 +200,7 @@ func (l *vipLogic) GetUserLastDepositCurrency(userIds []int64) (map[int64]string
 	return userCurrencyList.Currencies, nil
 }
 
-func (l *vipLogic) LevelRetentionActivity(ctx context.Context, vipConfigs []*userGroup.VipLevelWithConfig, member *userGroup.VipMemberWithLevelAndConfig, betAmount decimal.Decimal) (*LevelRetentionResp, error) {
+func (l *vipLogic) LevelRetentionActivity(ctx context.Context, vipConfigs []*userGroup.VipLevelWithConfig, member *userGroup.VipMemberWithLevelAndConfig) (*LevelRetentionResp, error) {
 	logx.WithContext(l.ctx).Infof("LevelRetentionActivity start for member(%v)", member)
 	defer logx.WithContext(l.ctx).Infof("LevelRetentionActivity end for member(%v)", member)
 	changeIsVip, vipLevelConfig, startTimeStamp := false, member.VipLevelConfig, member.VipMember.LevelMaintainAt
@@ -319,7 +213,8 @@ func (l *vipLogic) LevelRetentionActivity(ctx context.Context, vipConfigs []*use
 	if (l.now - startTimeStamp) >= maintainPeriod {
 		vipMember := member.VipMember
 		vipMember.LevelMaintainAt = l.now
-		if betAmount.Round(2).LessThan(decimal.RequireFromString(vipLevelConfig.MaintainCashFlow)) {
+		maintainCashflow, _ := decimal.NewFromString(vipMember.PeriodCashFlow)
+		if maintainCashflow.LessThan(decimal.RequireFromString(vipLevelConfig.MaintainCashFlow)) {
 			logx.WithContext(l.ctx).Infof("Cronjob VipLevelChange member downgrade for member(%v)", member)
 			// 保级周期内流水不满足保级流水，降级
 			vipMember.LevelUpdatedAt = l.now
@@ -335,30 +230,30 @@ func (l *vipLogic) LevelRetentionActivity(ctx context.Context, vipConfigs []*use
 				vipMember.TotalDeposit = vipConfigs[member.CurrentLevel.Level-2].VipLevelConfig.TotalDeposit
 				vipMember.TotalCashFlow = vipConfigs[member.CurrentLevel.Level-2].VipLevelConfig.CashFlowRequired
 			}
+			vipMember.PeriodCashFlow = decimal.Zero.String()
 			return &LevelRetentionResp{Retent: false, ChangeIsVip: changeIsVip, VipMember: vipMember}, nil
 		}
+		vipMember.PeriodCashFlow = decimal.Zero.String()
 		return &LevelRetentionResp{Retent: true, ChangeIsVip: changeIsVip, VipMember: vipMember}, nil
 	}
 	return &LevelRetentionResp{Retent: true, ChangeIsVip: changeIsVip, VipMember: nil}, nil
 }
 
-func (l *vipLogic) LevelPromotionActivity(ctx context.Context, nextLevel *userGroup.VipLevelWithConfig, member *userGroup.VipMemberWithLevelAndConfig, deposit, betAmount decimal.Decimal) (*LevelPromotionResp, error) {
+func (l *vipLogic) LevelPromotionActivity(ctx context.Context, nextLevel *userGroup.VipLevelWithConfig, member *userGroup.VipMemberWithLevelAndConfig) (*LevelPromotionResp, error) {
 	logx.WithContext(l.ctx).Infof("LevelPromotionActivity start for member(%v)", member)
 	defer logx.WithContext(l.ctx).Infof("LevelPromotionActivity end for member(%v)", member)
 	nextLevelRequirement, changeIsVip := nextLevel.VipLevelConfig, false
 
-	logx.WithContext(l.ctx).Infof("VipLevelChange member(%v) level(%v) deposit(%s) betAmount(%s)", member, nextLevel, deposit, betAmount)
-
-	if deposit.Add(decimal.RequireFromString(member.VipMember.TotalDeposit)).LessThan(decimal.RequireFromString(nextLevelRequirement.TotalDeposit)) ||
-		betAmount.Add(decimal.RequireFromString(member.VipMember.TotalCashFlow)).LessThan(decimal.RequireFromString(nextLevelRequirement.CashFlowRequired)) {
+	logx.WithContext(l.ctx).Infof("VipLevelChange member(%v) level(%v) deposit(%s) betAmount(%s)", member, nextLevel)
+	if decimal.RequireFromString(member.VipMember.TotalDeposit).LessThan(decimal.RequireFromString(nextLevelRequirement.TotalDeposit)) ||
+		decimal.RequireFromString(member.VipMember.TotalCashFlow).LessThan(decimal.RequireFromString(nextLevelRequirement.CashFlowRequired)) {
 		return &LevelPromotionResp{Promoted: false, ChangeIsVip: changeIsVip, VipMember: nil}, nil
 	}
 	// 晋级
 	vipMember := member.VipMember
 	vipMember.LevelUpdatedAt = l.now
 	vipMember.LevelMaintainAt = l.now
-	vipMember.TotalDeposit = member.VipMember.TotalDeposit
-	vipMember.TotalCashFlow = member.VipMember.TotalCashFlow
+	vipMember.PeriodCashFlow = decimal.Zero.String()
 	if vipMember.CurrentLevelId == 0 {
 		changeIsVip = true
 		vipMember.CompanyId = member.VipMember.CompanyId
