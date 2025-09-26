@@ -249,7 +249,7 @@ func (l *UsersRebateLogic) UpdateUserRebateRecordDailyActivity(ctx context.Conte
 		Ids:                 ids,
 		RebateTransactionId: ackRebateTxId,
 		DispatchStatus:      int32(cashFlow.RebateRecordDispatchStatus_RebateDispatchStatusCompleted), // 成功
-		TransactionTime:     curTime.Unix(),                                                           // 交易时间
+		TransactionTime:     curTime.UnixMilli(),                                                      // 交易时间
 	})
 	if err != nil {
 		logx.WithContext(l.ctx).Errorf("UpdateUserRebateRecordDailyActivity BatchUpdateRebateRecord userId(%+v) err(%+v)", record.UserId, err)
