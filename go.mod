@@ -5,7 +5,8 @@ go 1.23.0
 toolchain go1.23.6
 
 require (
-	git.168tzi.com/cash/common v1.1.149-0.20250925024034-d40fdab65e32
+	git.168tzi.com/cash/common v1.1.154-0.20250926032247-b445cabc1e09
+	github.com/google/uuid v1.6.0
 	github.com/pkg/errors v0.9.1
 	github.com/samber/lo v1.50.0
 	github.com/shopspring/decimal v1.4.0
@@ -44,7 +45,6 @@ require (
 	github.com/google/gnostic-models v0.6.8 // indirect
 	github.com/google/go-cmp v0.6.0 // indirect
 	github.com/google/gofuzz v1.2.0 // indirect
-	github.com/google/uuid v1.6.0 // indirect
 	github.com/grpc-ecosystem/go-grpc-middleware v1.4.0 // indirect
 	github.com/grpc-ecosystem/grpc-gateway/v2 v2.22.0 // indirect
 	github.com/hashicorp/errwrap v1.1.0 // indirect
