@@ -25,6 +25,9 @@ CronjobInterval:
   # 银行类型自动分类
   BankTypeAutoClassifyInterval: "30 6 * * *" # 公司时区每天早晨6.30am执行银行类型自动分类
 
+  # 游戏betDetail多语言
+  GamesBetDetailTranslation: "30 2 * * *" # 公司时区每天早晨2.30am执行游戏多语言翻译
+
 Temporal:
   Host: "localhost:7233"
   Namespace: "default"

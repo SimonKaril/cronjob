@@ -6,6 +6,7 @@ import (
 	"git.168tzi.com/cash/cronjob/internal/workflows/balanceReset"
 	"git.168tzi.com/cash/cronjob/internal/workflows/bankType"
 	"git.168tzi.com/cash/cronjob/internal/workflows/clearGuest"
+	"git.168tzi.com/cash/cronjob/internal/workflows/games"
 	"git.168tzi.com/cash/cronjob/internal/workflows/memberVip"
 	"git.168tzi.com/cash/cronjob/internal/workflows/usersRebate"
 	"github.com/zeromicro/go-zero/core/logx"
@@ -79,5 +80,14 @@ func BankTypeTask(ctx *svc.ServiceContext) {
 			logx.Severef("StartAutoClassifyWorkflow occur error: %v", err)
 			panic(err)
 		}
+	}
+}
+
+func GamesTranslationTask(ctx *svc.ServiceContext) {
+	l := games.NewGamesLogic(ctx)
+	// 游戏数据多语言翻译
+	if err := l.StartGamesTranslationWorkflow(); err != nil {
+		logx.Severef("StartSnapshotBalanceTask occur error: %v", err)
+		panic(err)
 	}
 }

@@ -7,6 +7,7 @@ import (
 	"git.168tzi.com/cash/cronjob/internal/workflows/balanceReset"
 	"git.168tzi.com/cash/cronjob/internal/workflows/bankType"
 	"git.168tzi.com/cash/cronjob/internal/workflows/clearGuest"
+	"git.168tzi.com/cash/cronjob/internal/workflows/games"
 	"git.168tzi.com/cash/cronjob/internal/workflows/memberVip"
 	"git.168tzi.com/cash/cronjob/internal/workflows/usersRebate"
 	"github.com/zeromicro/go-zero/core/logx"
@@ -119,6 +120,12 @@ func NewWorkers(ctx *svc.ServiceContext) {
 	bankTypeWorker.RegisterActivity(bankTypeLogic.ListAgentAutoStrategiesActivity)
 	bankTypeWorker.RegisterActivity(bankTypeLogic.ClassifyAndPersistAgentActivity)
 	bankTypeWorker.RegisterActivity(bankTypeLogic.ClassifyAndPersistMemberActivity)
+
+	// 游戏多语言
+	gamesLogic := games.NewGamesLogic(ctx)
+	gamesTranslationWorker := worker.New(ctx.TemporalCli, games.GamesBetDetailTranslationWorkflowQueue, worker.Options{})
+	gamesTranslationWorker.RegisterWorkflow(gamesLogic.GamesTranslation)
+	gamesTranslationWorker.RegisterActivity(gamesLogic.GamesBetDetailTranslationActivity)
 
 	if ctx.Config.Service == string(base.FormalService) {
 		workers = append(workers, levelChangeWorker)

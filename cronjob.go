@@ -48,6 +48,8 @@ func start(ctx *svc.ServiceContext) {
 		workflows.UsersRebateTask(ctx)
 		// 银行类型自动分类
 		workflows.BankTypeTask(ctx)
+		// 游戏投注额内容多语言翻译
+		workflows.GamesTranslationTask(ctx)
 	}
 	if ctx.Config.Service == string(base.GuestService) {
 		// 清理过期游客数据

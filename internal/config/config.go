@@ -22,6 +22,9 @@ type CronjobInterval struct {
 	//UsersRebateCompanyTimeZoneHourClock       int
 	// 会员自动分类
 	BankTypeAutoClassifyInterval string
+
+	// 游戏多语言
+	GamesBetDetailTranslation string
 }
 
 type Config struct {
