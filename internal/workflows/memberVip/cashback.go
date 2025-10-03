@@ -104,6 +104,16 @@ func (l *vipLogic) CashbackDistribution(ctx workflow.Context, timezone string) e
 	return nil
 }
 
+type UnionCashbackRecord struct {
+	UserId    int64
+	CompanyId int64
+	CreatorId int64
+	OrderId   string
+	Currency  string
+	Amount    decimal.Decimal
+	RecordIds []int64
+}
+
 // SingleCompanyCashbackDistribution workflow
 func (l *vipLogic) SingleCompanyCashbackDistribution(ctx workflow.Context, company *users.CompanyElementInfo, cashbacks []*userGroup.CashbackRecord) error {
 	logger := workflow.GetLogger(ctx)
@@ -134,20 +144,39 @@ func (l *vipLogic) SingleCompanyCashbackDistribution(ctx workflow.Context, compa
 		return err
 	}
 
-	// 5. 派发返现
+	// 聚合同用户的返现记录
+	cashbackToDistribute := make(map[int64]*UnionCashbackRecord, len(cashbacks))
 	for _, cashback := range cashbacks {
 		userCurrency := currencies[cashback.UserId]
 		if !slices.Contains(company.Company.User.OpenCurrency, userCurrency) { // 用户最近充值币种不在公司开放币种范围内, 需转成公司默认币种
 			userCurrency = company.Company.User.DefaultCurrency
 		}
+		amount := decimal.RequireFromString(cashback.CashbackAmount).Div(decimal.RequireFromString(rate[cashback.Currency])).
+			Mul(decimal.RequireFromString(rate[userCurrency]))
+		if cashbackRecord, exist := cashbackToDistribute[cashback.UserId]; exist {
+			cashbackRecord.Amount = cashbackRecord.Amount.Add(amount)
+			cashbackRecord.RecordIds = append(cashbackRecord.RecordIds, cashback.Id)
+		} else {
+			cashbackToDistribute[cashback.UserId] = &UnionCashbackRecord{
+				UserId:    cashback.UserId,
+				CreatorId: cashback.CompanyId,
+				Currency:  userCurrency,
+				Amount:    amount,
+				RecordIds: []int64{cashback.Id},
+			}
+		}
+	}
+
+	// 派发返现
+	for _, cashback := range cashbackToDistribute {
 		var rollback bool
-		err := workflow.ExecuteActivity(ctx, l.MemberCashbackDistribution, cashback, rate, userCurrency).Get(ctx, &rollback)
+		err := workflow.ExecuteActivity(ctx, l.MemberCashbackDistribution, cashback).Get(ctx, &rollback)
 		if err != nil && !rollback {
 			logger.Error("MemberCashbackDistribution failed for company", "companyId", company.Company.User.Id, "error", err)
 			return err
 		}
 		if rollback {
-			err = workflow.ExecuteActivity(ctx, l.CashbackRollback, cashback.Id, err.Error()).Get(ctx, nil)
+			err = workflow.ExecuteActivity(ctx, l.CashbackRollback, cashback.RecordIds, err.Error()).Get(ctx, nil)
 			if err != nil {
 				logger.Error("CashbackRollback failed for company", "companyId", company.Company.User.Id, "error", err)
 				return err
@@ -158,10 +187,10 @@ func (l *vipLogic) SingleCompanyCashbackDistribution(ctx workflow.Context, compa
 }
 
 // 派发返现
-func (l *vipLogic) MemberCashbackDistribution(cashback *userGroup.CashbackRecord, rates map[string]string, currency string) (rollback bool, err error) {
+func (l *vipLogic) MemberCashbackDistribution(cashback *UnionCashbackRecord) (rollback bool, err error) {
 	// 更新返现记录状态
 	updateReq := userGroup.UpdateCashbackRecordRequest{
-		Id:             []int64{cashback.Id},
+		Id:             cashback.RecordIds,
 		DispatchStatus: 1,
 		DispatchTime:   l.now,
 	}
@@ -175,19 +204,17 @@ func (l *vipLogic) MemberCashbackDistribution(cashback *userGroup.CashbackRecord
 		return false, errors.New(updateResp.BaseResp.Message)
 	}
 
-	logx.WithContext(l.ctx).Infof("MemberCashbackDistribution update cashback: %d", cashback.Id)
-	if decimal.RequireFromString(cashback.CashbackAmount).Equal(decimal.Zero) {
+	logx.WithContext(l.ctx).Infof("MemberCashbackDistribution update cashback: %+v", cashback)
+	if cashback.Amount.Equal(decimal.Zero) {
 		return false, nil
 	}
 	// 派发返现
-	amount := decimal.RequireFromString(cashback.CashbackAmount).Div(decimal.RequireFromString(rates[cashback.Currency])).
-		Mul(decimal.RequireFromString(rates[currency]))
 	merchantUniqueOrderId := idMaker.GenerateOrderId(cashback.CompanyId, idMaker.MemberRebate, uuid.NewString())
 	award := &mqMsg.MemberAward{
 		UserId:            cashback.UserId,
 		CreatorId:         cashback.CompanyId,
-		Currency:          currency,
-		Amount:            amount,
+		Currency:          cashback.Currency,
+		Amount:            cashback.Amount,
 		OrderId:           merchantUniqueOrderId,
 		RequireAmountFlow: decimal.Zero,
 		DepositType:       int32(cashFlow.DepositType_DepositTypeMemberCashbackOrder),
@@ -201,10 +228,10 @@ func (l *vipLogic) MemberCashbackDistribution(cashback *userGroup.CashbackRecord
 	return false, nil
 }
 
-func (l *vipLogic) CashbackRollback(id int64, failReason string) error {
+func (l *vipLogic) CashbackRollback(ids []int64, failReason string) error {
 	// 回滚返现记录状态
 	rollbackReq := userGroup.UpdateCashbackRecordRequest{
-		Id:             []int64{id},
+		Id:             ids,
 		DispatchStatus: 1,
 		FailReason:     failReason,
 	}
