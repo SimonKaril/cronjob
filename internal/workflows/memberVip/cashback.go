@@ -19,6 +19,7 @@ import (
 	"github.com/pkg/errors"
 	"github.com/shopspring/decimal"
 	"github.com/zeromicro/go-zero/core/logx"
+	"github.com/zeromicro/go-zero/core/service"
 	"go.temporal.io/sdk/client"
 	"go.temporal.io/sdk/workflow"
 )
@@ -249,9 +250,14 @@ func (l *vipLogic) CashbackRollback(ids []int64, failReason string) error {
 
 // 获取未派发的返现记录
 func (l *vipLogic) ListCashbackRecord(company []int64) (map[int64][]*userGroup.CashbackRecord, error) {
+	endTimestamp := l.now - time.Duration(time.Hour*8).Milliseconds() // 生产环境只获取当天零点之前的返现纪录
+	if l.svcCtx.Config.Mode == service.DevMode || l.svcCtx.Config.Mode == service.TestMode {
+		endTimestamp = 0
+	}
 	cashbackList, err := l.svcCtx.RpcCli.MemberVipRpcClient().ListCashbackRecord(l.ctx, &userGroup.ListCashbackRecordRequest{
-		CompanyId: company,
-		Claimed:   new(bool),
+		CompanyId:    company,
+		Claimed:      new(bool),
+		EndTimestamp: endTimestamp,
 	})
 
 	if err != nil {
