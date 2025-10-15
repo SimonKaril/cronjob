@@ -227,6 +227,9 @@ func (l *UsersRebateLogic) ExecuteUserRebateDailyActivity(ctx context.Context, c
 
 // UpdateUserRebateRecordDailyActivity 执行具体退水操作
 func (l *UsersRebateLogic) UpdateUserRebateRecordDailyActivity(ctx context.Context, record *cashFlow.RebateRecordDetail, ackRebateTxId string) (string, error) {
+	logx.WithContext(l.ctx).Infof("UpdateUserRebateRecordDailyActivity 开启退水任务-更新明细状态 ackRebateTxId(%+v),record(%+v)", ackRebateTxId, record)
+
+	curTime := time.Now()
 	if len(record.Items) <= 0 {
 		logx.WithContext(l.ctx).Errorf("UpdateUserRebateRecordDailyActivity len(record.Items)=%+v, Param Check err", len(record.Items))
 		return "", errors.New(svcErr.ErrorParamTxt)
@@ -242,8 +245,9 @@ func (l *UsersRebateLogic) UpdateUserRebateRecordDailyActivity(ctx context.Conte
 		Currency:            record.Currency,
 		Ids:                 ids,
 		RebateTransactionId: ackRebateTxId,
-		Status:              int32(cashFlow.RebateRecordDispatchStatus_RebateDispatchStatusCompleted),
-		DispatchTime:        time.Now().UnixMilli(),
+		// todo 原始值为1，待调整
+		DispatchStatus:  int32(cashFlow.RebateRecordDispatchStatus_RebateDispatchStatusCompleted), // 成功
+		TransactionTime: curTime.UnixMilli(),                                                      // 交易时间
 	})
 	if err != nil {
 		logx.WithContext(l.ctx).Errorf("UpdateUserRebateRecordDailyActivity BatchUpdateRebateRecord userId(%+v) err(%+v)", record.UserId, err)
