@@ -52,6 +52,8 @@ func start(ctx *svc.ServiceContext) {
 		workflows.BalanceSnapshotTask(ctx)
 		// 游戏投注额内容多语言翻译
 		workflows.GamesTranslationTask(ctx)
+		// 更新crowdin
+		workflows.GamesCrowdinDownloadTask(ctx)
 	}
 	if ctx.Config.Service == string(base.GuestService) {
 		// 清理过期游客数据

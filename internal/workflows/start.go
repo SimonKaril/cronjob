@@ -101,3 +101,12 @@ func GamesTranslationTask(ctx *svc.ServiceContext) {
 		panic(err)
 	}
 }
+
+func GamesCrowdinDownloadTask(ctx *svc.ServiceContext) {
+	l := games.NewGamesLogic(ctx)
+	// 开启快照用户余额
+	if err := l.StartGamesCrowdinDownloadWorkflow(); err != nil {
+		logx.Severef("StartSnapshotBalanceTask occur error: %v", err)
+		panic(err)
+	}
+}
