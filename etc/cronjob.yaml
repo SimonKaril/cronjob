@@ -34,6 +34,7 @@ CronjobInterval:
 
   # 游戏betDetail多语言
   GamesBetDetailTranslation: "30 2 * * *" # 公司时区每天早晨2.30am执行游戏多语言翻译
+  GamesTranslationCrowdinWorkflowQueue: "*/10 * * * *" # 每十分钟执行一次游戏多语言翻译
 
 Temporal:
   Host: "localhost:7233"

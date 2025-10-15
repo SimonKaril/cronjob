@@ -131,10 +131,16 @@ func NewWorkers(ctx *svc.ServiceContext) {
 	balanceSnapshotWorker.RegisterActivity(balanceSnapshotLogic.ListMemberIdsByCompanyIdActivity)
 	balanceSnapshotWorker.RegisterActivity(balanceSnapshotLogic.SnapshotUserWalletsActivity)
 
+	// betDetail 多语言
 	gamesLogic := games.NewGamesLogic(ctx)
 	gamesTranslationWorker := worker.New(ctx.TemporalCli, games.GamesBetDetailTranslationWorkflowQueue, worker.Options{})
 	gamesTranslationWorker.RegisterWorkflow(gamesLogic.GamesTranslation)
 	gamesTranslationWorker.RegisterActivity(gamesLogic.GamesBetDetailTranslationActivity)
+
+	// crowdin更新翻译
+	gamesTranslationCrowdinWorker := worker.New(ctx.TemporalCli, games.GamesTranslationCrowdinWorkflowQueue, worker.Options{})
+	gamesTranslationCrowdinWorker.RegisterWorkflow(gamesLogic.GamesCrowdinDownload)
+	gamesTranslationCrowdinWorker.RegisterActivity(gamesLogic.GamesCrowdinDownloadActivity)
 
 	if ctx.Config.Service == string(base.FormalService) {
 		workers = append(workers, levelChangeWorker)

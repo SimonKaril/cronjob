@@ -11,6 +11,7 @@ import (
 // temporal workflow workflows queue
 const (
 	GamesBetDetailTranslationWorkflowQueue = "games-bet-detail-translation-workflows-queue"
+	GamesTranslationCrowdinWorkflowQueue   = "games-translation-crowdin-workflows-queue"
 )
 
 type gamesLogic struct {
