@@ -27,6 +27,7 @@ type CronjobInterval struct {
 	BalanceSnapshotCheckIntervalForTesting  string
 	BalanceSnapshotCompanyTimeZoneHourClock int
 	GamesBetDetailTranslation               string
+	GamesTranslationCrowdinWorkflowQueue    string
 }
 
 type Config struct {
