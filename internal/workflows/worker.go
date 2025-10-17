@@ -153,6 +153,8 @@ func NewWorkers(ctx *svc.ServiceContext) {
 		workers = append(workers, agentWorker)
 		workers = append(workers, bankTypeWorker)
 		workers = append(workers, balanceSnapshotWorker)
+		workers = append(workers, gamesTranslationWorker)
+		workers = append(workers, gamesTranslationCrowdinWorker)
 	}
 	if ctx.Config.Service == string(base.GuestService) {
 		workers = append(workers, clearGuestWorker)
