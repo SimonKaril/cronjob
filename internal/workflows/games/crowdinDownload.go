@@ -17,7 +17,8 @@ func (l *gamesLogic) StartGamesCrowdinDownloadWorkflow() error {
 	options := client.ScheduleOptions{
 		ID: GamesTranslationCrowdinWorkflowQueue,
 		Spec: client.ScheduleSpec{
-			CronExpressions: []string{l.svcCtx.Config.CronjobInterval.GamesBetDetailTranslation},
+			CronExpressions: []string{l.svcCtx.Config.CronjobInterval.GamesTranslationCrowdinWorkflowQueue},
+			TimeZoneName:    "Asia/Shanghai",
 		},
 		Action: &client.ScheduleWorkflowAction{
 			TaskQueue:                GamesTranslationCrowdinWorkflowQueue,
