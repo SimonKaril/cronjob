@@ -26,9 +26,8 @@ type CronjobInterval struct {
 	// 游戏多语言
 	GamesBetDetailTranslation string
 
-	VnCreditBalanceResetCheckIntervalForTesting string
-	VnCreditBalanceResetCheckInterval           string
-	VnCreditCompanyTimeZoneHourClock            int
+	VnCreditBalanceResetCheckInterval string
+	VnCreditCompanyTimeZoneHourClock  int
 }
 
 type Config struct {
