@@ -29,9 +29,8 @@ type CronjobInterval struct {
 	GamesBetDetailTranslation               string
 	GamesTranslationCrowdinWorkflowQueue    string
 
-	VnCreditBalanceResetCheckIntervalForTesting string
-	VnCreditBalanceResetCheckInterval           string
-	VnCreditCompanyTimeZoneHourClock            int
+	VnCreditBalanceResetCheckInterval string
+	VnCreditCompanyTimeZoneHourClock  int
 }
 
 type Config struct {
