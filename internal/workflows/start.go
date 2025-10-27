@@ -10,6 +10,7 @@ import (
 	"git.168tzi.com/cash/cronjob/internal/workflows/games"
 	"git.168tzi.com/cash/cronjob/internal/workflows/memberVip"
 	"git.168tzi.com/cash/cronjob/internal/workflows/usersRebate"
+	"git.168tzi.com/cash/cronjob/internal/workflows/vnCreditBalanceReset"
 	"github.com/zeromicro/go-zero/core/logx"
 )
 
@@ -107,6 +108,14 @@ func GamesCrowdinDownloadTask(ctx *svc.ServiceContext) {
 	// 开启快照用户余额
 	if err := l.StartGamesCrowdinDownloadWorkflow(); err != nil {
 		logx.Severef("StartSnapshotBalanceTask occur error: %v", err)
+	}
+}
+
+func VnCreditBalanceResetTask(ctx *svc.ServiceContext) {
+	l := vnCreditBalanceReset.NewVnCreditBalanceResetLogic(ctx)
+	// 开启重置用户信用余额
+	if err := l.StartVnCreditResetBalanceTask(ctx); err != nil {
+		logx.Severef("VnCreditBalanceResetTask occur error: %v", err)
 		panic(err)
 	}
 }

@@ -54,6 +54,9 @@ func start(ctx *svc.ServiceContext) {
 		workflows.GamesTranslationTask(ctx)
 		// 更新crowdin
 		workflows.GamesCrowdinDownloadTask(ctx)
+		// 根据公司时区重置越南信用模式会员余额
+		workflows.VnCreditBalanceResetTask(ctx)
+
 	}
 	if ctx.Config.Service == string(base.GuestService) {
 		// 清理过期游客数据

@@ -54,3 +54,12 @@ func Unique[T comparable](input []T) []T {
 	}
 	return result
 }
+
+func ContainsInt32(arr []int32, target int32) bool {
+	for _, v := range arr {
+		if v == target {
+			return true
+		}
+	}
+	return false
+}
