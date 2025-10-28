@@ -36,6 +36,9 @@ CronjobInterval:
   GamesBetDetailTranslation: "30 2 * * *" # 公司时区每天早晨2.30am执行游戏多语言翻译
   GamesTranslationCrowdinWorkflowQueue: "*/10 * * * *" # 每十分钟执行一次游戏多语言翻译
 
+  VnCreditBalanceResetCheckInterval: "*/30 * * * *"  # 每间隔1小时0分时执行检查
+  VnCreditCompanyTimeZoneHourClock: 12
+
 Temporal:
   Host: "localhost:7233"
   Namespace: "default"
