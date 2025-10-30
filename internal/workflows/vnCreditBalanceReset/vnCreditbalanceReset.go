@@ -196,11 +196,7 @@ func (l *VnCreditResetBalanceLogic) ResetVnCreditBalanceActivityOptions() workfl
 
 func (l *VnCreditResetBalanceLogic) StartVnCreditResetBalanceTask(ctx *svc.ServiceContext) error {
 	var checkInterval string
-	if ctx.Config.Mode != service.ProMode {
-		checkInterval = ctx.Config.CronjobInterval.VnCreditBalanceResetCheckIntervalForTesting
-	} else {
-		checkInterval = ctx.Config.CronjobInterval.VnCreditBalanceResetCheckInterval
-	}
+	checkInterval = ctx.Config.CronjobInterval.VnCreditBalanceResetCheckInterval
 
 	options := client.StartWorkflowOptions{
 		ID:           fmt.Sprintf("vn_credit_balance_reset_parent_workflow_mode_%v", ctx.Config.Mode),
