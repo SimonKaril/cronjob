@@ -131,7 +131,7 @@ func (l *VnCreditResetBalanceLogic) VnCreditResetBalanceWorkflow(ctx workflow.Co
 	var companyInfoList []*users.CompanyElementInfo
 	ctx = workflow.WithActivityOptions(ctx, l.ResetVnCreditBalanceActivityOptions())
 	logger := workflow.GetLogger(ctx)
-
+	logger.Info("VnCreditResetBalanceWorkflow exec ok %v %v", mode, companyTimeZoneHourClock)
 	err := workflow.ExecuteActivity(ctx, l.ListVnCreditCompanyElementInfoActivity).Get(ctx, &companyInfoList)
 	if err != nil {
 		logger.Error("ExecuteActivity ListVnCreditCompanyElementInfoActivity error(%+v)", err)
@@ -197,12 +197,13 @@ func (l *VnCreditResetBalanceLogic) ResetVnCreditBalanceActivityOptions() workfl
 func (l *VnCreditResetBalanceLogic) StartVnCreditResetBalanceTask(ctx *svc.ServiceContext) error {
 	var checkInterval string
 	checkInterval = ctx.Config.CronjobInterval.VnCreditBalanceResetCheckInterval
-
+	logx.Infof("StartVnCreditResetBalanceTask checkInterval %+v", checkInterval)
 	options := client.StartWorkflowOptions{
 		ID:           fmt.Sprintf("vn_credit_balance_reset_parent_workflow_mode_%v", ctx.Config.Mode),
 		TaskQueue:    VnCreditBalanceResetWorkflowQueue,
 		CronSchedule: checkInterval,
 	}
+	logx.Infof("StartVnCreditResetBalanceTask options %+v", options)
 	_, err := l.svcCtx.TemporalCli.ExecuteWorkflow(l.ctx, options, l.VnCreditResetBalanceWorkflow, ctx.Config.Mode, checkInterval, ctx.Config.CronjobInterval.VnCreditCompanyTimeZoneHourClock)
 	if err != nil {
 		logx.WithContext(l.ctx).Errorf("Unable to start ResetBalanceWorkflow err(%+v)", err)
