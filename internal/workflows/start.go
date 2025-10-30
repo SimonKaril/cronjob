@@ -114,6 +114,7 @@ func GamesCrowdinDownloadTask(ctx *svc.ServiceContext) {
 func VnCreditBalanceResetTask(ctx *svc.ServiceContext) {
 	l := vnCreditBalanceReset.NewVnCreditBalanceResetLogic(ctx)
 	// 开启重置用户信用余额
+	logx.Info("VnCreditBalanceResetTask start")
 	if err := l.StartVnCreditResetBalanceTask(ctx); err != nil {
 		logx.Severef("VnCreditBalanceResetTask occur error: %v", err)
 		panic(err)
