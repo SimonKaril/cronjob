@@ -10,6 +10,7 @@ import (
 	"git.168tzi.com/cash/cronjob/internal/workflows/games"
 	"git.168tzi.com/cash/cronjob/internal/workflows/memberVip"
 	"git.168tzi.com/cash/cronjob/internal/workflows/usersRebate"
+	"git.168tzi.com/cash/cronjob/internal/workflows/vnCreditBalanceReset"
 	"github.com/zeromicro/go-zero/core/logx"
 	"go.temporal.io/sdk/worker"
 )
@@ -78,6 +79,15 @@ func NewWorkers(ctx *svc.ServiceContext) {
 	usersRebateWorker.RegisterActivity(usersRebateLogic.ExecuteUserRebateDailyActivity)
 	usersRebateWorker.RegisterActivity(usersRebateLogic.UpdateUserRebateRecordDailyActivity)
 
+	// 越南信用余额重置功能
+	vnCreditResetBalanceLogic := vnCreditBalanceReset.NewVnCreditBalanceResetLogic(ctx)
+	vnCreditResetWorker := worker.New(ctx.TemporalCli, vnCreditBalanceReset.VnCreditBalanceResetWorkflowQueue, worker.Options{})
+	vnCreditResetWorker.RegisterWorkflow(vnCreditResetBalanceLogic.VnCreditResetBalanceWorkflow)
+	vnCreditResetWorker.RegisterWorkflow(vnCreditResetBalanceLogic.VnCreditResetBalanceChildWorkflowForCompany)
+	vnCreditResetWorker.RegisterActivity(vnCreditResetBalanceLogic.ListVnCreditCompanyElementInfoActivity)
+	vnCreditResetWorker.RegisterActivity(vnCreditResetBalanceLogic.ListCreditMemberIdsByCompanyActivity)
+	vnCreditResetWorker.RegisterActivity(vnCreditResetBalanceLogic.ResetVnCreditMemberWalletBalanceActivity)
+
 	// 代理返佣
 	agentLogic := agent.NewAgentCommission(ctx)
 	agentWorker := worker.New(ctx.TemporalCli, agent.AgentCommissionRebateWorkflowQueue, worker.Options{})
@@ -137,6 +147,7 @@ func NewWorkers(ctx *svc.ServiceContext) {
 		workers = append(workers, usersRebateWorker)
 		workers = append(workers, agentWorker)
 		workers = append(workers, bankTypeWorker)
+		workers = append(workers, vnCreditResetWorker)
 	}
 	if ctx.Config.Service == string(base.GuestService) {
 		workers = append(workers, clearGuestWorker)
