@@ -165,17 +165,18 @@ func (l *VnCreditResetBalanceLogic) VnCreditResetBalanceWorkflow(ctx workflow.Co
 			}
 		}
 	}
-
+	logger.Info("VnCreditResetBalanceWorkflow VnCreditResetBalanceChildWorkflowForCompany futures start")
 	// 等待child workflow任务执行结束
 	for _, f := range futures {
 		if f == nil {
 			continue
 		}
 		if err = f.Get(ctx, nil); err != nil {
-			logger.Error("VnCreditResetBalanceWorkflow failed: %v", err)
+			logger.Error("VnCreditResetBalanceWorkflow VnCreditResetBalanceChildWorkflowForCompany failed: %v", err)
 			return err
 		}
 	}
+	logger.Info("VnCreditResetBalanceWorkflow VnCreditResetBalanceChildWorkflowForCompany futures end")
 	return nil
 }
 
