@@ -85,7 +85,7 @@ func NewWorkers(ctx *svc.ServiceContext) {
 	vnCreditResetWorker.RegisterWorkflow(vnCreditResetBalanceLogic.VnCreditResetBalanceWorkflow)
 	vnCreditResetWorker.RegisterWorkflow(vnCreditResetBalanceLogic.VnCreditResetBalanceChildWorkflowForCompany)
 	vnCreditResetWorker.RegisterActivity(vnCreditResetBalanceLogic.ListVnCreditCompanyElementInfoActivity)
-	vnCreditResetWorker.RegisterActivity(vnCreditResetBalanceLogic.ListCreditMemberIdsByCompanyActivity)
+	vnCreditResetWorker.RegisterActivity(vnCreditResetBalanceLogic.ListVnCreditCreditMemberIdsByCompanyActivity)
 	vnCreditResetWorker.RegisterActivity(vnCreditResetBalanceLogic.ResetVnCreditMemberWalletBalanceActivity)
 
 	// 代理返佣
