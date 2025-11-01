@@ -59,18 +59,18 @@ func (l *VnCreditResetBalanceLogic) ListVnCreditCompanyElementInfoActivity(ctx c
 	return creditCompanyList, nil
 }
 
-func (l *VnCreditResetBalanceLogic) ListCreditMemberIdsByCompanyActivity(ctx context.Context, companyId int64) ([]*users.UserCreditQuota, error) {
+func (l *VnCreditResetBalanceLogic) ListVnCreditCreditMemberIdsByCompanyActivity(ctx context.Context, companyId int64) ([]*users.UserCreditQuota, error) {
 	if companyId <= 0 {
-		logx.WithContext(l.ctx).Errorf("ListCreditMemberIdsByCompanyActivity Check Param Error")
+		logx.WithContext(l.ctx).Errorf("ListVnCreditCreditMemberIdsByCompanyActivity Check Param Error")
 		return nil, errors.New(svcErr.ErrorParamTxt)
 	}
 	resMemberInfo, err := l.svcCtx.RpcCli.UserVnCreditRpcClient().ListVnCreditMemberCreditQuotaByCompany(l.ctx, &users.ListVnCreditMemberCreditQuotaByCompanyRequest{CompanyId: companyId})
 	if err != nil {
-		logx.WithContext(l.ctx).Errorf("ListCreditMemberIdsByCompanyActivity: companyId(%+v), err(%+v)", companyId, err)
+		logx.WithContext(l.ctx).Errorf("ListVnCreditCreditMemberIdsByCompanyActivity: companyId(%+v), err(%+v)", companyId, err)
 		return nil, errors.New(svcErr.ErrorRpcServiceTxt)
 	}
 
-	logx.WithContext(l.ctx).Infof("ListCreditMemberIdsByCompanyActivity: companyId(%+v), resMemberInfo.UserIds(%+v)", resMemberInfo.UserCreditQuota)
+	logx.WithContext(l.ctx).Infof("ListVnCreditCreditMemberIdsByCompanyActivity: companyId(%+v), resMemberInfo.UserIds(%+v)", companyId, resMemberInfo.UserCreditQuota)
 	return resMemberInfo.UserCreditQuota, nil
 }
 
@@ -100,7 +100,7 @@ func (l *VnCreditResetBalanceLogic) VnCreditResetBalanceChildWorkflowForCompany(
 	var userCreditQuota []*users.UserCreditQuota
 	logger := workflow.GetLogger(ctx)
 	ctx = workflow.WithActivityOptions(ctx, l.ResetVnCreditBalanceActivityOptions())
-	err := workflow.ExecuteActivity(ctx, l.ListCreditMemberIdsByCompanyActivity, companyInfo.Company.User.CompanyId).Get(ctx, &userCreditQuota)
+	err := workflow.ExecuteActivity(ctx, l.ListVnCreditCreditMemberIdsByCompanyActivity, companyInfo.Company.User.CompanyId).Get(ctx, &userCreditQuota)
 	if err != nil {
 		logger.Error("ExecuteActivity ListCreditMemberIdsByCompanyActivity companyId(%+v) error(%+v)", companyInfo.Company.User.CompanyId, err)
 		return err
@@ -144,16 +144,19 @@ func (l *VnCreditResetBalanceLogic) VnCreditResetBalanceWorkflow(ctx workflow.Co
 			WorkflowID: fmt.Sprintf("vn_credit_balance_reset_child_workflow_companyId_%v", companyInfo.Company.User.CompanyId),
 			TaskQueue:  VnCreditBalanceResetWorkflowQueue,
 		})
+		companyZone, _ := time.LoadLocation(companyInfo.Company.CompanyExtra.Timezone)
+		hours, _, _ := time.Now().In(companyZone).Clock()
+		now := time.Now().In(companyZone)
+		// 获取星期几,用户那边存的1-7需要做对应的修改
+		weekday := int32(now.Weekday())
+		if weekday == 0 {
+			weekday = 7
+		}
 		if mode != service.ProMode {
 			// 非生产环境
-			future := workflow.ExecuteChildWorkflow(ctx, l.VnCreditResetBalanceChildWorkflowForCompany, companyInfo)
+			future := workflow.ExecuteChildWorkflow(ctx, l.VnCreditResetBalanceChildWorkflowForCompany, companyInfo, weekday)
 			futures = append(futures, future)
 		} else {
-			companyZone, _ := time.LoadLocation(companyInfo.Company.CompanyExtra.Timezone)
-			hours, _, _ := time.Now().In(companyZone).Clock()
-			now := time.Now().In(companyZone)
-			// 获取星期几
-			weekday := int32(now.Weekday())
 			// 满足时区的公司执行
 			if hours == companyTimeZoneHourClock {
 				logger.Info("VnCreditResetBalanceWorkflow systemTime(%+v) companyZone(%+v) companyHours(%+v)", time.Now(), companyZone, hours)
@@ -189,8 +192,8 @@ func (l *VnCreditResetBalanceLogic) ResetVnCreditBalanceRetryPolicy() *temporal.
 
 func (l *VnCreditResetBalanceLogic) ResetVnCreditBalanceActivityOptions() workflow.ActivityOptions {
 	return workflow.ActivityOptions{
-		ScheduleToCloseTimeout: 5 * time.Minute,
-		StartToCloseTimeout:    time.Minute,
+		ScheduleToCloseTimeout: 10 * time.Minute,
+		StartToCloseTimeout:    2 * time.Minute,
 		RetryPolicy:            l.ResetVnCreditBalanceRetryPolicy(),
 	}
 }
@@ -207,7 +210,7 @@ func (l *VnCreditResetBalanceLogic) StartVnCreditResetBalanceTask(ctx *svc.Servi
 	logx.Infof("StartVnCreditResetBalanceTask options %+v", options)
 	_, err := l.svcCtx.TemporalCli.ExecuteWorkflow(l.ctx, options, l.VnCreditResetBalanceWorkflow, ctx.Config.Mode, checkInterval, ctx.Config.CronjobInterval.VnCreditCompanyTimeZoneHourClock)
 	if err != nil {
-		logx.WithContext(l.ctx).Errorf("Unable to start ResetBalanceWorkflow err(%+v)", err)
+		logx.WithContext(l.ctx).Errorf("Unable to start StartVnCreditResetBalanceTask err(%+v)", err)
 	}
 
 	return err
