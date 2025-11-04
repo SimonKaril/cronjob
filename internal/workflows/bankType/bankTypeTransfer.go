@@ -221,6 +221,10 @@ func (l *logic) filterAgentListByBase(filter *userGroup.TransferFilter) (map[int
 }
 
 func (l *logic) filterRiskLevel(filter *userGroup.TransferFilter, userItemsMap *map[int64]*userGroup.TransferUserItem) error {
+	if userItemsMap == nil || len(*userItemsMap) == 0 {
+		logx.WithContext(l.ctx).Errorf("failed to filter risk level: userItemsMap is nil")
+		return nil
+	}
 	userIdList := lo.MapToSlice((*userItemsMap), func(id int64, item *userGroup.TransferUserItem) int64 {
 		return item.UserId
 	})
@@ -238,7 +242,10 @@ func (l *logic) filterRiskLevel(filter *userGroup.TransferFilter, userItemsMap *
 		return user.User.Id, user
 	})
 	for _, user := range *userItemsMap {
-		if usersMap[user.UserId] == nil {
+		if user == nil {
+			continue
+		}
+		if v, ok := usersMap[user.UserId]; !ok || v == nil {
 			continue
 		}
 
@@ -260,6 +267,10 @@ func (l *logic) filterRiskLevel(filter *userGroup.TransferFilter, userItemsMap *
 }
 
 func (l *logic) filterMemberBankType(filter *userGroup.TransferFilter, userItemsMap *map[int64]*userGroup.TransferUserItem) error {
+	if userItemsMap == nil || len(*userItemsMap) == 0 {
+		logx.WithContext(l.ctx).Errorf("failed to filter member bank type: userItemsMap is nil")
+		return nil
+	}
 	userIdList := lo.MapToSlice((*userItemsMap), func(id int64, item *userGroup.TransferUserItem) int64 {
 		return item.UserId
 	})
@@ -274,6 +285,12 @@ func (l *logic) filterMemberBankType(filter *userGroup.TransferFilter, userItems
 		return member.MemberBankType.UserId, member.MemberBankType
 	})
 	for _, member := range *userItemsMap {
+		if member == nil {
+			continue
+		}
+		if v, ok := memberMap[member.UserId]; !ok || v == nil {
+			continue
+		}
 		if member.UserId == memberMap[member.UserId].UserId {
 			(*userItemsMap)[member.UserId].BankType = memberMap[member.UserId].CurrentType
 		} else {
@@ -290,6 +307,10 @@ func (l *logic) filterMemberBankType(filter *userGroup.TransferFilter, userItems
 }
 
 func (l *logic) filterAgentBankType(filter *userGroup.TransferFilter, userItemsMap *map[int64]*userGroup.TransferUserItem) error {
+	if userItemsMap == nil || len(*userItemsMap) == 0 {
+		logx.WithContext(l.ctx).Errorf("failed to filter agent bank type: userItemsMap is nil")
+		return nil
+	}
 	userIdList := lo.MapToSlice((*userItemsMap), func(id int64, item *userGroup.TransferUserItem) int64 {
 		return item.UserId
 	})
@@ -304,6 +325,12 @@ func (l *logic) filterAgentBankType(filter *userGroup.TransferFilter, userItemsM
 		return agent.AgentBankType.UserId, agent.AgentBankType
 	})
 	for _, agent := range *userItemsMap {
+		if agent == nil {
+			continue
+		}
+		if v, ok := agentMap[agent.UserId]; !ok || v == nil {
+			continue
+		}
 		if agent.UserId == agentMap[agent.UserId].UserId {
 			(*userItemsMap)[agent.UserId].BankType = agentMap[agent.UserId].CurrentType
 		} else {
@@ -319,6 +346,10 @@ func (l *logic) filterAgentBankType(filter *userGroup.TransferFilter, userItemsM
 }
 
 func (l *logic) updateAgentAndCompany(job *userGroup.TransferFilter, userItemsMap *map[int64]*userGroup.TransferUserItem) (*users.User, error) {
+	if userItemsMap == nil || len(*userItemsMap) == 0 {
+		logx.WithContext(l.ctx).Errorf("failed to update agent and company: userItemsMap is nil")
+		return nil, nil
+	}
 	agentIdList := lo.MapToSlice((*userItemsMap), func(id int64, item *userGroup.TransferUserItem) int64 {
 		return item.AgentId
 	})
@@ -338,7 +369,10 @@ func (l *logic) updateAgentAndCompany(job *userGroup.TransferFilter, userItemsMa
 		return agent.Id, agent
 	})
 	for _, user := range *userItemsMap {
-		if agentsMap[user.AgentId] == nil {
+		if user == nil {
+			continue
+		}
+		if v, ok := agentsMap[user.AgentId]; !ok || v == nil {
 			continue
 		}
 		(*userItemsMap)[user.UserId].AgentAccount = agentsMap[user.AgentId].Account
@@ -363,7 +397,10 @@ func (l *logic) updateJobStatus(jobID int64, status userGroup.TransferJobStatus,
 }
 
 func (l *logic) filterUsersAccountAndCashflow(defaultCurrency string, filter *userGroup.TransferFilter, userItemsMap *map[int64]*userGroup.TransferUserItem) error {
-	// TODO: 充值总额和提款总额更新
+	if userItemsMap == nil || len(*userItemsMap) == 0 {
+		logx.WithContext(l.ctx).Errorf("failed to filter users account and cashflow: userItemsMap is nil")
+		return nil
+	}
 	depositParam := lo.MapToSlice(*userItemsMap, func(id int64, item *userGroup.TransferUserItem) *cashFlow.SumAmountForDepositParam {
 		return &cashFlow.SumAmountForDepositParam{
 			Currency:        defaultCurrency,
@@ -383,6 +420,12 @@ func (l *logic) filterUsersAccountAndCashflow(defaultCurrency string, filter *us
 		return err
 	}
 	for _, item := range depositResp.List {
+		if item == nil || item.Param == nil {
+			continue
+		}
+		if (*userItemsMap)[item.Param.UserId] == nil {
+			continue
+		}
 		(*userItemsMap)[item.Param.UserId].DepositAmount = item.Sum
 		if filter.TotalDepositLt != nil && filter.TotalDepositGt != nil {
 			isGt, err := base.CompareStringNumbers(*filter.TotalDepositGt, item.Sum)
@@ -415,6 +458,12 @@ func (l *logic) filterUsersAccountAndCashflow(defaultCurrency string, filter *us
 		return err
 	}
 	for _, item := range withdrawalResp.List {
+		if item == nil || item.Param == nil {
+			continue
+		}
+		if (*userItemsMap)[item.Param.UserId] == nil {
+			continue
+		}
 		(*userItemsMap)[item.Param.UserId].WithdrawAmount = item.Sum
 	}
 
@@ -430,6 +479,9 @@ func (l *logic) filterUsersAccountAndCashflow(defaultCurrency string, filter *us
 		return err
 	}
 	for _, item := range res.WalletList {
+		if item == nil {
+			continue
+		}
 		if item.Currency == defaultCurrency {
 			(*userItemsMap)[item.UserId].Balance = item.Amount
 		}
