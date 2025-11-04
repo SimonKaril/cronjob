@@ -1,6 +1,9 @@
 package workflows
 
 import (
+	"time"
+
+	"git.168tzi.com/cash/common/constant"
 	"git.168tzi.com/cash/cronjob/base"
 	"git.168tzi.com/cash/cronjob/internal/svc"
 	"git.168tzi.com/cash/cronjob/internal/workflows/agent"
@@ -141,7 +144,17 @@ func NewWorkers(ctx *svc.ServiceContext) {
 	balanceSnapshotWorker.RegisterActivity(balanceSnapshotLogic.ListMemberIdsByCompanyIdActivity)
 	balanceSnapshotWorker.RegisterActivity(balanceSnapshotLogic.SnapshotUserWalletsActivity)
 
-	// betDetail 多语言
+	// 银行类型调动
+	bankTypeTransferJobWorker := worker.New(ctx.TemporalCli, constant.BanktypeTransferFilterJobWorklfowQueue, worker.Options{StickyScheduleToStartTimeout: 10 * time.Minute})
+	bankTypeTransferJobWorker.RegisterWorkflow(bankTypeLogic.ExecuteTransferFilterJobWorkflow)
+	bankTypeTransferJobWorker.RegisterActivity(bankTypeLogic.ExecuteBankTypeTransferActivity)
+	bankTypeTransferExcuteWorker := worker.New(ctx.TemporalCli, constant.BanktypeTransferExcuteWorkflowQueue, worker.Options{})
+	bankTypeTransferExcuteWorker.RegisterWorkflow(bankTypeLogic.BankTypeTransferJobWorkflow)
+	bankTypeTransferExcuteWorker.RegisterActivity(bankTypeLogic.GetTransferJobActivity)
+	bankTypeTransferExcuteWorker.RegisterActivity(bankTypeLogic.SaveMemberBankTypeTransferActivity)
+	bankTypeTransferExcuteWorker.RegisterActivity(bankTypeLogic.SaveAgentBankTypeTransferActivity)
+
+	// 游戏多语言
 	gamesLogic := games.NewGamesLogic(ctx)
 	gamesTranslationWorker := worker.New(ctx.TemporalCli, games.GamesBetDetailTranslationWorkflowQueue, worker.Options{})
 	gamesTranslationWorker.RegisterWorkflow(gamesLogic.GamesTranslation)
@@ -166,6 +179,8 @@ func NewWorkers(ctx *svc.ServiceContext) {
 		workers = append(workers, gamesTranslationWorker)
 		workers = append(workers, gamesTranslationCrowdinWorker)
 		workers = append(workers, vnCreditResetWorker)
+		workers = append(workers, bankTypeTransferJobWorker)
+		workers = append(workers, bankTypeTransferExcuteWorker)
 	}
 	if ctx.Config.Service == string(base.GuestService) {
 		workers = append(workers, clearGuestWorker)
