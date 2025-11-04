@@ -277,6 +277,11 @@ func (l *logic) filterMemberBankType(filter *userGroup.TransferFilter, userItems
 		if member.UserId == memberMap[member.UserId].UserId {
 			(*userItemsMap)[member.UserId].BankType = memberMap[member.UserId].CurrentType
 		} else {
+			(*userItemsMap)[member.UserId].BankType = base.DefaultBankType
+		}
+		if len(filter.BankTypes) == 0 {
+			continue
+		} else if !slices.Contains(filter.BankTypes, (*userItemsMap)[member.UserId].BankType) {
 			delete((*userItemsMap), member.UserId)
 		}
 	}
@@ -302,6 +307,11 @@ func (l *logic) filterAgentBankType(filter *userGroup.TransferFilter, userItemsM
 		if agent.UserId == agentMap[agent.UserId].UserId {
 			(*userItemsMap)[agent.UserId].BankType = agentMap[agent.UserId].CurrentType
 		} else {
+			(*userItemsMap)[agent.UserId].BankType = base.DefaultBankType
+		}
+		if len(filter.BankTypes) == 0 {
+			continue
+		} else if !slices.Contains(filter.BankTypes, (*userItemsMap)[agent.UserId].BankType) {
 			delete((*userItemsMap), agent.UserId)
 		}
 	}
