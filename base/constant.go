@@ -15,3 +15,7 @@ const (
 	GuestService  Service = "guest"
 	FormalService Service = "formal"
 )
+
+const (
+	DefaultBankType = "N"
+)
