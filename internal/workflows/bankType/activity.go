@@ -376,6 +376,54 @@ func (l *logic) sumDepositRange(userIds []int64, currency string, start, end int
 	return res, nil
 }
 
+// 执行会员银行类型调动
+func (l *logic) ExecuteBankTypeTransferActivity(ctx context.Context, req *userGroup.ExecuteTransferJobRequest) error {
+	resp, err := l.svcCtx.RpcCli.BankTypeRpcClient().ExecuteTransferJob(l.ctx, req)
+	if err != nil {
+		return err
+	}
+	if resp.BaseResp.Code != svcErr.Success {
+		return errors.New(resp.BaseResp.Message)
+	}
+	return nil
+}
+
+// 保存会员银行类型调动
+func (l *logic) SaveMemberBankTypeTransferActivity(ctx context.Context, req *userGroup.SaveMemberBankTypeRequest) error {
+	resp, err := l.svcCtx.RpcCli.BankTypeRpcClient().SaveMemberBankType(l.ctx, req)
+	if err != nil {
+		return err
+	}
+	if resp.BaseResp.Code != svcErr.Success {
+		return errors.New(resp.BaseResp.Message)
+	}
+	return nil
+}
+
+// 保存代理银行类型调动
+func (l *logic) SaveAgentBankTypeTransferActivity(ctx context.Context, req *userGroup.SaveAgentBankTypeRequest) error {
+	resp, err := l.svcCtx.RpcCli.BankTypeRpcClient().SaveAgentBankType(l.ctx, req)
+	if err != nil {
+		return err
+	}
+	if resp.BaseResp.Code != svcErr.Success {
+		return errors.New(resp.BaseResp.Message)
+	}
+	return nil
+}
+
+// 根据jobid获取job详情
+func (l *logic) GetTransferJobActivity(ctx context.Context, jobId int64) (*userGroup.TransferJob, error) {
+	resp, err := l.svcCtx.RpcCli.BankTypeRpcClient().GetTransferJobDetail(l.ctx, &userGroup.GetTransferJobDetailRequest{JobId: jobId})
+	if err != nil {
+		return nil, err
+	}
+	if resp.BaseResp.Code != svcErr.Success {
+		return nil, errors.New(resp.BaseResp.Message)
+	}
+	return resp.Job, nil
+}
+
 // tryUpgrade 升级判断：达标则写入目标并返回true
 func tryUpgrade(info *userInfo, upgrade map[ClassifyMapKey]ClassifyMapItem) bool {
 	if info.isSkipClassification {

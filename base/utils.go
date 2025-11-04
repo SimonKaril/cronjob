@@ -2,8 +2,11 @@ package base
 
 import (
 	"context"
-	"github.com/zeromicro/go-zero/core/logx"
+	"fmt"
 	"time"
+
+	"github.com/shopspring/decimal"
+	"github.com/zeromicro/go-zero/core/logx"
 )
 
 func IsInt32ListOutOfRange(list []int32, left, right int32) ([]int32, bool) {
@@ -55,6 +58,7 @@ func Unique[T comparable](input []T) []T {
 	return result
 }
 
+
 func ContainsInt32(arr []int32, target int32) bool {
 	for _, v := range arr {
 		if v == target {
@@ -62,4 +66,25 @@ func ContainsInt32(arr []int32, target int32) bool {
 		}
 	}
 	return false
+}
+// CompareStringNumbers 安全且精确地比较两个字符串表示的十进制数字。
+//
+// 返回值：
+// 1: strA > strB
+// -1: strA < strB
+// 0: strA = strB
+// error: 任何一个字符串解析失败
+func CompareStringNumbers(strA string, strB string) (int, error) {
+	valA, err := decimal.NewFromString(strA)
+	if err != nil {
+		return 0, fmt.Errorf("parse string A ('%s') failed: %w", strA, err)
+	}
+
+	valB, err := decimal.NewFromString(strB)
+	if err != nil {
+		return 0, fmt.Errorf("parse string B ('%s') failed: %w", strB, err)
+	}
+
+	// 3. 使用 decimal 提供的 Compare 方法进行精确数值比较
+	return valA.Cmp(valB), nil
 }

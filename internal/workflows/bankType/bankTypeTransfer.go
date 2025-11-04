@@ -1,0 +1,428 @@
+package bankType
+
+import (
+	"slices"
+	"strconv"
+	"time"
+
+	"git.168tzi.com/cash/common/protocol/cashFlow"
+	"git.168tzi.com/cash/common/protocol/finance"
+	"git.168tzi.com/cash/common/protocol/userGroup"
+	"git.168tzi.com/cash/common/protocol/users"
+	"git.168tzi.com/cash/common/svcErr"
+	"git.168tzi.com/cash/cronjob/base"
+	"github.com/samber/lo"
+	"github.com/zeromicro/go-zero/core/logx"
+	"go.temporal.io/sdk/temporal"
+	"go.temporal.io/sdk/workflow"
+)
+
+// 银行类型调动过滤工作流
+func (l *logic) ExecuteTransferFilterJobWorkflow(ctx workflow.Context, req *userGroup.TransferJob) error {
+	ctx = workflow.WithActivityOptions(ctx, workflow.ActivityOptions{
+		StartToCloseTimeout: 30 * time.Minute,
+		RetryPolicy: &temporal.RetryPolicy{
+			MaximumAttempts: 1,
+		},
+	})
+
+	var (
+		err          error
+		userItemsMap map[int64]*userGroup.TransferUserItem
+	)
+	if req.UserType == int32(users.UserType_UserTypeMember) {
+		userItemsMap, err = l.filterMemberListByBase(req.Filter)
+	} else if req.UserType == int32(users.UserType_UserTypeAgent) {
+		userItemsMap, err = l.filterAgentListByBase(req.Filter)
+	}
+	if err != nil {
+		l.updateJobStatus(req.Filter.JobId, userGroup.TransferJobStatus_TransferJobSystemFailed, "failed to filter user list")
+		return nil
+	}
+
+	// 2.根据risk_level筛选用户
+	err = l.filterRiskLevel(req.Filter, &userItemsMap)
+	if err != nil {
+		l.updateJobStatus(req.Filter.JobId, userGroup.TransferJobStatus_TransferJobSystemFailed, "failed to filter user risk level")
+		return nil
+	}
+
+	// 3.根据bank_type筛选用户
+	if req.UserType == int32(users.UserType_UserTypeMember) {
+		err = l.filterMemberBankType(req.Filter, &userItemsMap)
+	} else if req.UserType == int32(users.UserType_UserTypeAgent) {
+		err = l.filterAgentBankType(req.Filter, &userItemsMap)
+	}
+	if err != nil {
+		l.updateJobStatus(req.Filter.JobId, userGroup.TransferJobStatus_TransferJobSystemFailed, "failed to filter user bank type")
+		return nil
+	}
+
+	// 6. 填充代理信息和公司信息
+	company, err := l.updateAgentAndCompany(req.Filter, &userItemsMap)
+	if err != nil {
+		l.updateJobStatus(req.Filter.JobId, userGroup.TransferJobStatus_TransferJobSystemFailed, "failed to filter agent and company")
+		return nil
+	}
+
+	// 7. 填充用户账户和现金流信息
+	err = l.filterUsersAccountAndCashflow(company.DefaultCurrency, req.Filter, &userItemsMap)
+	if err != nil {
+		logx.WithContext(l.ctx).Errorf("failed to filter users account and cashflow: %v", err)
+		l.updateJobStatus(req.Filter.JobId, userGroup.TransferJobStatus_TransferJobSystemFailed, "failed to filter users account and cashflow")
+		return nil
+	}
+
+	// 8. 创建用户项记录
+	userItems := lo.MapToSlice(userItemsMap, func(id int64, item *userGroup.TransferUserItem) *userGroup.TransferUserItem {
+		return item
+	})
+	resp, err := l.svcCtx.RpcCli.BankTypeRpcClient().BatchCreateBankTypeTransferUserItem(l.ctx, &userGroup.BatchCreateBankTypeTransferUserItemRequest{Items: userItems})
+	if err != nil {
+		l.updateJobStatus(req.Filter.JobId, userGroup.TransferJobStatus_TransferJobSystemFailed, "failed to create user items")
+		return nil
+	}
+	if resp.BaseResp.Code != svcErr.Success {
+		l.updateJobStatus(req.Filter.JobId, userGroup.TransferJobStatus_TransferJobSystemFailed, resp.BaseResp.Message)
+		return nil
+	}
+	return nil
+}
+
+// 银行类型调度执行工作流
+func (l *logic) BankTypeTransferJobWorkflow(ctx workflow.Context, req *userGroup.SaveTransferJobResultRequest) error {
+	var transferJob *userGroup.TransferJob
+	if err := workflow.ExecuteActivity(ctx, l.GetTransferJobActivity, req.JobId).Get(ctx, &transferJob); err != nil {
+		return err
+	}
+	if transferJob != nil && transferJob.UserType == int32(users.UserType_UserTypeMember) {
+		return workflow.ExecuteChildWorkflow(ctx, l.MemberBankTypeTransferExcuteChild, req).Get(ctx, nil)
+	} else if transferJob != nil && transferJob.UserType == int32(users.UserType_UserTypeAgent) {
+		return workflow.ExecuteChildWorkflow(ctx, l.AgentBankTypeTransferExcuteChild, req).Get(ctx, nil)
+	}
+
+	return nil
+}
+
+// 会员银行类型调动执行工子作流
+func (l *logic) MemberBankTypeTransferExcuteChild(ctx workflow.Context, req *userGroup.SaveTransferJobResultRequest) error {
+	resp, err := l.svcCtx.RpcCli.BankTypeRpcClient().BatchSaveMemberBankTypeTransferUserItem(l.ctx, &userGroup.BatchSaveMemberBankTypeTransferUserItemRequest{
+		JobId:    req.JobId,
+		UserIds:  req.UserIds,
+		BankType: req.BankType,
+	})
+	if err != nil {
+		logx.WithContext(l.ctx).Errorf("failed to batch save member bank type transfer user item: err(%+v)", err)
+		return nil
+	}
+	if resp.BaseResp.Code != svcErr.Success {
+		logx.WithContext(l.ctx).Errorf("failed to batch save member bank type transfer user item: %v", resp.BaseResp.Message)
+		return nil
+	}
+	return nil
+}
+
+// 代理银行类型调动执行工子作流
+func (l *logic) AgentBankTypeTransferExcuteChild(ctx workflow.Context, req *userGroup.SaveTransferJobResultRequest) error {
+	resp, err := l.svcCtx.RpcCli.BankTypeRpcClient().BatchSaveAgentBankTypeTransferUserItem(l.ctx, &userGroup.BatchSaveAgentBankTypeTransferUserItemRequest{
+		JobId:    req.JobId,
+		UserIds:  req.UserIds,
+		BankType: req.BankType,
+	})
+	if err != nil {
+		logx.WithContext(l.ctx).Errorf("failed to batch save agent bank type transfer user item: err(%+v)", err)
+		return nil
+	}
+	if resp.BaseResp.Code != svcErr.Success {
+		logx.WithContext(l.ctx).Errorf("failed to batch save agent bank type transfer user item: %v", resp.BaseResp.Message)
+		return nil
+	}
+	return nil
+}
+
+func (l *logic) filterMemberListByBase(filter *userGroup.TransferFilter) (map[int64]*userGroup.TransferUserItem, error) {
+	memberResp, err := l.svcCtx.RpcCli.UserRpcClient().ListAllMember(l.ctx, &users.ListAllMemberRequest{
+		CompanyId:        []int64{filter.CompanyId},
+		Status:           filter.UserStatus,
+		CreatedStartTime: *filter.CreateStartTime,
+		CreatedEndTime:   *filter.CreateEndTime,
+		LastLoginTime:    *filter.LastLoginBeforeTime,
+	})
+
+	if err != nil {
+		logx.WithContext(l.ctx).Errorf("failed to list all members: %v", err)
+		return nil, err
+	}
+	if memberResp == nil || memberResp.BaseResp == nil || memberResp.BaseResp.Code != 0 {
+		logx.WithContext(l.ctx).Errorf("failed to list all members: %v", memberResp.BaseResp.Message)
+		return nil, err
+	}
+	if len(memberResp.Members) == 0 {
+		return nil, err
+	}
+
+	userItemsMap := make(map[int64]*userGroup.TransferUserItem, len(memberResp.Members))
+	for _, member := range memberResp.Members {
+		if member == nil {
+			continue
+		}
+		userItemsMap[member.User.Id] = &userGroup.TransferUserItem{
+			JobId:        filter.JobId,
+			UserId:       member.User.Id,
+			AccountName:  member.User.Account,
+			UserType:     int32(users.UserType_UserTypeMember),
+			AgentId:      member.User.AgentId,
+			RegisterTime: member.User.CreateTime,
+			ItemStatus:   userGroup.UserItemStatus_UserItemStatusNotStarted,
+			CompanyId:    filter.CompanyId,
+		}
+	}
+	return userItemsMap, err
+}
+
+func (l *logic) filterAgentListByBase(filter *userGroup.TransferFilter) (map[int64]*userGroup.TransferUserItem, error) {
+	agentResp, err := l.svcCtx.RpcCli.UserRpcClient().ListAllAgent(l.ctx, &users.ListAllAgentRequest{
+		CompanyId:        filter.CompanyId,
+		Status:           filter.UserStatus,
+		CreatedStartTime: *filter.CreateStartTime,
+		CreatedEndTime:   *filter.CreateEndTime,
+		LastLoginTime:    *filter.LastLoginBeforeTime,
+	})
+
+	if err != nil {
+		logx.WithContext(l.ctx).Errorf("failed to list all agents: %v", err)
+		return nil, err
+	}
+	if agentResp == nil || agentResp.BaseResp == nil || agentResp.BaseResp.Code != 0 {
+		logx.WithContext(l.ctx).Errorf("failed to list all agents: %v", agentResp.BaseResp.Message)
+		return nil, err
+	}
+	if len(agentResp.Agents) == 0 {
+		return nil, err
+	}
+
+	userItemsMap := make(map[int64]*userGroup.TransferUserItem, len(agentResp.Agents))
+	for _, agent := range agentResp.Agents {
+		if agent == nil {
+			continue
+		}
+		userItemsMap[agent.Id] = &userGroup.TransferUserItem{
+			JobId:        filter.JobId,
+			UserId:       agent.Id,
+			AccountName:  agent.Account,
+			UserType:     int32(users.UserType_UserTypeAgent),
+			AgentId:      agent.AgentId,
+			RegisterTime: agent.CreateTime,
+			ItemStatus:   userGroup.UserItemStatus_UserItemStatusNotStarted,
+			CompanyId:    filter.CompanyId,
+		}
+	}
+	return userItemsMap, err
+}
+
+func (l *logic) filterRiskLevel(filter *userGroup.TransferFilter, userItemsMap *map[int64]*userGroup.TransferUserItem) error {
+	userIdList := lo.MapToSlice((*userItemsMap), func(id int64, item *userGroup.TransferUserItem) int64 {
+		return item.UserId
+	})
+	userExtraResp, err := l.svcCtx.RpcCli.UserRpcClient().ListUserWithExtra(l.ctx, &users.ListUserWithExtraRequest{UserId: userIdList})
+	if err != nil {
+		logx.WithContext(l.ctx).Errorf("failed to list user with extra: %v", err)
+		return err
+	}
+	if userExtraResp == nil || userExtraResp.BaseResp == nil || userExtraResp.BaseResp.Code != 0 {
+		logx.WithContext(l.ctx).Errorf("failed to list user with extra: %v", userExtraResp.BaseResp.Message)
+		return err
+	}
+
+	usersMap := lo.SliceToMap(userExtraResp.UserList, func(user *users.UserWithExtra) (int64, *users.UserWithExtra) {
+		return user.User.Id, user
+	})
+	for _, user := range *userItemsMap {
+		if usersMap[user.UserId] == nil {
+			continue
+		}
+
+		(*userItemsMap)[user.UserId].RiskLevel = usersMap[user.UserId].MemberExtra.RiskLevel
+
+		if len(filter.RiskLevels) == 0 {
+			continue
+		}
+		riskLevel, err := strconv.ParseInt(user.RiskLevel, 10, 32)
+		if err != nil {
+			return err
+		}
+		if !slices.Contains(filter.RiskLevels, int32(riskLevel)) {
+			delete((*userItemsMap), user.UserId)
+			continue
+		}
+	}
+	return nil
+}
+
+func (l *logic) filterMemberBankType(filter *userGroup.TransferFilter, userItemsMap *map[int64]*userGroup.TransferUserItem) error {
+	userIdList := lo.MapToSlice((*userItemsMap), func(id int64, item *userGroup.TransferUserItem) int64 {
+		return item.UserId
+	})
+	memberBankTypes, err := l.svcCtx.RpcCli.BankTypeRpcClient().ListMemberBankType(l.ctx, &userGroup.ListMemberBankTypeRequest{CompanyId: filter.CompanyId, UserIds: userIdList})
+	if err != nil {
+		logx.WithContext(l.ctx).Errorf("failed to query member bank types for job %d: %v", filter.JobId, err)
+		return nil
+	}
+
+	// 过滤会员列表
+	memberMap := lo.SliceToMap(memberBankTypes.MemberBankTypes, func(member *userGroup.MemberBankTypeWithConfig) (int64, *userGroup.MemberBankType) {
+		return member.MemberBankType.UserId, member.MemberBankType
+	})
+	for _, member := range *userItemsMap {
+		if member.UserId == memberMap[member.UserId].UserId {
+			(*userItemsMap)[member.UserId].BankType = memberMap[member.UserId].CurrentType
+		} else {
+			delete((*userItemsMap), member.UserId)
+		}
+	}
+
+	return nil
+}
+
+func (l *logic) filterAgentBankType(filter *userGroup.TransferFilter, userItemsMap *map[int64]*userGroup.TransferUserItem) error {
+	userIdList := lo.MapToSlice((*userItemsMap), func(id int64, item *userGroup.TransferUserItem) int64 {
+		return item.UserId
+	})
+	agentBankTypes, err := l.svcCtx.RpcCli.BankTypeRpcClient().ListAgentBankType(l.ctx, &userGroup.ListAgentBankTypeRequest{CompanyId: filter.CompanyId, UserIds: userIdList})
+	if err != nil {
+		logx.WithContext(l.ctx).Errorf("failed to query agent bank types for job %d: %v", filter.JobId, err)
+		return nil
+	}
+
+	// 过滤代理列表
+	agentMap := lo.SliceToMap(agentBankTypes.AgentBankTypes, func(agent *userGroup.AgentBankTypeWithConfig) (int64, *userGroup.AgentBankType) {
+		return agent.AgentBankType.UserId, agent.AgentBankType
+	})
+	for _, agent := range *userItemsMap {
+		if agent.UserId == agentMap[agent.UserId].UserId {
+			(*userItemsMap)[agent.UserId].BankType = agentMap[agent.UserId].CurrentType
+		} else {
+			delete((*userItemsMap), agent.UserId)
+		}
+	}
+	return nil
+}
+
+func (l *logic) updateAgentAndCompany(job *userGroup.TransferFilter, userItemsMap *map[int64]*userGroup.TransferUserItem) (*users.User, error) {
+	agentIdList := lo.MapToSlice((*userItemsMap), func(id int64, item *userGroup.TransferUserItem) int64 {
+		return item.AgentId
+	})
+	companyDetail, err := l.svcCtx.RpcCli.UserRpcClient().GetUserInfoByUserId(l.ctx, &users.GetUserInfoByUserIdRequest{UserId: job.CompanyId})
+	if err != nil {
+		logx.WithContext(l.ctx).Errorf("failed to get company details: %v", err)
+		return nil, err
+	}
+
+	agentsResp, err := l.svcCtx.RpcCli.UserRpcClient().ListUser(l.ctx, &users.ListUserRequest{UserId: agentIdList})
+	if err != nil {
+		logx.WithContext(l.ctx).Errorf("failed to list agents: %v", err)
+		return nil, err
+	}
+
+	agentsMap := lo.SliceToMap(agentsResp.UserList, func(agent *users.User) (int64, *users.User) {
+		return agent.Id, agent
+	})
+	for _, user := range *userItemsMap {
+		if agentsMap[user.AgentId] == nil {
+			continue
+		}
+		(*userItemsMap)[user.UserId].AgentAccount = agentsMap[user.AgentId].Account
+		(*userItemsMap)[user.UserId].CompanyAccount = companyDetail.User.Account
+		(*userItemsMap)[user.UserId].CompanyName = companyDetail.User.NickName
+	}
+	return companyDetail.User, nil
+}
+
+// updateJobStatus 更新工单状态
+func (l *logic) updateJobStatus(jobID int64, status userGroup.TransferJobStatus, remark string) {
+	res, err := l.svcCtx.RpcCli.BankTypeRpcClient().UpdateTransferJobStatus(l.ctx, &userGroup.UpdateTransferJobStatusRequest{
+		JobId:  jobID,
+		Status: status,
+		Remark: remark,
+	})
+	if err != nil {
+		logx.WithContext(l.ctx).Errorf("failed to update job status: %v", err)
+	} else if res.BaseResp.Code != svcErr.Success {
+		logx.WithContext(l.ctx).Errorf("failed to update job status: %v", res.BaseResp.Message)
+	}
+}
+
+func (l *logic) filterUsersAccountAndCashflow(defaultCurrency string, filter *userGroup.TransferFilter, userItemsMap *map[int64]*userGroup.TransferUserItem) error {
+	// TODO: 充值总额和提款总额更新
+	depositParam := lo.MapToSlice(*userItemsMap, func(id int64, item *userGroup.TransferUserItem) *cashFlow.SumAmountForDepositParam {
+		return &cashFlow.SumAmountForDepositParam{
+			Currency:        defaultCurrency,
+			UserId:          item.UserId,
+			CreateTimeStart: *filter.DepositStartTime,
+			CreateTimeEnd:   *filter.DepositEndTime,
+		}
+	})
+
+	depositResp, err := l.svcCtx.RpcCli.CashFlowRpcClient().SumAmountForDeposit(l.ctx, &cashFlow.SumAmountForDepositRequest{List: depositParam})
+	if err != nil {
+		logx.WithContext(l.ctx).Errorf("failed to sum amount for deposit: %v", err)
+		return err
+	}
+	if depositResp.BaseResp.Code != svcErr.Success {
+		logx.WithContext(l.ctx).Errorf("failed to sum amount for deposit: %v", depositResp.BaseResp.Message)
+		return err
+	}
+	for _, item := range depositResp.List {
+		(*userItemsMap)[item.Param.UserId].DepositAmount = item.Sum
+		if filter.TotalDepositLt != nil && filter.TotalDepositGt != nil {
+			isGt, err := base.CompareStringNumbers(*filter.TotalDepositGt, item.Sum)
+			if err != nil {
+				return err
+			}
+			isLt, err := base.CompareStringNumbers(*filter.TotalDepositLt, item.Sum)
+			if err != nil {
+				return err
+			}
+			if isGt >= 0 || isLt <= 0 {
+				delete((*userItemsMap), item.Param.UserId)
+			}
+		}
+	}
+
+	withdrawalParam := lo.MapToSlice(*userItemsMap, func(id int64, item *userGroup.TransferUserItem) *cashFlow.SumAmountForWithdrawParam {
+		return &cashFlow.SumAmountForWithdrawParam{
+			Currency: defaultCurrency,
+			UserId:   item.UserId,
+		}
+	})
+	withdrawalResp, err := l.svcCtx.RpcCli.CashFlowRpcClient().SumAmountForWithdraw(l.ctx, &cashFlow.SumAmountForWithdrawRequest{List: withdrawalParam})
+	if err != nil {
+		logx.WithContext(l.ctx).Errorf("failed to sum amount for withdrawal: %v", err)
+		return err
+	}
+	if withdrawalResp.BaseResp.Code != svcErr.Success {
+		logx.WithContext(l.ctx).Errorf("failed to sum amount for withdrawal: %v", depositResp.BaseResp.Message)
+		return err
+	}
+	for _, item := range withdrawalResp.List {
+		(*userItemsMap)[item.Param.UserId].WithdrawAmount = item.Sum
+	}
+
+	res, err := l.svcCtx.RpcCli.FinanceRpcClient().BatchListUserCreditWallet(l.ctx, &finance.BatchListUserCreditWalletRequest{Currency: defaultCurrency, UserIdList: lo.MapToSlice(*userItemsMap, func(id int64, item *userGroup.TransferUserItem) int64 {
+		return item.UserId
+	})})
+	if err != nil {
+		logx.WithContext(l.ctx).Errorf("failed to list user credit wallet: %v", err)
+		return err
+	}
+	if res.BaseResp.Code != svcErr.Success {
+		logx.WithContext(l.ctx).Errorf("failed to list user credit wallet: %v", res.BaseResp.Message)
+		return err
+	}
+	for _, item := range res.WalletList {
+		if item.Currency == defaultCurrency {
+			(*userItemsMap)[item.UserId].Balance = item.Amount
+		}
+	}
+	return nil
+}
