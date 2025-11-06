@@ -178,7 +178,8 @@ func (l *UsersRebateLogic) UsersRebateChildWorkflowForCompany(ctx workflow.Conte
 		logx.WithContext(l.ctx).Infof("ready for ExecuteUserRebateDailyActivity companyId(%+v) userId(%+v) totalAmount(%+v)", companyId, record.UserId, record.TotalAmount)
 		var rebateTransactionId string // 用户每日退水批次序列号(此变量相同的值标识记录参与在同批次退水中)
 		// 派发处理
-		err = workflow.ExecuteActivity(ctx, l.ExecuteUserRebateDailyActivity, companyId, record.UserId, record.Currency, record.TotalAmount).Get(ctx, &rebateTransactionId)
+		// todo 添加用户类型
+		err = workflow.ExecuteActivity(ctx, l.ExecuteUserRebateDailyActivity, companyId, record.UserId, record.Currency, record.TotalAmount, record.UserType).Get(ctx, &rebateTransactionId)
 		if err != nil {
 			logx.WithContext(l.ctx).Errorf("ExecuteActivity 派发执行 ExecuteUserRebateDailyActivity companyId(%+v) userId(%+v) totalAmount(%+v) error(%+v)", companyId, record.UserId, record.TotalAmount, err)
 			return err
@@ -198,18 +199,31 @@ func (l *UsersRebateLogic) UsersRebateChildWorkflowForCompany(ctx workflow.Conte
 }
 
 // ExecuteUserRebateDailyActivity 执行具体退水操作
-func (l *UsersRebateLogic) ExecuteUserRebateDailyActivity(ctx context.Context, companyId int64, userId int64, currency string, totalAmount string) (string, error) {
-	logx.WithContext(l.ctx).Infof("ExecuteUserRebateDailyActivity 开启退水任务-执行退水操作 companyId(%+v),userId(%+v),currency(%+v),totalAmount(%+v) ", companyId, userId, currency, totalAmount)
+func (l *UsersRebateLogic) ExecuteUserRebateDailyActivity(ctx context.Context, companyId int64, userId int64, currency string, totalAmount string, userType int32) (string, error) {
+	logx.WithContext(l.ctx).Infof("ExecuteUserRebateDailyActivity 开启退水任务-执行退水操作 companyId(%+v),userId(%+v),currency(%+v),totalAmount(%+v) ,userType(%+v)", companyId, userId, currency, totalAmount, userType)
 
 	var orderList []*cashFlow.RebateDepositOrder
 
-	orderList = append(orderList, &cashFlow.RebateDepositOrder{
-		CompanyId:  companyId,
-		UserId:     userId,
-		Amount:     totalAmount,
-		Currency:   currency,
-		WalletType: cashFlow.WalletType_WalletTypeCash,
-	})
+	if userType == 0 { // 会员
+		orderList = append(orderList, &cashFlow.RebateDepositOrder{
+			CompanyId:  companyId,
+			UserId:     userId,
+			Amount:     totalAmount,
+			Currency:   currency,
+			WalletType: cashFlow.WalletType_WalletTypeCash, //现金钱包
+		})
+	} else if userType == 1 { //代理
+		orderList = append(orderList, &cashFlow.RebateDepositOrder{
+			CompanyId:  companyId,
+			UserId:     userId,
+			Amount:     totalAmount,
+			Currency:   currency,
+			WalletType: cashFlow.WalletType_WalletTypeBonus, //红利钱包
+		})
+	} else {
+		logx.WithContext(l.ctx).Errorf("ExecuteUserRebateDailyActivity BatchCreateRebateDepositOrder 不支持的用户类型 (%v) ,(%v),(%v)", companyId, userId, userType)
+		return "", nil
+	}
 
 	// 因为只是创建一个订单记录，因此应答数据也只有一条记录
 	resDepositOrderInf, err := l.svcCtx.RpcCli.CashFlowRpcClient().BatchCreateRebateDepositOrder(l.ctx, &cashFlow.BatchCreateRebateDepositOrderRequest{List: orderList})
