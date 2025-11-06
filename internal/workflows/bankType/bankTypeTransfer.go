@@ -44,6 +44,10 @@ func (l *logic) ExecuteTransferFilterJobWorkflow(ctx workflow.Context, req *user
 	} else if req.UserType == int32(users.UserType_UserTypeAgent) {
 		userItemsMap, err = l.filterAgentListByBase(req.Filter)
 	}
+	if userItemsMap == nil {
+		l.updateJobStatus(req.Filter.JobId, userGroup.TransferJobStatus_TransferJobCompleted, "no user to transfer")
+		return nil
+	}
 	if err != nil {
 		l.updateJobStatus(req.Filter.JobId, userGroup.TransferJobStatus_TransferJobSystemFailed, "failed to filter user list")
 		return nil
