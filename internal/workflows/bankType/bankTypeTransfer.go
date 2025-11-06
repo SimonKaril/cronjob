@@ -1,6 +1,7 @@
 package bankType
 
 import (
+	"errors"
 	"slices"
 	"strconv"
 	"time"
@@ -26,6 +27,14 @@ func (l *logic) ExecuteTransferFilterJobWorkflow(ctx workflow.Context, req *user
 		},
 	})
 
+	if req == nil {
+		logx.WithContext(l.ctx).Errorf("failed to execute transfer filter job: req is nil")
+		return errors.New("req is nil")
+	}
+	if req.Filter == nil {
+		logx.WithContext(l.ctx).Errorf("failed to execute transfer filter job: filter is nil")
+		return errors.New("filter is nil")
+	}
 	var (
 		err          error
 		userItemsMap map[int64]*userGroup.TransferUserItem
@@ -91,6 +100,10 @@ func (l *logic) ExecuteTransferFilterJobWorkflow(ctx workflow.Context, req *user
 
 // 银行类型调度执行工作流
 func (l *logic) BankTypeTransferJobWorkflow(ctx workflow.Context, req *userGroup.SaveTransferJobResultRequest) error {
+	if req == nil {
+		logx.WithContext(l.ctx).Errorf("failed to execute bank type transfer: req is nil")
+		return errors.New("req is nil")
+	}
 	var transferJob *userGroup.TransferJob
 	if err := workflow.ExecuteActivity(ctx, l.GetTransferJobActivity, req.JobId).Get(ctx, &transferJob); err != nil {
 		return err
@@ -106,6 +119,10 @@ func (l *logic) BankTypeTransferJobWorkflow(ctx workflow.Context, req *userGroup
 
 // 会员银行类型调动执行工子作流
 func (l *logic) MemberBankTypeTransferExcuteChild(ctx workflow.Context, req *userGroup.SaveTransferJobResultRequest) error {
+	if req == nil {
+		logx.WithContext(l.ctx).Errorf("failed to execute member bank type transfer: req is nil")
+		return errors.New("req is nil")
+	}
 	resp, err := l.svcCtx.RpcCli.BankTypeRpcClient().BatchSaveMemberBankTypeTransferUserItem(l.ctx, &userGroup.BatchSaveMemberBankTypeTransferUserItemRequest{
 		JobId:    req.JobId,
 		UserIds:  req.UserIds,
@@ -141,13 +158,24 @@ func (l *logic) AgentBankTypeTransferExcuteChild(ctx workflow.Context, req *user
 }
 
 func (l *logic) filterMemberListByBase(filter *userGroup.TransferFilter) (map[int64]*userGroup.TransferUserItem, error) {
-	memberResp, err := l.svcCtx.RpcCli.UserRpcClient().ListAllMember(l.ctx, &users.ListAllMemberRequest{
-		CompanyId:        []int64{filter.CompanyId},
-		Status:           filter.UserStatus,
-		CreatedStartTime: *filter.CreateStartTime,
-		CreatedEndTime:   *filter.CreateEndTime,
-		LastLoginTime:    *filter.LastLoginBeforeTime,
-	})
+	if filter == nil {
+		logx.WithContext(l.ctx).Errorf("failed to filter member list by base: filter is nil")
+		return nil, errors.New("filter is nil")
+	}
+	req := &users.ListAllMemberRequest{
+		CompanyId: []int64{filter.CompanyId},
+		Status:    filter.UserStatus,
+	}
+	if filter.CreateStartTime != nil {
+		req.CreatedStartTime = *filter.CreateStartTime
+	}
+	if filter.CreateEndTime != nil {
+		req.CreatedEndTime = *filter.CreateEndTime
+	}
+	if filter.LastLoginBeforeTime != nil {
+		req.LastLoginTime = *filter.LastLoginBeforeTime
+	}
+	memberResp, err := l.svcCtx.RpcCli.UserRpcClient().ListAllMember(l.ctx, req)
 
 	if err != nil {
 		logx.WithContext(l.ctx).Errorf("failed to list all members: %v", err)
@@ -181,13 +209,24 @@ func (l *logic) filterMemberListByBase(filter *userGroup.TransferFilter) (map[in
 }
 
 func (l *logic) filterAgentListByBase(filter *userGroup.TransferFilter) (map[int64]*userGroup.TransferUserItem, error) {
-	agentResp, err := l.svcCtx.RpcCli.UserRpcClient().ListAllAgent(l.ctx, &users.ListAllAgentRequest{
-		CompanyId:        filter.CompanyId,
-		Status:           filter.UserStatus,
-		CreatedStartTime: *filter.CreateStartTime,
-		CreatedEndTime:   *filter.CreateEndTime,
-		LastLoginTime:    *filter.LastLoginBeforeTime,
-	})
+	if filter == nil {
+		logx.WithContext(l.ctx).Errorf("failed to filter agent list by base: filter is nil")
+		return nil, errors.New("filter is nil")
+	}
+	req := &users.ListAllAgentRequest{
+		CompanyId: filter.CompanyId,
+		Status:    filter.UserStatus,
+	}
+	if filter.CreateStartTime != nil {
+		req.CreatedStartTime = *filter.CreateStartTime
+	}
+	if filter.CreateEndTime != nil {
+		req.CreatedEndTime = *filter.CreateEndTime
+	}
+	if filter.LastLoginBeforeTime != nil {
+		req.LastLoginTime = *filter.LastLoginBeforeTime
+	}
+	agentResp, err := l.svcCtx.RpcCli.UserRpcClient().ListAllAgent(l.ctx, req)
 
 	if err != nil {
 		logx.WithContext(l.ctx).Errorf("failed to list all agents: %v", err)
@@ -221,6 +260,10 @@ func (l *logic) filterAgentListByBase(filter *userGroup.TransferFilter) (map[int
 }
 
 func (l *logic) filterRiskLevel(filter *userGroup.TransferFilter, userItemsMap *map[int64]*userGroup.TransferUserItem) error {
+	if filter == nil {
+		logx.WithContext(l.ctx).Errorf("failed to filter risk level: filter is nil")
+		return errors.New("filter is nil")
+	}
 	if userItemsMap == nil || len(*userItemsMap) == 0 {
 		logx.WithContext(l.ctx).Errorf("failed to filter risk level: userItemsMap is nil")
 		return nil
@@ -267,6 +310,10 @@ func (l *logic) filterRiskLevel(filter *userGroup.TransferFilter, userItemsMap *
 }
 
 func (l *logic) filterMemberBankType(filter *userGroup.TransferFilter, userItemsMap *map[int64]*userGroup.TransferUserItem) error {
+	if filter == nil {
+		logx.WithContext(l.ctx).Errorf("failed to filter member bank type: filter is nil")
+		return errors.New("filter is nil")
+	}
 	if userItemsMap == nil || len(*userItemsMap) == 0 {
 		logx.WithContext(l.ctx).Errorf("failed to filter member bank type: userItemsMap is nil")
 		return nil
@@ -307,6 +354,10 @@ func (l *logic) filterMemberBankType(filter *userGroup.TransferFilter, userItems
 }
 
 func (l *logic) filterAgentBankType(filter *userGroup.TransferFilter, userItemsMap *map[int64]*userGroup.TransferUserItem) error {
+	if filter == nil {
+		logx.WithContext(l.ctx).Errorf("failed to filter agent bank type: filter is nil")
+		return errors.New("filter is nil")
+	}
 	if userItemsMap == nil || len(*userItemsMap) == 0 {
 		logx.WithContext(l.ctx).Errorf("failed to filter agent bank type: userItemsMap is nil")
 		return nil
@@ -346,6 +397,10 @@ func (l *logic) filterAgentBankType(filter *userGroup.TransferFilter, userItemsM
 }
 
 func (l *logic) updateAgentAndCompany(job *userGroup.TransferFilter, userItemsMap *map[int64]*userGroup.TransferUserItem) (*users.User, error) {
+	if job == nil {
+		logx.WithContext(l.ctx).Errorf("failed to update agent and company: job is nil")
+		return nil, errors.New("job is nil")
+	}
 	if userItemsMap == nil || len(*userItemsMap) == 0 {
 		logx.WithContext(l.ctx).Errorf("failed to update agent and company: userItemsMap is nil")
 		return nil, nil
@@ -397,17 +452,26 @@ func (l *logic) updateJobStatus(jobID int64, status userGroup.TransferJobStatus,
 }
 
 func (l *logic) filterUsersAccountAndCashflow(defaultCurrency string, filter *userGroup.TransferFilter, userItemsMap *map[int64]*userGroup.TransferUserItem) error {
+	if filter == nil {
+		logx.WithContext(l.ctx).Errorf("failed to filter users account and cashflow: filter is nil")
+		return errors.New("filter is nil")
+	}
 	if userItemsMap == nil || len(*userItemsMap) == 0 {
 		logx.WithContext(l.ctx).Errorf("failed to filter users account and cashflow: userItemsMap is nil")
 		return nil
 	}
 	depositParam := lo.MapToSlice(*userItemsMap, func(id int64, item *userGroup.TransferUserItem) *cashFlow.SumAmountForDepositParam {
-		return &cashFlow.SumAmountForDepositParam{
-			Currency:        defaultCurrency,
-			UserId:          item.UserId,
-			CreateTimeStart: *filter.DepositStartTime,
-			CreateTimeEnd:   *filter.DepositEndTime,
+		result := &cashFlow.SumAmountForDepositParam{
+			Currency: defaultCurrency,
+			UserId:   item.UserId,
 		}
+		if filter.DepositStartTime != nil {
+			result.CreateTimeStart = *filter.DepositStartTime
+		}
+		if filter.DepositEndTime != nil {
+			result.CreateTimeEnd = *filter.DepositEndTime
+		}
+		return result
 	})
 
 	depositResp, err := l.svcCtx.RpcCli.CashFlowRpcClient().SumAmountForDeposit(l.ctx, &cashFlow.SumAmountForDepositRequest{List: depositParam})
