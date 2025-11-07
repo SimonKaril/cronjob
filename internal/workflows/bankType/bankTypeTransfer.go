@@ -412,16 +412,46 @@ func (l *logic) updateAgentAndCompany(job *userGroup.TransferFilter, userItemsMa
 	agentIdList := lo.MapToSlice((*userItemsMap), func(id int64, item *userGroup.TransferUserItem) int64 {
 		return item.AgentId
 	})
+
+	// 获取公司信息
 	companyDetail, err := l.svcCtx.RpcCli.UserRpcClient().GetUserInfoByUserId(l.ctx, &users.GetUserInfoByUserIdRequest{UserId: job.CompanyId})
 	if err != nil {
 		logx.WithContext(l.ctx).Errorf("failed to get company details: %v", err)
 		return nil, err
 	}
+	if companyDetail == nil || companyDetail.BaseResp == nil || companyDetail.BaseResp.Code != 0 {
+		logx.WithContext(l.ctx).Errorf("failed to get company details: %v", companyDetail.BaseResp.Message)
+		return nil, errors.New(companyDetail.BaseResp.Message)
+	}
+	if companyDetail.User == nil {
+		logx.WithContext(l.ctx).Errorf("failed to get company details: companyDetail.User is nil")
+		return nil, nil
+	}
 
+	// 获取代理信息
 	agentsResp, err := l.svcCtx.RpcCli.UserRpcClient().ListUser(l.ctx, &users.ListUserRequest{UserId: agentIdList})
 	if err != nil {
 		logx.WithContext(l.ctx).Errorf("failed to list agents: %v", err)
 		return nil, err
+	}
+	if agentsResp == nil || agentsResp.BaseResp == nil || agentsResp.BaseResp.Code != 0 {
+		logx.WithContext(l.ctx).Errorf("failed to list agents: %v", agentsResp.BaseResp.Message)
+		return nil, errors.New(agentsResp.BaseResp.Message)
+	}
+	if agentsResp.UserList == nil {
+		logx.WithContext(l.ctx).Errorf("failed to list agents: agentsResp.UserList is nil")
+		return nil, nil
+	}
+
+	// 获取一级代理信息
+	agentLevelOnes, err := l.getUplineAgent(agentsResp.UserList, int32(users.AgentLevel_AgentLevelOne))
+	if err != nil {
+		logx.WithContext(l.ctx).Errorf("failed to get agent level ones: %v", err)
+		return nil, err
+	}
+	if agentLevelOnes == nil {
+		logx.WithContext(l.ctx).Errorf("failed to get agent level ones: agentLevelOnes is nil")
+		return nil, nil
 	}
 
 	agentsMap := lo.SliceToMap(agentsResp.UserList, func(agent *users.User) (int64, *users.User) {
@@ -431,14 +461,69 @@ func (l *logic) updateAgentAndCompany(job *userGroup.TransferFilter, userItemsMa
 		if user == nil {
 			continue
 		}
-		if v, ok := agentsMap[user.AgentId]; !ok || v == nil {
+		if v, ok := agentsMap[user.AgentId]; !ok || v == nil || (*userItemsMap)[user.UserId] == nil {
 			continue
+		}
+		if v, ok := agentLevelOnes[user.AgentId]; ok && v != nil {
+			(*userItemsMap)[user.UserId].FirstAgentId = agentLevelOnes[user.AgentId].Id
+			(*userItemsMap)[user.UserId].FirstAgentAccount = agentLevelOnes[user.AgentId].Account
 		}
 		(*userItemsMap)[user.UserId].AgentAccount = agentsMap[user.AgentId].Account
 		(*userItemsMap)[user.UserId].CompanyAccount = companyDetail.User.Account
 		(*userItemsMap)[user.UserId].CompanyName = companyDetail.User.NickName
+
 	}
 	return companyDetail.User, nil
+}
+
+func (l *logic) getUplineAgent(userList []*users.User, agentLevel int32) (map[int64]*users.User, error) {
+	if len(userList) == 0 || userList == nil {
+		return nil, errors.New("userList is nil")
+	}
+	if agentLevel <= 0 {
+		return nil, errors.New("agentLevel is invalid")
+	}
+
+	targetLevelAgentIds := make([]int64, 0, len(userList))
+	targetLevelAgentList := make(map[int64]*users.User)
+	for _, user := range userList {
+		if user == nil {
+			continue
+		}
+		if user.AgentLevel == agentLevel {
+			targetLevelAgentList[user.Id] = user
+		}
+		// 判断代理数组长度是否大于目标代理层级+AgentsArrayMinLength
+		if len(user.Agents) >= int(agentLevel)+base.AgentsArrayMinLength {
+			targetLevelAgentIds = append(targetLevelAgentIds, user.Agents[agentLevel+1])
+		}
+	}
+	targetLevelAgentIds = base.Unique(targetLevelAgentIds)
+	if len(targetLevelAgentIds) == 0 {
+		return nil, errors.New("targetLevelAgentIds is empty")
+	}
+	userResp, err := l.svcCtx.RpcCli.UserRpcClient().ListUser(l.ctx, &users.ListUserRequest{UserId: targetLevelAgentIds})
+	if err != nil {
+		logx.WithContext(l.ctx).Errorf("failed to list users: %v", err)
+		return nil, err
+	}
+	if userResp == nil || userResp.BaseResp == nil || userResp.BaseResp.Code != 0 {
+		logx.WithContext(l.ctx).Errorf("failed to list users: %v", userResp.BaseResp.Message)
+		return nil, err
+	}
+	if userResp.UserList == nil {
+		return nil, errors.New("userResp.UserList is nil")
+	}
+	for _, user := range userResp.UserList {
+		if user == nil {
+			continue
+		}
+		if slices.Contains(targetLevelAgentIds, user.Id) {
+			targetLevelAgentList[user.Id] = user
+		}
+	}
+
+	return targetLevelAgentList, nil
 }
 
 // updateJobStatus 更新工单状态

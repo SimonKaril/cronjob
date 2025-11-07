@@ -17,5 +17,6 @@ const (
 )
 
 const (
-	DefaultBankType = "N"
+	DefaultBankType      = "N"
+	AgentsArrayMinLength = 2 // 代理数组最小长度
 )
