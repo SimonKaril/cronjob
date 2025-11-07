@@ -53,6 +53,24 @@ func (l *logic) ExecuteTransferFilterJobWorkflow(ctx workflow.Context, req *user
 		return nil
 	}
 
+	// 1.检查工单状态
+	job, err := l.svcCtx.RpcCli.BankTypeRpcClient().GetTransferJobDetail(l.ctx, &userGroup.GetTransferJobDetailRequest{JobId: req.Filter.JobId})
+	if err != nil {
+		l.updateJobStatus(req.Filter.JobId, userGroup.TransferJobStatus_TransferJobSystemFailed, "failed to get job detail")
+		return nil
+	}
+	if job == nil || job.BaseResp == nil || job.BaseResp.Code != 0 {
+		l.updateJobStatus(req.Filter.JobId, userGroup.TransferJobStatus_TransferJobSystemFailed, "failed to get job detail")
+		return nil
+	}
+	if job.Job == nil {
+		l.updateJobStatus(req.Filter.JobId, userGroup.TransferJobStatus_TransferJobSystemFailed, "failed to get job detail")
+		return nil
+	}
+	if job.Job.Status == userGroup.TransferJobStatus_TransferJobCompleted || job.Job.Status == userGroup.TransferJobStatus_TransferJobCanceled {
+		return nil
+	}
+
 	// 2.根据risk_level筛选用户
 	err = l.filterRiskLevel(req.Filter, &userItemsMap)
 	if err != nil {
@@ -99,6 +117,9 @@ func (l *logic) ExecuteTransferFilterJobWorkflow(ctx workflow.Context, req *user
 		l.updateJobStatus(req.Filter.JobId, userGroup.TransferJobStatus_TransferJobSystemFailed, resp.BaseResp.Message)
 		return nil
 	}
+	//TODO: 删除debug日志
+	logx.WithContext(l.ctx).Infof("filter job completed for job(%d) total user(%d)", req.Filter.JobId, len(userItems))
+	l.updateJobStatus(req.Filter.JobId, userGroup.TransferJobStatus_TransferJobCompleted, "filter job completed")
 	return nil
 }
 
