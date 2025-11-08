@@ -69,16 +69,16 @@ func (l *logic) BankTypeTransferJobWorkflow(ctx workflow.Context, req *userGroup
 		return err
 	}
 	if transferJob != nil && transferJob.UserType == int32(users.UserType_UserTypeMember) {
-		return workflow.ExecuteActivity(ctx, l.MemberBankTypeTransferExcuteChild, req).Get(ctx, nil)
+		return workflow.ExecuteActivity(ctx, l.MemberBankTypeTransferExcute, req).Get(ctx, nil)
 	} else if transferJob != nil && transferJob.UserType == int32(users.UserType_UserTypeAgent) {
-		return workflow.ExecuteActivity(ctx, l.AgentBankTypeTransferExcuteChild, req).Get(ctx, nil)
+		return workflow.ExecuteActivity(ctx, l.AgentBankTypeTransferExcute, req).Get(ctx, nil)
 	}
 	logger.Info("BankTypeTransferJobWorkflow end")
 	return nil
 }
 
-// 会员银行类型调动执行工子作流
-func (l *logic) MemberBankTypeTransferExcuteChild(ctx workflow.Context, req *userGroup.SaveTransferJobResultRequest) error {
+// 会员银行类型调动
+func (l *logic) MemberBankTypeTransferExcute(req *userGroup.SaveTransferJobResultRequest) error {
 	if req == nil {
 		logx.WithContext(l.ctx).Errorf("failed to execute member bank type transfer: req is nil")
 		return errors.New("req is nil")
@@ -99,8 +99,8 @@ func (l *logic) MemberBankTypeTransferExcuteChild(ctx workflow.Context, req *use
 	return nil
 }
 
-// 代理银行类型调动执行工子作流
-func (l *logic) AgentBankTypeTransferExcuteChild(ctx workflow.Context, req *userGroup.SaveTransferJobResultRequest) error {
+// 代理银行类型调动
+func (l *logic) AgentBankTypeTransferExcute(req *userGroup.SaveTransferJobResultRequest) error {
 	resp, err := l.svcCtx.RpcCli.BankTypeRpcClient().BatchSaveAgentBankTypeTransferUserItem(l.ctx, &userGroup.BatchSaveAgentBankTypeTransferUserItemRequest{
 		JobId:    req.JobId,
 		UserIds:  req.UserIds,
@@ -117,7 +117,7 @@ func (l *logic) AgentBankTypeTransferExcuteChild(ctx workflow.Context, req *user
 	return nil
 }
 
-func (l *logic) ExcuteFilter(ctx workflow.Context, req *userGroup.TransferJob) error {
+func (l *logic) ExcuteFilter(req *userGroup.TransferJob) error {
 	// 1.检查工单状态
 	job, err := l.svcCtx.RpcCli.BankTypeRpcClient().GetTransferJobDetail(l.ctx, &userGroup.GetTransferJobDetailRequest{JobId: req.Filter.JobId})
 	if err != nil {
