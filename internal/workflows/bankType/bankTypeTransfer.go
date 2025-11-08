@@ -12,6 +12,7 @@ import (
 	"git.168tzi.com/cash/common/protocol/users"
 	"git.168tzi.com/cash/common/svcErr"
 	"git.168tzi.com/cash/cronjob/base"
+	internalTemporal "git.168tzi.com/cash/cronjob/internal/workflows/temporal"
 	"github.com/samber/lo"
 	"github.com/zeromicro/go-zero/core/logx"
 	"go.temporal.io/sdk/temporal"
@@ -26,16 +27,97 @@ func (l *logic) ExecuteTransferFilterJobWorkflow(ctx workflow.Context, req *user
 			MaximumAttempts: 1,
 		},
 	})
-
+	ctx = workflow.WithChildOptions(ctx, internalTemporal.DefaultChildWorkflowOptions())
+	logger := workflow.GetLogger(ctx)
+	logger.Info("ExecuteTransferFilterJobWorkflow start", "req", req)
 	if req == nil {
-		logx.WithContext(l.ctx).Errorf("failed to execute transfer filter job: req is nil")
+		logger.Error("ExecuteTransferFilterJobWorkflow req is nil")
 		return errors.New("req is nil")
 	}
 	if req.Filter == nil {
-		logx.WithContext(l.ctx).Errorf("failed to execute transfer filter job: filter is nil")
+		logger.Error("ExecuteTransferFilterJobWorkflow filter is nil")
 		return errors.New("filter is nil")
 	}
 
+	err := workflow.ExecuteActivity(ctx, l.ExcuteFilter, req).Get(ctx, nil)
+	if err != nil {
+		logger.Error("ExecuteTransferFilterJobWorkflow execute filter failed", "error", err)
+		return err
+	}
+	logger.Info("ExecuteTransferFilterJobWorkflow end")
+	return nil
+}
+
+// 银行类型调度执行工作流
+func (l *logic) BankTypeTransferJobWorkflow(ctx workflow.Context, req *userGroup.SaveTransferJobResultRequest) error {
+	ctx = workflow.WithActivityOptions(ctx, workflow.ActivityOptions{
+		StartToCloseTimeout: 30 * time.Minute,
+		RetryPolicy: &temporal.RetryPolicy{
+			MaximumAttempts: 1,
+		},
+	})
+	ctx = workflow.WithChildOptions(ctx, internalTemporal.DefaultChildWorkflowOptions())
+	logger := workflow.GetLogger(ctx)
+	logger.Info("BankTypeTransferJobWorkflow start", "req", req)
+	if req == nil {
+		logger.Error("BankTypeTransferJobWorkflow req is nil")
+		return errors.New("req is nil")
+	}
+	var transferJob *userGroup.TransferJob
+	if err := workflow.ExecuteActivity(ctx, l.GetTransferJobActivity, req.JobId).Get(ctx, &transferJob); err != nil {
+		logger.Error("BankTypeTransferJobWorkflow get transfer job failed", "error", err)
+		return err
+	}
+	if transferJob != nil && transferJob.UserType == int32(users.UserType_UserTypeMember) {
+		return workflow.ExecuteActivity(ctx, l.MemberBankTypeTransferExcuteChild, req).Get(ctx, nil)
+	} else if transferJob != nil && transferJob.UserType == int32(users.UserType_UserTypeAgent) {
+		return workflow.ExecuteActivity(ctx, l.AgentBankTypeTransferExcuteChild, req).Get(ctx, nil)
+	}
+	logger.Info("BankTypeTransferJobWorkflow end")
+	return nil
+}
+
+// 会员银行类型调动执行工子作流
+func (l *logic) MemberBankTypeTransferExcuteChild(ctx workflow.Context, req *userGroup.SaveTransferJobResultRequest) error {
+	if req == nil {
+		logx.WithContext(l.ctx).Errorf("failed to execute member bank type transfer: req is nil")
+		return errors.New("req is nil")
+	}
+	resp, err := l.svcCtx.RpcCli.BankTypeRpcClient().BatchSaveMemberBankTypeTransferUserItem(l.ctx, &userGroup.BatchSaveMemberBankTypeTransferUserItemRequest{
+		JobId:    req.JobId,
+		UserIds:  req.UserIds,
+		BankType: req.BankType,
+	})
+	if err != nil {
+		logx.WithContext(l.ctx).Errorf("failed to batch save member bank type transfer user item: err(%+v)", err)
+		return nil
+	}
+	if resp.BaseResp.Code != svcErr.Success {
+		logx.WithContext(l.ctx).Errorf("failed to batch save member bank type transfer user item: %v", resp.BaseResp.Message)
+		return nil
+	}
+	return nil
+}
+
+// 代理银行类型调动执行工子作流
+func (l *logic) AgentBankTypeTransferExcuteChild(ctx workflow.Context, req *userGroup.SaveTransferJobResultRequest) error {
+	resp, err := l.svcCtx.RpcCli.BankTypeRpcClient().BatchSaveAgentBankTypeTransferUserItem(l.ctx, &userGroup.BatchSaveAgentBankTypeTransferUserItemRequest{
+		JobId:    req.JobId,
+		UserIds:  req.UserIds,
+		BankType: req.BankType,
+	})
+	if err != nil {
+		logx.WithContext(l.ctx).Errorf("failed to batch save agent bank type transfer user item: err(%+v)", err)
+		return nil
+	}
+	if resp.BaseResp.Code != svcErr.Success {
+		logx.WithContext(l.ctx).Errorf("failed to batch save agent bank type transfer user item: %v", resp.BaseResp.Message)
+		return nil
+	}
+	return nil
+}
+
+func (l *logic) ExcuteFilter(ctx workflow.Context, req *userGroup.TransferJob) error {
 	// 1.检查工单状态
 	job, err := l.svcCtx.RpcCli.BankTypeRpcClient().GetTransferJobDetail(l.ctx, &userGroup.GetTransferJobDetailRequest{JobId: req.Filter.JobId})
 	if err != nil {
@@ -135,65 +217,6 @@ func (l *logic) ExecuteTransferFilterJobWorkflow(ctx workflow.Context, req *user
 	//TODO: 删除debug日志
 	logx.WithContext(l.ctx).Infof("filter job completed for job(%d) total user(%d)", req.Filter.JobId, len(userItems))
 	l.updateJobStatus(req.Filter.JobId, userGroup.TransferJobStatus_TransferJobCompleted, "filter job completed")
-	return nil
-}
-
-// 银行类型调度执行工作流
-func (l *logic) BankTypeTransferJobWorkflow(ctx workflow.Context, req *userGroup.SaveTransferJobResultRequest) error {
-	if req == nil {
-		logx.WithContext(l.ctx).Errorf("failed to execute bank type transfer: req is nil")
-		return errors.New("req is nil")
-	}
-	var transferJob *userGroup.TransferJob
-	if err := workflow.ExecuteActivity(ctx, l.GetTransferJobActivity, req.JobId).Get(ctx, &transferJob); err != nil {
-		return err
-	}
-	if transferJob != nil && transferJob.UserType == int32(users.UserType_UserTypeMember) {
-		return workflow.ExecuteChildWorkflow(ctx, l.MemberBankTypeTransferExcuteChild, req).Get(ctx, nil)
-	} else if transferJob != nil && transferJob.UserType == int32(users.UserType_UserTypeAgent) {
-		return workflow.ExecuteChildWorkflow(ctx, l.AgentBankTypeTransferExcuteChild, req).Get(ctx, nil)
-	}
-
-	return nil
-}
-
-// 会员银行类型调动执行工子作流
-func (l *logic) MemberBankTypeTransferExcuteChild(ctx workflow.Context, req *userGroup.SaveTransferJobResultRequest) error {
-	if req == nil {
-		logx.WithContext(l.ctx).Errorf("failed to execute member bank type transfer: req is nil")
-		return errors.New("req is nil")
-	}
-	resp, err := l.svcCtx.RpcCli.BankTypeRpcClient().BatchSaveMemberBankTypeTransferUserItem(l.ctx, &userGroup.BatchSaveMemberBankTypeTransferUserItemRequest{
-		JobId:    req.JobId,
-		UserIds:  req.UserIds,
-		BankType: req.BankType,
-	})
-	if err != nil {
-		logx.WithContext(l.ctx).Errorf("failed to batch save member bank type transfer user item: err(%+v)", err)
-		return nil
-	}
-	if resp.BaseResp.Code != svcErr.Success {
-		logx.WithContext(l.ctx).Errorf("failed to batch save member bank type transfer user item: %v", resp.BaseResp.Message)
-		return nil
-	}
-	return nil
-}
-
-// 代理银行类型调动执行工子作流
-func (l *logic) AgentBankTypeTransferExcuteChild(ctx workflow.Context, req *userGroup.SaveTransferJobResultRequest) error {
-	resp, err := l.svcCtx.RpcCli.BankTypeRpcClient().BatchSaveAgentBankTypeTransferUserItem(l.ctx, &userGroup.BatchSaveAgentBankTypeTransferUserItemRequest{
-		JobId:    req.JobId,
-		UserIds:  req.UserIds,
-		BankType: req.BankType,
-	})
-	if err != nil {
-		logx.WithContext(l.ctx).Errorf("failed to batch save agent bank type transfer user item: err(%+v)", err)
-		return nil
-	}
-	if resp.BaseResp.Code != svcErr.Success {
-		logx.WithContext(l.ctx).Errorf("failed to batch save agent bank type transfer user item: %v", resp.BaseResp.Message)
-		return nil
-	}
 	return nil
 }
 
