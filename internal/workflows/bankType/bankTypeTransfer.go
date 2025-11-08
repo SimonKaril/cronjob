@@ -39,20 +39,20 @@ func (l *logic) ExecuteTransferFilterJobWorkflow(ctx workflow.Context, req *user
 	// 1.检查工单状态
 	job, err := l.svcCtx.RpcCli.BankTypeRpcClient().GetTransferJobDetail(l.ctx, &userGroup.GetTransferJobDetailRequest{JobId: req.Filter.JobId})
 	if err != nil {
-		l.updateJobStatus(req.Filter.JobId, userGroup.TransferJobStatus_TransferJobSystemFailed, "failed to get job detail")
+		logx.WithContext(l.ctx).Errorf("failed to get job detail from rpc: %v", err)
+		l.updateJobStatus(req.Filter.JobId, userGroup.TransferJobStatus_TransferJobSystemFailed, "failed to get job detail from rpc")
 		return nil
 	}
-	if job == nil || job.BaseResp == nil || job.BaseResp.Code != 0 {
-		l.updateJobStatus(req.Filter.JobId, userGroup.TransferJobStatus_TransferJobSystemFailed, "failed to get job detail")
+	if job.BaseResp == nil || job.BaseResp.Code != 0 {
+		logx.WithContext(l.ctx).Errorf("failed to get job detail from rpc: %v", job.BaseResp.Message)
+		l.updateJobStatus(req.Filter.JobId, userGroup.TransferJobStatus_TransferJobSystemFailed, "failed to get job detail from rpc")
 		return nil
 	}
-	if job.Job == nil {
-		l.updateJobStatus(req.Filter.JobId, userGroup.TransferJobStatus_TransferJobSystemFailed, "failed to get job detail")
-		return nil
-	}
-	if job.Job.Status == userGroup.TransferJobStatus_TransferJobCompleted || job.Job.Status == userGroup.TransferJobStatus_TransferJobCanceled {
-		logx.WithContext(l.ctx).Infof("job(%d) is completed or canceled, skip filter job", req.Filter.JobId)
-		return nil
+	if job.Job != nil {
+		if job.Job.Status == userGroup.TransferJobStatus_TransferJobCompleted || job.Job.Status == userGroup.TransferJobStatus_TransferJobCanceled {
+			logx.WithContext(l.ctx).Infof("job(%d) is completed or canceled, skip filter job", req.Filter.JobId)
+			return nil
+		}
 	}
 
 	var (
@@ -69,6 +69,7 @@ func (l *logic) ExecuteTransferFilterJobWorkflow(ctx workflow.Context, req *user
 		return nil
 	}
 	if err != nil {
+		logx.WithContext(l.ctx).Errorf("failed to filter user list: %v", err)
 		l.updateJobStatus(req.Filter.JobId, userGroup.TransferJobStatus_TransferJobSystemFailed, "failed to filter user list")
 		return nil
 	}
@@ -110,7 +111,6 @@ func (l *logic) ExecuteTransferFilterJobWorkflow(ctx workflow.Context, req *user
 	// 7. 填充用户账户和现金流信息
 	err = l.filterUsersAccountAndCashflow(company.DefaultCurrency, req.Filter, &userItemsMap)
 	if err != nil {
-		logx.WithContext(l.ctx).Errorf("failed to filter users account and cashflow: %v", err)
 		l.updateJobStatus(req.Filter.JobId, userGroup.TransferJobStatus_TransferJobSystemFailed, "failed to filter users account and cashflow")
 		return nil
 	}
@@ -123,10 +123,12 @@ func (l *logic) ExecuteTransferFilterJobWorkflow(ctx workflow.Context, req *user
 	})
 	resp, err := l.svcCtx.RpcCli.BankTypeRpcClient().BatchCreateBankTypeTransferUserItem(l.ctx, &userGroup.BatchCreateBankTypeTransferUserItemRequest{Items: userItems})
 	if err != nil {
+		logx.WithContext(l.ctx).Errorf("failed to create user items: %v", err)
 		l.updateJobStatus(req.Filter.JobId, userGroup.TransferJobStatus_TransferJobSystemFailed, "failed to create user items")
 		return nil
 	}
 	if resp.BaseResp.Code != svcErr.Success {
+		logx.WithContext(l.ctx).Errorf("failed to create user items: %v", resp.BaseResp.Message)
 		l.updateJobStatus(req.Filter.JobId, userGroup.TransferJobStatus_TransferJobSystemFailed, resp.BaseResp.Message)
 		return nil
 	}
@@ -337,6 +339,7 @@ func (l *logic) filterRiskLevel(filter *userGroup.TransferFilter, userItemsMap *
 		}
 		riskLevel, err := strconv.ParseInt(user.RiskLevel, 10, 32)
 		if err != nil {
+			logx.WithContext(l.ctx).Errorf("failed to parse risk level: %v", err)
 			return err
 		}
 		if !slices.Contains(filter.RiskLevels, int32(riskLevel)) {
@@ -617,10 +620,12 @@ func (l *logic) filterUsersAccountAndCashflow(defaultCurrency string, filter *us
 		if filter.TotalDepositLt != nil && filter.TotalDepositGt != nil {
 			isGt, err := base.CompareStringNumbers(*filter.TotalDepositGt, item.Sum)
 			if err != nil {
+				logx.WithContext(l.ctx).Errorf("failed to compare string numbers: %v", err)
 				return err
 			}
 			isLt, err := base.CompareStringNumbers(*filter.TotalDepositLt, item.Sum)
 			if err != nil {
+				logx.WithContext(l.ctx).Errorf("failed to compare string numbers: %v", err)
 				return err
 			}
 			if isGt >= 0 || isLt <= 0 {
