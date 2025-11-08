@@ -148,11 +148,14 @@ func NewWorkers(ctx *svc.ServiceContext) {
 	bankTypeTransferJobWorker := worker.New(ctx.TemporalCli, constant.BanktypeTransferFilterJobWorklfowQueue, worker.Options{StickyScheduleToStartTimeout: 10 * time.Minute})
 	bankTypeTransferJobWorker.RegisterWorkflow(bankTypeLogic.ExecuteTransferFilterJobWorkflow)
 	bankTypeTransferJobWorker.RegisterActivity(bankTypeLogic.ExecuteBankTypeTransferActivity)
+	bankTypeTransferJobWorker.RegisterActivity(bankTypeLogic.ExcuteFilter)
 	bankTypeTransferExcuteWorker := worker.New(ctx.TemporalCli, constant.BanktypeTransferExcuteWorkflowQueue, worker.Options{})
 	bankTypeTransferExcuteWorker.RegisterWorkflow(bankTypeLogic.BankTypeTransferJobWorkflow)
 	bankTypeTransferExcuteWorker.RegisterActivity(bankTypeLogic.GetTransferJobActivity)
 	bankTypeTransferExcuteWorker.RegisterActivity(bankTypeLogic.SaveMemberBankTypeTransferActivity)
 	bankTypeTransferExcuteWorker.RegisterActivity(bankTypeLogic.SaveAgentBankTypeTransferActivity)
+	bankTypeTransferExcuteWorker.RegisterActivity(bankTypeLogic.MemberBankTypeTransferExcute)
+	bankTypeTransferExcuteWorker.RegisterActivity(bankTypeLogic.AgentBankTypeTransferExcute)
 
 	// 游戏多语言
 	gamesLogic := games.NewGamesLogic(ctx)
