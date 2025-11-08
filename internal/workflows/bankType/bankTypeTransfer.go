@@ -35,23 +35,6 @@ func (l *logic) ExecuteTransferFilterJobWorkflow(ctx workflow.Context, req *user
 		logx.WithContext(l.ctx).Errorf("failed to execute transfer filter job: filter is nil")
 		return errors.New("filter is nil")
 	}
-	var (
-		err          error
-		userItemsMap map[int64]*userGroup.TransferUserItem
-	)
-	if req.UserType == int32(users.UserType_UserTypeMember) {
-		userItemsMap, err = l.filterMemberListByBase(req.Filter)
-	} else if req.UserType == int32(users.UserType_UserTypeAgent) {
-		userItemsMap, err = l.filterAgentListByBase(req.Filter)
-	}
-	if userItemsMap == nil {
-		l.updateJobStatus(req.Filter.JobId, userGroup.TransferJobStatus_TransferJobCompleted, "no user to transfer")
-		return nil
-	}
-	if err != nil {
-		l.updateJobStatus(req.Filter.JobId, userGroup.TransferJobStatus_TransferJobSystemFailed, "failed to filter user list")
-		return nil
-	}
 
 	// 1.检查工单状态
 	job, err := l.svcCtx.RpcCli.BankTypeRpcClient().GetTransferJobDetail(l.ctx, &userGroup.GetTransferJobDetailRequest{JobId: req.Filter.JobId})
@@ -68,8 +51,30 @@ func (l *logic) ExecuteTransferFilterJobWorkflow(ctx workflow.Context, req *user
 		return nil
 	}
 	if job.Job.Status == userGroup.TransferJobStatus_TransferJobCompleted || job.Job.Status == userGroup.TransferJobStatus_TransferJobCanceled {
+		logx.WithContext(l.ctx).Infof("job(%d) is completed or canceled, skip filter job", req.Filter.JobId)
 		return nil
 	}
+
+	var (
+		userItemsMap map[int64]*userGroup.TransferUserItem
+	)
+	req.Filter.CompanyId = req.CompanyId
+	if req.UserType == int32(users.UserType_UserTypeMember) {
+		userItemsMap, err = l.filterMemberListByBase(req.Filter)
+	} else if req.UserType == int32(users.UserType_UserTypeAgent) {
+		userItemsMap, err = l.filterAgentListByBase(req.Filter)
+	}
+	if userItemsMap == nil {
+		l.updateJobStatus(req.Filter.JobId, userGroup.TransferJobStatus_TransferJobCompleted, "no user to transfer")
+		return nil
+	}
+	if err != nil {
+		l.updateJobStatus(req.Filter.JobId, userGroup.TransferJobStatus_TransferJobSystemFailed, "failed to filter user list")
+		return nil
+	}
+
+	//TODO: 删除debug日志
+	logx.WithContext(l.ctx).Infof("filter job completed for job(%d) total user(%d)", req.Filter.JobId, len(userItemsMap))
 
 	// 2.根据risk_level筛选用户
 	err = l.filterRiskLevel(req.Filter, &userItemsMap)
@@ -77,6 +82,8 @@ func (l *logic) ExecuteTransferFilterJobWorkflow(ctx workflow.Context, req *user
 		l.updateJobStatus(req.Filter.JobId, userGroup.TransferJobStatus_TransferJobSystemFailed, "failed to filter user risk level")
 		return nil
 	}
+	//TODO: 删除debug日志
+	logx.WithContext(l.ctx).Infof("filter risk level completed for job(%d) total user(%d)", req.Filter.JobId, len(userItemsMap))
 
 	// 3.根据bank_type筛选用户
 	if req.UserType == int32(users.UserType_UserTypeMember) {
@@ -88,6 +95,8 @@ func (l *logic) ExecuteTransferFilterJobWorkflow(ctx workflow.Context, req *user
 		l.updateJobStatus(req.Filter.JobId, userGroup.TransferJobStatus_TransferJobSystemFailed, "failed to filter user bank type")
 		return nil
 	}
+	//TODO: 删除debug日志
+	logx.WithContext(l.ctx).Infof("filter bank type completed for job(%d) total user(%d)", req.Filter.JobId, len(userItemsMap))
 
 	// 6. 填充代理信息和公司信息
 	company, err := l.updateAgentAndCompany(req.Filter, &userItemsMap)
@@ -95,6 +104,8 @@ func (l *logic) ExecuteTransferFilterJobWorkflow(ctx workflow.Context, req *user
 		l.updateJobStatus(req.Filter.JobId, userGroup.TransferJobStatus_TransferJobSystemFailed, "failed to filter agent and company")
 		return nil
 	}
+	//TODO: 删除debug日志
+	logx.WithContext(l.ctx).Infof("filter agent and company completed for job(%d) total user(%d)", req.Filter.JobId, len(userItemsMap))
 
 	// 7. 填充用户账户和现金流信息
 	err = l.filterUsersAccountAndCashflow(company.DefaultCurrency, req.Filter, &userItemsMap)
@@ -103,6 +114,8 @@ func (l *logic) ExecuteTransferFilterJobWorkflow(ctx workflow.Context, req *user
 		l.updateJobStatus(req.Filter.JobId, userGroup.TransferJobStatus_TransferJobSystemFailed, "failed to filter users account and cashflow")
 		return nil
 	}
+	//TODO: 删除debug日志
+	logx.WithContext(l.ctx).Infof("filter users account and cashflow completed for job(%d) total user(%d)", req.Filter.JobId, len(userItemsMap))
 
 	// 8. 创建用户项记录
 	userItems := lo.MapToSlice(userItemsMap, func(id int64, item *userGroup.TransferUserItem) *userGroup.TransferUserItem {
