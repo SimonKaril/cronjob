@@ -118,6 +118,7 @@ func (l *logic) AgentBankTypeTransferExcute(req *userGroup.SaveTransferJobResult
 }
 
 func (l *logic) ExcuteFilter(req *userGroup.TransferJob) error {
+	var err error
 	// 1.检查工单状态
 	job, err := l.svcCtx.RpcCli.BankTypeRpcClient().GetTransferJobDetail(l.ctx, &userGroup.GetTransferJobDetailRequest{JobId: req.Filter.JobId})
 	if err != nil {
@@ -137,15 +138,79 @@ func (l *logic) ExcuteFilter(req *userGroup.TransferJob) error {
 		}
 	}
 
-	var (
-		userItemsMap map[int64]*userGroup.TransferUserItem
-	)
 	req.Filter.CompanyId = req.CompanyId
 	if req.UserType == int32(users.UserType_UserTypeMember) {
-		userItemsMap, err = l.filterMemberListByBase(req.Filter)
+		err = l.filterMember(req)
 	} else if req.UserType == int32(users.UserType_UserTypeAgent) {
-		userItemsMap, err = l.filterAgentListByBase(req.Filter)
+		err = l.filterAgent(req)
 	}
+	return err
+}
+
+func (l *logic) filterMember(req *userGroup.TransferJob) error {
+	var (
+		err          error
+		total        int64
+		userItemsMap map[int64]*userGroup.TransferUserItem
+	)
+	page := &users.Pagination{Page: 1, PageSize: 1000}
+	rollback := false
+	for {
+		userItemsMap, total, err = l.filterMemberListByBase(req.Filter, page)
+		if err != nil {
+			logx.WithContext(l.ctx).Errorf("failed to filter user list: %v", err)
+			l.updateJobStatus(req.Filter.JobId, userGroup.TransferJobStatus_TransferJobSystemFailed, "failed to filter user list")
+			rollback = true
+			break
+		}
+		if userItemsMap == nil {
+			break
+		}
+		err = l.excuteFilter(req, &userItemsMap)
+		if err != nil {
+			logx.WithContext(l.ctx).Errorf("failed to filter user list: %v", err)
+			l.updateJobStatus(req.Filter.JobId, userGroup.TransferJobStatus_TransferJobSystemFailed, "failed to filter user list")
+			rollback = true
+			break
+		}
+
+		// 判断是否最后一页
+		start := int64((page.Page - 1) * page.PageSize)
+		if start+int64(len(userItemsMap)) >= total {
+			// 已经处理完最后一页
+			break
+		}
+		page.Page++
+		//TODO: 删除debug日志
+		logx.WithContext(l.ctx).Infof("filter job completed for job(%d) total user(%d)", req.Filter.JobId, len(userItemsMap))
+	}
+
+	if rollback {
+		return l.rollbackMembers(req.Filter.JobId)
+	}
+	return nil
+}
+
+func (l *logic) rollbackMembers(jobId int64) error {
+	deleteResp, err := l.svcCtx.RpcCli.BankTypeRpcClient().DeleteBankTypeTransferUserItem(l.ctx, &userGroup.DeleteBankTypeTransferUserItemRequest{JobId: jobId})
+	if err != nil {
+		logx.WithContext(l.ctx).Errorf("failed to delete user items: %v", err)
+		return err
+	}
+	if deleteResp.BaseResp.Code != svcErr.Success {
+		logx.WithContext(l.ctx).Errorf("failed to delete user items: %v", deleteResp.BaseResp.Message)
+		return errors.New(deleteResp.BaseResp.Message)
+	}
+	return nil
+}
+
+func (l *logic) filterAgent(req *userGroup.TransferJob) error {
+	var (
+		err          error
+		userItemsMap map[int64]*userGroup.TransferUserItem
+	)
+	userItemsMap, err = l.filterAgentListByBase(req.Filter)
+
 	if userItemsMap == nil {
 		l.updateJobStatus(req.Filter.JobId, userGroup.TransferJobStatus_TransferJobCompleted, "no user to transfer")
 		return nil
@@ -155,55 +220,58 @@ func (l *logic) ExcuteFilter(req *userGroup.TransferJob) error {
 		l.updateJobStatus(req.Filter.JobId, userGroup.TransferJobStatus_TransferJobSystemFailed, "failed to filter user list")
 		return nil
 	}
-
 	//TODO: 删除debug日志
 	logx.WithContext(l.ctx).Infof("filter job completed for job(%d) total user(%d)", req.Filter.JobId, len(userItemsMap))
 
+	return l.excuteFilter(req, &userItemsMap)
+}
+
+func (l *logic) excuteFilter(req *userGroup.TransferJob, userItemsMap *map[int64]*userGroup.TransferUserItem) error {
 	// 2.根据risk_level筛选用户
-	err = l.filterRiskLevel(req.Filter, &userItemsMap)
+	err := l.filterRiskLevel(req.Filter, userItemsMap)
 	if err != nil {
 		l.updateJobStatus(req.Filter.JobId, userGroup.TransferJobStatus_TransferJobSystemFailed, "failed to filter user risk level")
 		return nil
 	}
 	//TODO: 删除debug日志
-	logx.WithContext(l.ctx).Infof("filter risk level completed for job(%d) total user(%d)", req.Filter.JobId, len(userItemsMap))
+	logx.WithContext(l.ctx).Infof("filter risk level completed for job(%d) total user(%d)", req.Filter.JobId, len(*userItemsMap))
 
 	// 3.根据bank_type筛选用户
 	if req.UserType == int32(users.UserType_UserTypeMember) {
-		err = l.filterMemberBankType(req.Filter, &userItemsMap)
+		err = l.filterMemberBankType(req.Filter, userItemsMap)
 	} else if req.UserType == int32(users.UserType_UserTypeAgent) {
-		err = l.filterAgentBankType(req.Filter, &userItemsMap)
+		err = l.filterAgentBankType(req.Filter, userItemsMap)
 	}
 	if err != nil {
 		l.updateJobStatus(req.Filter.JobId, userGroup.TransferJobStatus_TransferJobSystemFailed, "failed to filter user bank type")
 		return nil
 	}
 	//TODO: 删除debug日志
-	logx.WithContext(l.ctx).Infof("filter bank type completed for job(%d) total user(%d)", req.Filter.JobId, len(userItemsMap))
+	logx.WithContext(l.ctx).Infof("filter bank type completed for job(%d) total user(%d)", req.Filter.JobId, len(*userItemsMap))
 
 	// 6. 填充代理信息和公司信息
-	company, err := l.updateAgentAndCompany(req.Filter, &userItemsMap)
+	company, err := l.updateAgentAndCompany(req.Filter, userItemsMap)
 	if err != nil {
 		l.updateJobStatus(req.Filter.JobId, userGroup.TransferJobStatus_TransferJobSystemFailed, "failed to filter agent and company")
 		return nil
 	}
 	//TODO: 删除debug日志
-	logx.WithContext(l.ctx).Infof("filter agent and company completed for job(%d) total user(%d)", req.Filter.JobId, len(userItemsMap))
+	logx.WithContext(l.ctx).Infof("filter agent and company completed for job(%d) total user(%d)", req.Filter.JobId, len(*userItemsMap))
 
 	// 7. 填充用户账户和现金流信息
-	err = l.filterUsersAccountAndCashflow(company.DefaultCurrency, req.Filter, &userItemsMap)
+	err = l.filterUsersAccountAndCashflow(company.DefaultCurrency, req.Filter, userItemsMap)
 	if err != nil {
 		l.updateJobStatus(req.Filter.JobId, userGroup.TransferJobStatus_TransferJobSystemFailed, "failed to filter users account and cashflow")
 		return nil
 	}
 	//TODO: 删除debug日志
-	logx.WithContext(l.ctx).Infof("filter users account and cashflow completed for job(%d) total user(%d)", req.Filter.JobId, len(userItemsMap))
+	logx.WithContext(l.ctx).Infof("filter users account and cashflow completed for job(%d) total user(%d)", req.Filter.JobId, len(*userItemsMap))
 
 	// 8. 创建用户项记录
-	userItems := lo.MapToSlice(userItemsMap, func(id int64, item *userGroup.TransferUserItem) *userGroup.TransferUserItem {
+	userItems := lo.MapToSlice(*userItemsMap, func(id int64, item *userGroup.TransferUserItem) *userGroup.TransferUserItem {
 		return item
 	})
-	resp, err := l.svcCtx.RpcCli.BankTypeRpcClient().BatchCreateBankTypeTransferUserItem(l.ctx, &userGroup.BatchCreateBankTypeTransferUserItemRequest{Items: userItems})
+	resp, err := l.svcCtx.RpcCli.BankTypeRpcClient().BatchCreateBankTypeTransferUserItem(l.ctx, &userGroup.BatchCreateBankTypeTransferUserItemRequest{JobId: req.Filter.JobId, Items: userItems})
 	if err != nil {
 		logx.WithContext(l.ctx).Errorf("failed to create user items: %v", err)
 		l.updateJobStatus(req.Filter.JobId, userGroup.TransferJobStatus_TransferJobSystemFailed, "failed to create user items")
@@ -220,14 +288,15 @@ func (l *logic) ExcuteFilter(req *userGroup.TransferJob) error {
 	return nil
 }
 
-func (l *logic) filterMemberListByBase(filter *userGroup.TransferFilter) (map[int64]*userGroup.TransferUserItem, error) {
+func (l *logic) filterMemberListByBase(filter *userGroup.TransferFilter, page *users.Pagination) (map[int64]*userGroup.TransferUserItem, int64, error) {
 	if filter == nil {
 		logx.WithContext(l.ctx).Errorf("failed to filter member list by base: filter is nil")
-		return nil, errors.New("filter is nil")
+		return nil, 0, errors.New("filter is nil")
 	}
 	req := &users.ListAllMemberRequest{
-		CompanyId: []int64{filter.CompanyId},
-		Status:    filter.UserStatus,
+		CompanyId:  []int64{filter.CompanyId},
+		Status:     filter.UserStatus,
+		Pagination: page,
 	}
 	if filter.CreateStartTime != nil {
 		req.CreatedStartTime = *filter.CreateStartTime
@@ -242,14 +311,14 @@ func (l *logic) filterMemberListByBase(filter *userGroup.TransferFilter) (map[in
 
 	if err != nil {
 		logx.WithContext(l.ctx).Errorf("failed to list all members: %v", err)
-		return nil, err
+		return nil, 0, err
 	}
 	if memberResp == nil || memberResp.BaseResp == nil || memberResp.BaseResp.Code != svcErr.Success {
 		logx.WithContext(l.ctx).Errorf("failed to list all members: %v", memberResp.BaseResp.Message)
-		return nil, err
+		return nil, 0, err
 	}
 	if len(memberResp.Members) == 0 {
-		return nil, err
+		return nil, 0, err
 	}
 
 	userItemsMap := make(map[int64]*userGroup.TransferUserItem, len(memberResp.Members))
@@ -268,7 +337,7 @@ func (l *logic) filterMemberListByBase(filter *userGroup.TransferFilter) (map[in
 			CompanyId:    filter.CompanyId,
 		}
 	}
-	return userItemsMap, err
+	return userItemsMap, memberResp.Pagination.Total, err
 }
 
 func (l *logic) filterAgentListByBase(filter *userGroup.TransferFilter) (map[int64]*userGroup.TransferUserItem, error) {
@@ -545,45 +614,54 @@ func (l *logic) getUplineAgent(userList []*users.User, agentLevel int32) (map[in
 	}
 
 	targetLevelAgentIds := make([]int64, 0, len(userList))
-	targetLevelAgentList := make(map[int64]*users.User)
+	targetLevelAgentMap := make(map[int64]*users.User)
+	targetLevelUserIdMap := make(map[int64]int64)
 	for _, user := range userList {
 		if user == nil {
 			continue
 		}
 		if user.AgentLevel == agentLevel {
-			targetLevelAgentList[user.Id] = user
+			targetLevelAgentMap[user.Id] = user
 		}
 		// 判断代理数组长度是否大于目标代理层级+AgentsArrayMinLength
 		if len(user.Agents) >= int(agentLevel)+base.AgentsArrayMinLength {
 			targetLevelAgentIds = append(targetLevelAgentIds, user.Agents[agentLevel+1])
+			targetLevelUserIdMap[user.Id] = user.Agents[agentLevel+1]
 		}
 	}
 	targetLevelAgentIds = base.Unique(targetLevelAgentIds)
 	if len(targetLevelAgentIds) == 0 {
-		return nil, errors.New("targetLevelAgentIds is empty")
+		return targetLevelAgentMap, nil
 	}
-	userResp, err := l.svcCtx.RpcCli.UserRpcClient().ListUser(l.ctx, &users.ListUserRequest{UserId: targetLevelAgentIds})
+	uplineAgentResp, err := l.svcCtx.RpcCli.UserRpcClient().ListUser(l.ctx, &users.ListUserRequest{UserId: targetLevelAgentIds})
 	if err != nil {
 		logx.WithContext(l.ctx).Errorf("failed to list users: %v", err)
 		return nil, err
 	}
-	if userResp == nil || userResp.BaseResp == nil || userResp.BaseResp.Code != svcErr.Success {
-		logx.WithContext(l.ctx).Errorf("failed to list users: %v", userResp.BaseResp.Message)
+	if uplineAgentResp == nil || uplineAgentResp.BaseResp == nil || uplineAgentResp.BaseResp.Code != svcErr.Success {
+		logx.WithContext(l.ctx).Errorf("failed to list users: %v", uplineAgentResp.BaseResp.Message)
 		return nil, err
 	}
-	if userResp.UserList == nil {
+	if uplineAgentResp.UserList == nil {
 		return nil, errors.New("userResp.UserList is nil")
 	}
-	for _, user := range userResp.UserList {
-		if user == nil {
+	uplineAgentMap := lo.SliceToMap(uplineAgentResp.UserList, func(user *users.User) (int64, *users.User) {
+		return user.Id, user
+	})
+
+	for _, user := range userList {
+		if user == nil || targetLevelAgentMap[user.Id] != nil {
 			continue
 		}
-		if slices.Contains(targetLevelAgentIds, user.Id) {
-			targetLevelAgentList[user.Id] = user
+		if v, ok := targetLevelUserIdMap[user.Id]; ok && v != 0 {
+			if uplineAgentMap[v] == nil {
+				continue
+			}
+			targetLevelAgentMap[user.Id] = uplineAgentMap[v]
 		}
 	}
 
-	return targetLevelAgentList, nil
+	return targetLevelAgentMap, nil
 }
 
 // updateJobStatus 更新工单状态
@@ -699,6 +777,20 @@ func (l *logic) filterUsersAccountAndCashflow(defaultCurrency string, filter *us
 		}
 		if item.Currency == defaultCurrency {
 			(*userItemsMap)[item.UserId].Balance = item.Amount
+		}
+	}
+	for key, item := range *userItemsMap {
+		if item == nil {
+			delete((*userItemsMap), key)
+		}
+		if (*userItemsMap)[key].Balance == "" {
+			(*userItemsMap)[key].Balance = "0"
+		}
+		if (*userItemsMap)[key].DepositAmount == "" {
+			(*userItemsMap)[key].DepositAmount = "0"
+		}
+		if (*userItemsMap)[key].WithdrawAmount == "" {
+			(*userItemsMap)[key].WithdrawAmount = "0"
 		}
 	}
 	return nil
