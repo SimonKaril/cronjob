@@ -43,7 +43,7 @@ func (l *logic) ExecuteTransferFilterJobWorkflow(ctx workflow.Context, req *user
 		l.updateJobStatus(req.Filter.JobId, userGroup.TransferJobStatus_TransferJobSystemFailed, "failed to get job detail from rpc")
 		return nil
 	}
-	if job.BaseResp == nil || job.BaseResp.Code != 0 {
+	if job.BaseResp == nil || job.BaseResp.Code != svcErr.Success {
 		logx.WithContext(l.ctx).Errorf("failed to get job detail from rpc: %v", job.BaseResp.Message)
 		l.updateJobStatus(req.Filter.JobId, userGroup.TransferJobStatus_TransferJobSystemFailed, "failed to get job detail from rpc")
 		return nil
@@ -221,7 +221,7 @@ func (l *logic) filterMemberListByBase(filter *userGroup.TransferFilter) (map[in
 		logx.WithContext(l.ctx).Errorf("failed to list all members: %v", err)
 		return nil, err
 	}
-	if memberResp == nil || memberResp.BaseResp == nil || memberResp.BaseResp.Code != 0 {
+	if memberResp == nil || memberResp.BaseResp == nil || memberResp.BaseResp.Code != svcErr.Success {
 		logx.WithContext(l.ctx).Errorf("failed to list all members: %v", memberResp.BaseResp.Message)
 		return nil, err
 	}
@@ -272,7 +272,7 @@ func (l *logic) filterAgentListByBase(filter *userGroup.TransferFilter) (map[int
 		logx.WithContext(l.ctx).Errorf("failed to list all agents: %v", err)
 		return nil, err
 	}
-	if agentResp == nil || agentResp.BaseResp == nil || agentResp.BaseResp.Code != 0 {
+	if agentResp == nil || agentResp.BaseResp == nil || agentResp.BaseResp.Code != svcErr.Success {
 		logx.WithContext(l.ctx).Errorf("failed to list all agents: %v", agentResp.BaseResp.Message)
 		return nil, err
 	}
@@ -316,7 +316,7 @@ func (l *logic) filterRiskLevel(filter *userGroup.TransferFilter, userItemsMap *
 		logx.WithContext(l.ctx).Errorf("failed to list user with extra: %v", err)
 		return err
 	}
-	if userExtraResp == nil || userExtraResp.BaseResp == nil || userExtraResp.BaseResp.Code != 0 {
+	if userExtraResp == nil || userExtraResp.BaseResp == nil || userExtraResp.BaseResp.Code != svcErr.Success {
 		logx.WithContext(l.ctx).Errorf("failed to list user with extra: %v", userExtraResp.BaseResp.Message)
 		return err
 	}
@@ -456,7 +456,7 @@ func (l *logic) updateAgentAndCompany(job *userGroup.TransferFilter, userItemsMa
 		logx.WithContext(l.ctx).Errorf("failed to get company details: %v", err)
 		return nil, err
 	}
-	if companyDetail == nil || companyDetail.BaseResp == nil || companyDetail.BaseResp.Code != 0 {
+	if companyDetail == nil || companyDetail.BaseResp == nil || companyDetail.BaseResp.Code != svcErr.Success {
 		logx.WithContext(l.ctx).Errorf("failed to get company details: %v", companyDetail.BaseResp.Message)
 		return nil, errors.New(companyDetail.BaseResp.Message)
 	}
@@ -471,7 +471,7 @@ func (l *logic) updateAgentAndCompany(job *userGroup.TransferFilter, userItemsMa
 		logx.WithContext(l.ctx).Errorf("failed to list agents: %v", err)
 		return nil, err
 	}
-	if agentsResp == nil || agentsResp.BaseResp == nil || agentsResp.BaseResp.Code != 0 {
+	if agentsResp == nil || agentsResp.BaseResp == nil || agentsResp.BaseResp.Code != svcErr.Success {
 		logx.WithContext(l.ctx).Errorf("failed to list agents: %v", agentsResp.BaseResp.Message)
 		return nil, errors.New(agentsResp.BaseResp.Message)
 	}
@@ -544,7 +544,7 @@ func (l *logic) getUplineAgent(userList []*users.User, agentLevel int32) (map[in
 		logx.WithContext(l.ctx).Errorf("failed to list users: %v", err)
 		return nil, err
 	}
-	if userResp == nil || userResp.BaseResp == nil || userResp.BaseResp.Code != 0 {
+	if userResp == nil || userResp.BaseResp == nil || userResp.BaseResp.Code != svcErr.Success {
 		logx.WithContext(l.ctx).Errorf("failed to list users: %v", userResp.BaseResp.Message)
 		return nil, err
 	}
