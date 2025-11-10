@@ -203,3 +203,17 @@ func (r *RpcClient) BankTypeRpcClient() userGroup.BankTypeClient {
 	}
 	return userGroup.NewBankTypeClient(r.userGroupCli.Conn())
 }
+
+func (r *RpcClient) UserVnCreditRpcClient() users.VnCreditClient {
+	r.userMtx.Lock()
+	defer r.userMtx.Unlock()
+	if r.userCli == nil {
+		cli, err := zrpc.NewClient(r.userCfg)
+		if err != nil {
+			logx.Errorf("init user rpc client err(%+v)", err)
+		} else {
+			r.userCli = cli
+		}
+	}
+	return users.NewVnCreditClient(r.userCli.Conn())
+}
