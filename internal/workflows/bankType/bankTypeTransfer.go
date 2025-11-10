@@ -153,7 +153,7 @@ func (l *logic) filterMember(req *userGroup.TransferJob) error {
 		total        int64
 		userItemsMap map[int64]*userGroup.TransferUserItem
 	)
-	page := &users.Pagination{Page: 1, PageSize: 1000}
+	page := &users.Pagination{Page: 1, PageSize: 200}
 	rollback := false
 	for {
 		userItemsMap, total, err = l.filterMemberListByBase(req.Filter, page)
@@ -403,7 +403,7 @@ func (l *logic) filterRiskLevel(filter *userGroup.TransferFilter, userItemsMap *
 	userIdList := lo.MapToSlice((*userItemsMap), func(id int64, item *userGroup.TransferUserItem) int64 {
 		return item.UserId
 	})
-	userExtraResp, err := l.svcCtx.RpcCli.UserRpcClient().ListUserWithExtra(l.ctx, &users.ListUserWithExtraRequest{UserId: userIdList})
+	userExtraResp, err := l.svcCtx.RpcCli.UserRpcClient().GetExtraInfoByUserId(l.ctx, &users.GetExtraInfoByUserIsdRequest{UserIds: userIdList})
 	if err != nil {
 		logx.WithContext(l.ctx).Errorf("failed to list user with extra: %v", err)
 		return err
@@ -413,30 +413,30 @@ func (l *logic) filterRiskLevel(filter *userGroup.TransferFilter, userItemsMap *
 		return err
 	}
 
-	usersMap := lo.SliceToMap(userExtraResp.UserList, func(user *users.UserWithExtra) (int64, *users.UserWithExtra) {
-		return user.User.Id, user
+	extraMap := lo.SliceToMap(userExtraResp.ExtraInfos, func(extra *users.MemberExtra) (int64, *users.MemberExtra) {
+		return extra.UserId, extra
 	})
 	for _, user := range *userItemsMap {
 		if user == nil {
 			continue
 		}
-		if v, ok := usersMap[user.UserId]; !ok || v == nil {
+		if v, ok := extraMap[user.UserId]; !ok || v == nil {
 			continue
 		}
 
-		(*userItemsMap)[user.UserId].RiskLevel = usersMap[user.UserId].MemberExtra.RiskLevel
+		(*userItemsMap)[user.UserId].RiskLevel = extraMap[user.UserId].RiskLevel
 
-		if len(filter.RiskLevels) == 0 {
+		if len(filter.RiskLevels) == 0 || (*userItemsMap)[user.UserId].RiskLevel == "" {
 			continue
 		}
 		riskLevel, err := strconv.ParseInt(user.RiskLevel, 10, 32)
 		if err != nil {
+			delete((*userItemsMap), user.UserId)
 			logx.WithContext(l.ctx).Errorf("failed to parse risk level: %v", err)
-			return err
+			continue
 		}
 		if !slices.Contains(filter.RiskLevels, int32(riskLevel)) {
 			delete((*userItemsMap), user.UserId)
-			continue
 		}
 	}
 	return nil
