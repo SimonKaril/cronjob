@@ -76,7 +76,7 @@ func (l *vipLogic) VipLevelChange(ctx workflow.Context, timezone string) error {
 			continue
 		}
 		cctx := workflow.WithChildOptions(ctx, workflow.ChildWorkflowOptions{
-			WorkflowID: fmt.Sprintf("%s-%v-%d", "viplevelchange", l.now, company.Company.User.Id),
+			WorkflowID: fmt.Sprintf("%s-%v-%d", "viplevelchange", l.now.UnixMilli(), company.Company.User.Id),
 			TaskQueue:  SingleCompanyCashbackDistributionWorkflowQueue,
 		})
 		futures[index] = workflow.ExecuteChildWorkflow(cctx, l.SingleCompanyVipLevelChange, company.Company, vipLevelWithConfigs.VipLevelWithConfigs)

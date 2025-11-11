@@ -84,7 +84,7 @@ func (l *vipLogic) VipPromotionBonus(ctx workflow.Context) error {
 		}
 		// 启动子工作流
 		cctx := workflow.WithChildOptions(ctx, workflow.ChildWorkflowOptions{
-			WorkflowID:            fmt.Sprintf("vip_promotion_bonus_workflow_%v_%d", l.now, company.Company.User.Id),
+			WorkflowID:            fmt.Sprintf("vip_promotion_bonus_workflow_%v_%d", l.now.UnixMilli(), company.Company.User.Id),
 			TaskQueue:             SingleCompanyPromotionBonusWorkflowQueue,
 			WorkflowIDReusePolicy: enums.WORKFLOW_ID_REUSE_POLICY_ALLOW_DUPLICATE_FAILED_ONLY,
 		})
@@ -242,6 +242,7 @@ func (l *vipLogic) BonusDistribution(reward *userGroup.VipReward, userCurrency, 
 		return true, err
 	}
 	logx.WithContext(l.ctx).Infof("SendBonusToKafka success: %v", award)
+	l.PromotionTransactionSync(l.ctx, mqMsg.PromotionType_VipCashback, award.CompanyId, award.AgentId, award.UserId, award.Currency, award.Amount)
 	return false, nil
 }
 
