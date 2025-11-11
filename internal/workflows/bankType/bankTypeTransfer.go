@@ -130,6 +130,7 @@ func (l *logic) ExcuteMemberFilterWorkflowChild(ctx workflow.Context, req *userG
 				logx.WithContext(l.ctx).Errorf("failed to rollback user items: %v", err)
 				return err
 			}
+			return nil
 		}
 		//TODO: 删除debug日志
 		logx.WithContext(l.ctx).Infof("filter job completed for job(%d) total user(%d)", req.Filter.JobId, len(userItemsMap))
@@ -202,12 +203,12 @@ func (l *logic) ExcuteMemberFilterWorkflowChild(ctx workflow.Context, req *userG
 		logx.WithContext(l.ctx).Infof("filter agent and company completed for job(%d) total user(%d)", req.Filter.JobId, len(userItemsMap))
 
 		// // 7. 填充用户账户和现金流信息
-		if err = workflow.ExecuteActivity(ctx, l.GetBalanceAndCashFlowActivity, companyResult.Company.DefaultCurrency, req.Filter, &userItemsMap).Get(ctx, &userItemsMap); err != nil {
-			jobStatus = userGroup.TransferJobStatus_TransferJobSystemFailed
-			jobMark = "failed to filter users account and cashflow"
-			rollback = true
-			return err
-		}
+		// if err = workflow.ExecuteActivity(ctx, l.GetBalanceAndCashFlowActivity, companyResult.Company.DefaultCurrency, req.Filter, &userItemsMap).Get(ctx, &userItemsMap); err != nil {
+		// 	jobStatus = userGroup.TransferJobStatus_TransferJobSystemFailed
+		// 	jobMark = "failed to filter users account and cashflow"
+		// 	rollback = true
+		// 	return err
+		// }
 		//TODO: 删除debug日志
 		logx.WithContext(l.ctx).Infof("filter users account and cashflow completed for job(%d) total user(%d)", req.Filter.JobId, len(userItemsMap))
 		// 8. 创建用户项记录
@@ -324,12 +325,12 @@ func (l *logic) ExcuteAgentFilterWorkflowChild(ctx workflow.Context, req *userGr
 	logx.WithContext(l.ctx).Infof("filter agent and company completed for job(%d) total user(%d)", req.Filter.JobId, len(userItemsMap))
 
 	// 7. 填充用户账户和现金流信息
-	if err = workflow.ExecuteActivity(ctx, l.GetBalanceAndCashFlowActivity, companyResult.Company.DefaultCurrency, req.Filter, &userItemsMap).Get(ctx, &userItemsMap); err != nil {
-		jobStatus = userGroup.TransferJobStatus_TransferJobSystemFailed
-		jobMark = "failed to filter users account and cashflow"
-		rollback = true
-		return err
-	}
+	// if err = workflow.ExecuteActivity(ctx, l.GetBalanceAndCashFlowActivity, companyResult.Company.DefaultCurrency, req.Filter, &userItemsMap).Get(ctx, &userItemsMap); err != nil {
+	// 	jobStatus = userGroup.TransferJobStatus_TransferJobSystemFailed
+	// 	jobMark = "failed to filter users account and cashflow"
+	// 	rollback = true
+	// 	return err
+	// }
 	//TODO: 删除debug日志
 	logx.WithContext(l.ctx).Infof("filter users account and cashflow completed for job(%d) total user(%d)", req.Filter.JobId, len(userItemsMap))
 	// 8. 创建用户项记录
