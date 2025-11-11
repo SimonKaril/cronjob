@@ -210,15 +210,16 @@ func (l *vipLogic) LevelRetentionActivity(ctx context.Context, vipConfigs []*use
 	}
 	logx.WithContext(l.ctx).Infof("Verifying maintainPeriod currTimeStamp(%d) startTimeStamp(%d) maintainPeriod(%d)", l.now, startTimeStamp, maintainPeriod)
 	// 如果保级周期已到，验证保级规则
-	if (l.now - startTimeStamp) >= maintainPeriod {
+	now := l.now.UnixMilli()
+	if (now - startTimeStamp) >= maintainPeriod {
 		vipMember := member.VipMember
-		vipMember.LevelMaintainAt = l.now
+		vipMember.LevelMaintainAt = now
 		maintainCashflow, _ := decimal.NewFromString(vipMember.PeriodCashFlow)
 		if maintainCashflow.LessThan(decimal.RequireFromString(vipLevelConfig.MaintainCashFlow)) {
 			logx.WithContext(l.ctx).Infof("Cronjob VipLevelChange member downgrade for member(%v)", member)
 			// 保级周期内流水不满足保级流水，降级
-			vipMember.LevelUpdatedAt = l.now
-			vipMember.DowngradeAt = l.now
+			vipMember.LevelUpdatedAt = now
+			vipMember.DowngradeAt = now
 			if member.CurrentLevel.Level == 1 {
 				// 如果从vip降级为普通会员，更改MemberExtra中IsVip的值
 				vipMember.CurrentLevelId = 0
@@ -251,8 +252,8 @@ func (l *vipLogic) LevelPromotionActivity(ctx context.Context, nextLevel *userGr
 	}
 	// 晋级
 	vipMember := member.VipMember
-	vipMember.LevelUpdatedAt = l.now
-	vipMember.LevelMaintainAt = l.now
+	vipMember.LevelUpdatedAt = l.now.UnixMilli()
+	vipMember.LevelMaintainAt = l.now.UnixMilli()
 	vipMember.PeriodCashFlow = decimal.Zero.String()
 	if vipMember.CurrentLevelId == 0 {
 		changeIsVip = true
