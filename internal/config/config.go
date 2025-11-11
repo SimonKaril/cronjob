@@ -22,6 +22,7 @@ type CronjobInterval struct {
 	UsersRebateCompanyTimeZoneHourClock       int
 	// 会员自动分类
 	BankTypeAutoClassifyInterval string
+
 	//会员余额快照
 	BalanceSnapshotCheckInterval            string
 	BalanceSnapshotCheckIntervalForTesting  string
