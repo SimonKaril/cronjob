@@ -141,7 +141,7 @@ func (l *logic) ExcuteMemberFilterWorkflowChild(ctx workflow.Context, req *userG
 		logx.WithContext(l.ctx).Errorf("failed to check job status: %v", err)
 		return err
 	}
-	if !jobFinal {
+	if jobFinal {
 		logx.WithContext(l.ctx).Infof("job(%d) is completed or canceled, skip filter job", req.Filter.JobId)
 		return nil
 	}
@@ -269,7 +269,7 @@ func (l *logic) ExcuteAgentFilterWorkflowChild(ctx workflow.Context, req *userGr
 		logx.WithContext(l.ctx).Errorf("failed to check job status: %v", err)
 		return err
 	}
-	if !jobFinal {
+	if jobFinal {
 		logx.WithContext(l.ctx).Infof("job(%d) is completed or canceled, skip filter job", req.Filter.JobId)
 		return nil
 	}
