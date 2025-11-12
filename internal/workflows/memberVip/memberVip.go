@@ -85,12 +85,12 @@ func (l *vipLogic) PromotionTransactionSync(ctx context.Context, promotionType m
 		UserType:      int8(users.UserType_UserTypeMember),
 		Currency:      currency,
 		Amount:        amount,
-		CreateTime:    l.now.String(),
+		CreateTime:    l.now.Format("2006-01-02 15:04:05"),
 	}
 	bytes, _ := json.Marshal(msg)
 	header := map[string]string{kafka.TraceIdKey: trace.GetTraceIdFromContext(ctx)}
 	go func() {
-		if err := l.svcCtx.Kafka.Publish(mqMsg.TopicPromotionTransaction, &broker.Message{
+		if _, _, err := l.svcCtx.Kafka.PublishRawJson(mqMsg.TopicPromotionTransaction, &broker.Message{
 			Header: header,
 			Body:   bytes,
 		}); err != nil {
