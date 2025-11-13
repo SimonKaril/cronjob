@@ -152,8 +152,8 @@ func (l *VnCreditResetBalanceLogic) VnCreditResetBalanceWorkflow(ctx workflow.Co
 		if weekday == 0 {
 			weekday = 7
 		}
-		if mode != service.ProMode {
-			// 非生产环境
+		if mode == service.TestMode || mode == service.DevMode {
+			// 测试环境 开发环境
 			future := workflow.ExecuteChildWorkflow(ctx, l.VnCreditResetBalanceChildWorkflowForCompany, companyInfo, weekday)
 			futures = append(futures, future)
 		} else {
