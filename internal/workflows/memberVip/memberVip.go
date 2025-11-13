@@ -76,7 +76,7 @@ func (l *vipLogic) nowTime(timezone string, now time.Time, workflowType string) 
 	return t
 }
 
-func (l *vipLogic) PromotionTransactionSync(ctx context.Context, promotionType mqMsg.PromotionType, companyId, agentId, userId int64, currency string, amount decimal.Decimal) {
+func (l *vipLogic) PromotionTransactionSync(promotionType mqMsg.PromotionType, companyId, agentId, userId int64, currency string, amount decimal.Decimal, loc *time.Location) {
 	msg := mqMsg.PromotionTransactionSync{
 		PromotionType: int8(promotionType),
 		CompanyId:     companyId,
@@ -85,16 +85,16 @@ func (l *vipLogic) PromotionTransactionSync(ctx context.Context, promotionType m
 		UserType:      int8(users.UserType_UserTypeMember),
 		Currency:      currency,
 		Amount:        amount,
-		CreateTime:    l.now.Format("2006-01-02 15:04:05"),
+		CreateTime:    l.now.In(loc).Format("2006-01-02 15:04:05"),
 	}
 	bytes, _ := json.Marshal(msg)
-	header := map[string]string{kafka.TraceIdKey: trace.GetTraceIdFromContext(ctx)}
+	header := map[string]string{kafka.TraceIdKey: trace.GetTraceIdFromContext(l.ctx)}
 	go func() {
 		if _, _, err := l.svcCtx.Kafka.PublishRawJson(mqMsg.TopicPromotionTransaction, &broker.Message{
 			Header: header,
 			Body:   bytes,
 		}); err != nil {
-			logx.WithContext(ctx).Errorf("logic.PromotionTransactionSync sends to kafka  error! msg(%+v) err(%+v)", msg, err)
+			logx.WithContext(l.ctx).Errorf("logic.PromotionTransactionSync sends to kafka  error! msg(%+v) err(%+v)", msg, err)
 		}
 	}()
 }
