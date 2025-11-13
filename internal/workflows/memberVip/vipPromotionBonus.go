@@ -136,7 +136,7 @@ func (l *vipLogic) SingleCompanyPromotionBonus(ctx workflow.Context, company *us
 			userCurrency = company.Company.User.DefaultCurrency
 		}
 		var rollback bool
-		err := workflow.ExecuteActivity(ctx, l.BonusDistribution, reward, userCurrency, rate[userCurrency]).Get(ctx, &rollback)
+		err := workflow.ExecuteActivity(ctx, l.BonusDistribution, reward, userCurrency, rate[userCurrency], company.Company.CompanyExtra.Timezone).Get(ctx, &rollback)
 		if err != nil && !rollback {
 			logger.Error("bonusDistribution failed for user", "userId", reward.UserId, "error", err)
 			return err
@@ -187,7 +187,7 @@ func (l *vipLogic) ListVipReward(company []int64) (map[int64][]*userGroup.VipRew
 }
 
 // 派发晋级彩金
-func (l *vipLogic) BonusDistribution(reward *userGroup.VipReward, userCurrency, rate string) (rollback bool, err error) {
+func (l *vipLogic) BonusDistribution(reward *userGroup.VipReward, userCurrency, rate, timezone string) (rollback bool, err error) {
 	logx.WithContext(l.ctx).Infof("VipPromotionBonus distributing vipReward(%v)", reward)
 	if rate == "" {
 		return false, nil
@@ -242,7 +242,8 @@ func (l *vipLogic) BonusDistribution(reward *userGroup.VipReward, userCurrency, 
 		return true, err
 	}
 	logx.WithContext(l.ctx).Infof("SendBonusToKafka success: %v", award)
-	l.PromotionTransactionSync(l.ctx, mqMsg.PromotionType_VipCashback, award.CompanyId, award.AgentId, award.UserId, award.Currency, award.Amount)
+	loc, _ := time.LoadLocation(timezone)
+	l.PromotionTransactionSync(mqMsg.PromotionType_VipPromotionBonus, award.CompanyId, award.AgentId, award.UserId, award.Currency, award.Amount, loc)
 	return false, nil
 }
 

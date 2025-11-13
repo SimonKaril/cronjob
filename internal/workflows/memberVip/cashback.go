@@ -113,6 +113,7 @@ type UnionCashbackRecord struct {
 	Currency  string
 	Amount    decimal.Decimal
 	RecordIds []int64
+	Timezone  string
 }
 
 // SingleCompanyCashbackDistribution workflow
@@ -166,6 +167,7 @@ func (l *vipLogic) SingleCompanyCashbackDistribution(ctx workflow.Context, compa
 				Currency:  userCurrency,
 				Amount:    amount,
 				RecordIds: []int64{cashback.Id},
+				Timezone:  company.Company.CompanyExtra.Timezone,
 			}
 		}
 	}
@@ -227,7 +229,8 @@ func (l *vipLogic) MemberCashbackDistribution(cashback *UnionCashbackRecord) (ro
 		logx.WithContext(l.ctx).Errorf("sendCashbackToKafka failed: %v", err)
 		return true, err
 	}
-	l.PromotionTransactionSync(l.ctx, mqMsg.PromotionType_VipCashback, cashback.CompanyId, cashback.AgentId, cashback.UserId, cashback.Currency, cashback.Amount)
+	loc, _ := time.LoadLocation(cashback.Timezone)
+	l.PromotionTransactionSync(mqMsg.PromotionType_VipCashback, cashback.CompanyId, cashback.AgentId, cashback.UserId, cashback.Currency, cashback.Amount, loc)
 
 	return false, nil
 }
