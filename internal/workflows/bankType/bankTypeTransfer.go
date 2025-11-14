@@ -80,11 +80,11 @@ func (l *logic) MemberBankTypeTransferExcute(req *userGroup.SaveTransferJobResul
 	})
 	if err != nil {
 		logx.WithContext(l.ctx).Errorf("failed to batch save member bank type transfer user item: err(%+v)", err)
-		return nil
+		return err
 	}
 	if resp.BaseResp.Code != svcErr.Success {
 		logx.WithContext(l.ctx).Errorf("failed to batch save member bank type transfer user item: %v", resp.BaseResp.Message)
-		return nil
+		return errors.New(resp.BaseResp.Message)
 	}
 	return nil
 }
@@ -109,113 +109,122 @@ func (l *logic) AgentBankTypeTransferExcute(req *userGroup.SaveTransferJobResult
 
 func (l *logic) ExcuteMemberFilterWorkflowChild(ctx workflow.Context, req *userGroup.TransferJob) error {
 	var (
-		err          error
-		rollback     bool
-		jobFinal     bool
-		jobStatus    userGroup.TransferJobStatus
-		jobMark      string
-		userItemsMap map[int64]*userGroup.TransferUserItem
+		err       error
+		rollback  bool
+		jobFinal  bool
+		jobStatus userGroup.TransferJobStatus
+		jobMark   string
 	)
 	rollback = false
-	userItemsMap = make(map[int64]*userGroup.TransferUserItem)
 	ctx = workflow.WithActivityOptions(ctx, temporal.DefaultActivityOptions())
+	logger := workflow.GetLogger(ctx)
+	logger.Info("ExcuteMemberFilterWorkflowChild start")
 
 	defer func() error {
 		if jobFinal {
+			logger.Info("ExcuteMemberFilterWorkflowChild job is final")
 			return nil
 		}
 		workflow.ExecuteActivity(ctx, l.UpdateJobStatusActivity, req.Filter.JobId, jobStatus, jobMark).Get(ctx, nil)
 		if rollback {
 			if err = workflow.ExecuteActivity(ctx, l.RollbackUserItemActivity, req.Filter.JobId).Get(ctx, nil); err != nil {
-				logx.WithContext(l.ctx).Errorf("failed to rollback user items: %v", err)
+				logger.Error("failed to rollback user items: ", err)
 				return err
 			}
+			logger.Info("ExcuteMemberFilterWorkflowChild rollback")
 			return nil
 		}
-		//TODO: 删除debug日志
-		logx.WithContext(l.ctx).Infof("filter job completed for job(%d) total user(%d)", req.Filter.JobId, len(userItemsMap))
+
 		workflow.ExecuteActivity(ctx, l.UpdateJobStatusActivity, req.Filter.JobId, userGroup.TransferJobStatus_TransferJobCompleted, "filter job completed").Get(ctx, nil)
+		logger.Info("ExcuteMemberFilterWorkflowChild end")
 		return nil
 	}()
 	// 1.检查工单状态
 	if err = workflow.ExecuteActivity(ctx, l.CheckTransferJobStatusActivity, req.Filter.JobId).Get(ctx, &jobFinal); err != nil {
-		logx.WithContext(l.ctx).Errorf("failed to check job status: %v", err)
+		logger.Error("failed to check job status: ", err)
 		return err
 	}
 	if jobFinal {
-		logx.WithContext(l.ctx).Infof("job(%d) is completed or canceled, skip filter job", req.Filter.JobId)
+		logger.Info("job(", req.Filter.JobId, ") is completed or canceled, skip filter job")
 		return nil
 	}
 
+	// 更新工单状态为处理中
+	if err = workflow.ExecuteActivity(ctx, l.UpdateJobStatusActivity, req.Filter.JobId, userGroup.TransferJobStatus_TransferJobProcessing, jobMark).Get(ctx, nil); err != nil {
+		jobStatus = userGroup.TransferJobStatus_TransferJobSystemFailed
+		jobMark = "failed to update job status"
+		logger.Error("failed to update job status: ", err)
+		return err
+	}
+
 	page := &users.Pagination{Page: 1, PageSize: 200}
-	list := struct {
-		Useritems map[int64]*userGroup.TransferUserItem
-		Total     int64
-	}{}
 	for {
-		if err = workflow.ExecuteActivity(ctx, l.FilterMemberByBaseActivity, req.Filter, page, &userItemsMap).Get(ctx, &list); err != nil {
-			logx.WithContext(l.ctx).Errorf("failed to filter user list: %v", err)
+		list := struct {
+			Useritems map[int64]*userGroup.TransferUserItem
+			Total     int64
+		}{}
+		if err = workflow.ExecuteActivity(ctx, l.FilterMemberByBaseActivity, req.Filter, page, &list.Useritems).Get(ctx, &list); err != nil {
+			logger.Error("failed to filter user list: ", err)
 			jobStatus = userGroup.TransferJobStatus_TransferJobSystemFailed
 			jobMark = "failed to filter user list"
 			rollback = true
 			break
 		}
-		userItemsMap = list.Useritems
-		if len(userItemsMap) == 0 {
+
+		if len(list.Useritems) == 0 {
+			jobStatus = userGroup.TransferJobStatus_TransferJobCompleted
 			jobMark = "no user to transfer"
-			logx.WithContext(l.ctx).Infof("no user to transfer")
+			logger.Info("no user to transfer")
 			break
 		}
-		logx.WithContext(l.ctx).Infof("filter user list completed for job(%d) items (%v)", req.Filter.JobId, userItemsMap)
+
 		// 2.根据risk_level筛选用户
-		if err = workflow.ExecuteActivity(ctx, l.FilterUserByRiskLevelActivity, req.Filter, &userItemsMap).Get(ctx, &userItemsMap); err != nil {
+		if err = workflow.ExecuteActivity(ctx, l.FilterUserByRiskLevelActivity, req.Filter, &list.Useritems).Get(ctx, &list.Useritems); err != nil {
+			logger.Error("failed to filter user risk level: ", err)
 			jobStatus = userGroup.TransferJobStatus_TransferJobSystemFailed
 			jobMark = "failed to filter user risk level"
 			rollback = true
 			break
 		}
-		//TODO: 删除debug日志
-		logx.WithContext(l.ctx).Infof("filter risk level completed for job(%d) total user(%d)", req.Filter.JobId, len(userItemsMap))
 
 		// 3.根据bank_type筛选用户
-		if err = workflow.ExecuteActivity(ctx, l.FilterMemberBankTypeActivity, req.Filter, &userItemsMap).Get(ctx, &userItemsMap); err != nil {
+		if err = workflow.ExecuteActivity(ctx, l.FilterMemberBankTypeActivity, req.Filter, &list.Useritems).Get(ctx, &list.Useritems); err != nil {
+			logger.Error("failed to filter user bank type: ", err)
 			jobStatus = userGroup.TransferJobStatus_TransferJobSystemFailed
 			jobMark = "failed to filter user bank type"
 			rollback = true
 			return err
 		}
-		//TODO: 删除debug日志
-		logx.WithContext(l.ctx).Infof("filter bank type completed for job(%d) total user(%d)", req.Filter.JobId, len(userItemsMap))
 
 		// 6. 填充代理信息和公司信息
 		companyResult := struct {
 			Useritems map[int64]*userGroup.TransferUserItem
 			Company   *users.User
 		}{}
-		if err = workflow.ExecuteActivity(ctx, l.GetAgentAndCompanyActivity, req.Filter, &userItemsMap).Get(ctx, &companyResult); err != nil {
+		if err = workflow.ExecuteActivity(ctx, l.GetAgentAndCompanyActivity, req.Filter, &list.Useritems).Get(ctx, &companyResult); err != nil {
+			logger.Error("failed to filter agent and company: ", err)
 			jobStatus = userGroup.TransferJobStatus_TransferJobSystemFailed
 			jobMark = "failed to filter agent and company"
 			rollback = true
 			return err
 		}
-		userItemsMap = companyResult.Useritems
-		//TODO: 删除debug日志
-		logx.WithContext(l.ctx).Infof("filter agent and company completed for job(%d) total user(%d)", req.Filter.JobId, len(userItemsMap))
+		list.Useritems = companyResult.Useritems
 
 		// // 7. 填充用户账户和现金流信息
-		if err = workflow.ExecuteActivity(ctx, l.GetBalanceAndCashFlowActivity, companyResult.Company.DefaultCurrency, req.Filter, &userItemsMap).Get(ctx, &userItemsMap); err != nil {
+		if err = workflow.ExecuteActivity(ctx, l.GetBalanceAndCashFlowActivity, companyResult.Company.DefaultCurrency, req.Filter, &list.Useritems).Get(ctx, &list.Useritems); err != nil {
+			logger.Error("failed to filter users account and cashflow: ", err)
 			jobStatus = userGroup.TransferJobStatus_TransferJobSystemFailed
 			jobMark = "failed to filter users account and cashflow"
 			rollback = true
 			return err
 		}
-		//TODO: 删除debug日志
-		logx.WithContext(l.ctx).Infof("filter users account and cashflow completed for job(%d) total user(%d)", req.Filter.JobId, len(userItemsMap))
+
 		// 8. 创建用户项记录
-		userItems := lo.MapToSlice(userItemsMap, func(id int64, item *userGroup.TransferUserItem) *userGroup.TransferUserItem {
+		userItems := lo.MapToSlice(list.Useritems, func(id int64, item *userGroup.TransferUserItem) *userGroup.TransferUserItem {
 			return item
 		})
 		if err = workflow.ExecuteActivity(ctx, l.BatchCreateUserItemActivity, req.Filter.JobId, &userItems).Get(ctx, nil); err != nil {
+			logger.Error("failed to create user items: ", err)
 			jobStatus = userGroup.TransferJobStatus_TransferJobSystemFailed
 			jobMark = "failed to create user items"
 			rollback = true
@@ -224,10 +233,11 @@ func (l *logic) ExcuteMemberFilterWorkflowChild(ctx workflow.Context, req *userG
 
 		// 判断是否最后一页
 		start := int64((page.Page - 1) * page.PageSize)
-		if start+int64(len(userItemsMap)) >= list.Total {
+		if start+int64(len(list.Useritems)) >= list.Total {
 			// 已经处理完最后一页
 			break
 		}
+
 		page.Page++
 	}
 
@@ -246,6 +256,8 @@ func (l *logic) ExcuteAgentFilterWorkflowChild(ctx workflow.Context, req *userGr
 	rollback = false
 	userItemsMap = make(map[int64]*userGroup.TransferUserItem)
 	ctx = workflow.WithActivityOptions(ctx, temporal.DefaultActivityOptions())
+	logger := workflow.GetLogger(ctx)
+	logger.Info("ExcuteAgentFilterWorkflowChild start")
 	defer func() error {
 		if jobFinal {
 			return nil
@@ -253,61 +265,62 @@ func (l *logic) ExcuteAgentFilterWorkflowChild(ctx workflow.Context, req *userGr
 		workflow.ExecuteActivity(ctx, l.UpdateJobStatusActivity, req.Filter.JobId, jobStatus, jobMark).Get(ctx, nil)
 		if rollback {
 			if err = workflow.ExecuteActivity(ctx, l.RollbackUserItemActivity, req.Filter.JobId).Get(ctx, nil); err != nil {
-				logx.WithContext(l.ctx).Errorf("failed to rollback user items: %v", err)
+				logger.Error("failed to rollback user items: ", err)
 				return err
 			}
 		}
-		//TODO: 删除debug日志
-		logx.WithContext(l.ctx).Infof("filter job completed for job(%d) total user(%d)", req.Filter.JobId, len(userItemsMap))
+
 		if err = workflow.ExecuteActivity(ctx, l.UpdateJobStatusActivity, req.Filter.JobId, userGroup.TransferJobStatus_TransferJobCompleted, "filter job completed").Get(ctx, nil); err != nil {
-			logx.WithContext(l.ctx).Errorf("failed to update job status: %v", err)
+			logger.Error("failed to update job status: ", err)
 			return err
 		}
 		return nil
 	}()
 	// 1.检查工单状态
 	if err = workflow.ExecuteActivity(ctx, l.CheckTransferJobStatusActivity, req.Filter.JobId).Get(ctx, &jobFinal); err != nil {
-		logx.WithContext(l.ctx).Errorf("failed to check job status: %v", err)
+		logger.Error("failed to check job status: ", err)
 		return err
 	}
 	if jobFinal {
-		logx.WithContext(l.ctx).Infof("job(%d) is completed or canceled, skip filter job", req.Filter.JobId)
+		logger.Info("job(", req.Filter.JobId, ") is completed or canceled, skip filter job")
 		return nil
+	}
+	// 更新工单状态为处理中
+	if err = workflow.ExecuteActivity(ctx, l.UpdateJobStatusActivity, req.Filter.JobId, userGroup.TransferJobStatus_TransferJobProcessing, jobMark).Get(ctx, nil); err != nil {
+		logger.Error("failed to update job status: ", err)
+		return err
 	}
 
 	if err = workflow.ExecuteActivity(ctx, l.FilterAgentByBaseActivity, req.Filter, &userItemsMap).Get(ctx, &userItemsMap); err != nil {
-		logx.WithContext(l.ctx).Errorf("failed to filter user list: %v", err)
+		logger.Error("failed to filter user list: ", err)
 		jobStatus = userGroup.TransferJobStatus_TransferJobSystemFailed
 		jobMark = "failed to filter user list"
 		rollback = true
 		return err
 	}
-	logx.WithContext(l.ctx).Infof("filter user list completed for job(%d) items (%v)", req.Filter.JobId, userItemsMap)
 	if len(userItemsMap) == 0 {
 		jobMark = "no user to transfer"
-		logx.WithContext(l.ctx).Infof("no user to transfer")
+		logger.Info("no user to transfer")
 		return nil
 	}
-	logx.WithContext(l.ctx).Infof("filter user list completed for job(%d) items (%v)", req.Filter.JobId, userItemsMap)
+
 	// 2.根据risk_level筛选用户
 	if err = workflow.ExecuteActivity(ctx, l.FilterUserByRiskLevelActivity, req.Filter, &userItemsMap).Get(ctx, &userItemsMap); err != nil {
+		logger.Error("failed to filter user risk level: ", err)
 		jobStatus = userGroup.TransferJobStatus_TransferJobSystemFailed
 		jobMark = "failed to filter user risk level"
 		rollback = true
 		return err
 	}
-	//TODO: 删除debug日志
-	logx.WithContext(l.ctx).Infof("filter risk level completed for job(%d) total user(%d)", req.Filter.JobId, len(userItemsMap))
 
 	// 3.根据bank_type筛选用户
 	if err = workflow.ExecuteActivity(ctx, l.FilterAgentBankTypeActivity, req.Filter, &userItemsMap).Get(ctx, &userItemsMap); err != nil {
+		logger.Error("failed to filter user bank type: ", err)
 		jobStatus = userGroup.TransferJobStatus_TransferJobSystemFailed
 		jobMark = "failed to filter user bank type"
 		rollback = true
 		return err
 	}
-	//TODO: 删除debug日志
-	logx.WithContext(l.ctx).Infof("filter bank type completed for job(%d) total user(%d)", req.Filter.JobId, len(userItemsMap))
 
 	// 6. 填充代理信息和公司信息
 	companyResult := struct {
@@ -315,33 +328,34 @@ func (l *logic) ExcuteAgentFilterWorkflowChild(ctx workflow.Context, req *userGr
 		Company   *users.User
 	}{}
 	if err = workflow.ExecuteActivity(ctx, l.GetAgentAndCompanyActivity, req.Filter, &userItemsMap).Get(ctx, &companyResult); err != nil {
+		logger.Error("failed to filter agent and company: ", err)
 		jobStatus = userGroup.TransferJobStatus_TransferJobSystemFailed
 		jobMark = "failed to filter agent and company"
 		rollback = true
 		return err
 	}
 	userItemsMap = companyResult.Useritems
-	//TODO: 删除debug日志
-	logx.WithContext(l.ctx).Infof("filter agent and company completed for job(%d) total user(%d)", req.Filter.JobId, len(userItemsMap))
 
 	// 7. 填充用户账户和现金流信息
-	// if err = workflow.ExecuteActivity(ctx, l.GetBalanceAndCashFlowActivity, companyResult.Company.DefaultCurrency, req.Filter, &userItemsMap).Get(ctx, &userItemsMap); err != nil {
-	// 	jobStatus = userGroup.TransferJobStatus_TransferJobSystemFailed
-	// 	jobMark = "failed to filter users account and cashflow"
-	// 	rollback = true
-	// 	return err
-	// }
-	//TODO: 删除debug日志
-	logx.WithContext(l.ctx).Infof("filter users account and cashflow completed for job(%d) total user(%d)", req.Filter.JobId, len(userItemsMap))
+	if err = workflow.ExecuteActivity(ctx, l.GetBalanceAndCashFlowActivity, companyResult.Company.DefaultCurrency, req.Filter, &userItemsMap).Get(ctx, &userItemsMap); err != nil {
+		logger.Error("failed to filter users account and cashflow: ", err)
+		jobStatus = userGroup.TransferJobStatus_TransferJobSystemFailed
+		jobMark = "failed to filter users account and cashflow"
+		rollback = true
+		return err
+	}
+
 	// 8. 创建用户项记录
 	userItems := lo.MapToSlice(userItemsMap, func(id int64, item *userGroup.TransferUserItem) *userGroup.TransferUserItem {
 		return item
 	})
 	if err = workflow.ExecuteActivity(ctx, l.BatchCreateUserItemActivity, req.Filter.JobId, &userItems).Get(ctx, nil); err != nil {
+		logger.Error("failed to create user items: ", err)
 		jobStatus = userGroup.TransferJobStatus_TransferJobSystemFailed
 		jobMark = "failed to create user items"
 		rollback = true
 		return err
 	}
-	return err
+	logger.Info("ExcuteAgentFilterWorkflowChild end")
+	return nil
 }
