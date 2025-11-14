@@ -433,11 +433,9 @@ func (l *logic) GetTransferJobActivity(ctx context.Context, jobId int64) (*userG
 func (l *logic) CheckTransferJobStatusActivity(ctx context.Context, jobId int64) (bool, error) {
 	job, err := l.svcCtx.RpcCli.BankTypeRpcClient().GetTransferJobDetail(l.ctx, &userGroup.GetTransferJobDetailRequest{JobId: jobId})
 	if err != nil {
-		logx.WithContext(l.ctx).Errorf("failed to get job detail from rpc: %v", err)
 		return true, err
 	}
 	if job.BaseResp.Code != svcErr.Success {
-		logx.WithContext(l.ctx).Errorf("failed to get job detail from rpc: %v", job.BaseResp.Message)
 		return true, errors.New(job.BaseResp.Message)
 	}
 	if job.Job != nil {
@@ -450,7 +448,7 @@ func (l *logic) CheckTransferJobStatusActivity(ctx context.Context, jobId int64)
 }
 
 // 过滤会员通过基础条件
-func (l *logic) FilterMemberByBaseActivity(ctx context.Context, filter *userGroup.TransferFilter, page *users.Pagination, userItemsMap *map[int64]*userGroup.TransferUserItem) (struct {
+func (l *logic) FilterMemberByBaseActivity(ctx context.Context, filter *userGroup.TransferFilter, page *users.Pagination) (struct {
 	Useritems map[int64]*userGroup.TransferUserItem
 	Total     int64
 }, error) {
@@ -458,10 +456,9 @@ func (l *logic) FilterMemberByBaseActivity(ctx context.Context, filter *userGrou
 		Useritems map[int64]*userGroup.TransferUserItem
 		Total     int64
 	}{
-		Useritems: *userItemsMap,
+		Useritems: make(map[int64]*userGroup.TransferUserItem),
 	}
 	if filter == nil {
-		logx.WithContext(l.ctx).Errorf("failed to filter member list by base: filter is nil")
 		return result, errors.New("filter is nil")
 	}
 
@@ -480,13 +477,10 @@ func (l *logic) FilterMemberByBaseActivity(ctx context.Context, filter *userGrou
 		req.LastLoginTime = *filter.LastLoginBeforeTime
 	}
 	memberResp, err := l.svcCtx.RpcCli.UserRpcClient().ListAllMember(l.ctx, req)
-
 	if err != nil {
-		logx.WithContext(l.ctx).Errorf("failed to list all members: %v", err)
 		return result, err
 	}
 	if memberResp == nil || memberResp.BaseResp.Code != svcErr.Success {
-		logx.WithContext(l.ctx).Errorf("failed to list all members: %v", memberResp.BaseResp.Message)
 		return result, errors.New(memberResp.BaseResp.Message)
 	}
 	if len(memberResp.Members) == 0 {
@@ -497,7 +491,7 @@ func (l *logic) FilterMemberByBaseActivity(ctx context.Context, filter *userGrou
 		if member == nil {
 			continue
 		}
-		(*userItemsMap)[member.User.Id] = &userGroup.TransferUserItem{
+		result.Useritems[member.User.Id] = &userGroup.TransferUserItem{
 			JobId:        filter.JobId,
 			UserId:       member.User.Id,
 			AccountName:  member.User.Account,
@@ -508,7 +502,6 @@ func (l *logic) FilterMemberByBaseActivity(ctx context.Context, filter *userGrou
 			CompanyId:    filter.CompanyId,
 		}
 	}
-	result.Useritems = *userItemsMap
 	result.Total = memberResp.Pagination.Total
 	return result, nil
 }
@@ -533,13 +526,10 @@ func (l *logic) FilterAgentByBaseActivity(ctx context.Context, filter *userGroup
 		req.LastLoginTime = *filter.LastLoginBeforeTime
 	}
 	agentResp, err := l.svcCtx.RpcCli.UserRpcClient().ListAllAgent(l.ctx, req)
-
 	if err != nil {
-		logx.WithContext(l.ctx).Errorf("failed to list all agents: %v", err)
 		return nil, err
 	}
 	if agentResp == nil || agentResp.BaseResp.Code != svcErr.Success {
-		logx.WithContext(l.ctx).Errorf("failed to list all agents: %v", agentResp.BaseResp.Message)
 		return nil, errors.New(agentResp.BaseResp.Message)
 	}
 	if len(agentResp.Agents) == 0 {
@@ -580,11 +570,9 @@ func (l *logic) FilterUserByRiskLevelActivity(ctx context.Context, filter *userG
 	})
 	userExtraResp, err := l.svcCtx.RpcCli.UserRpcClient().GetExtraInfoByUserId(l.ctx, &users.GetExtraInfoByUserIsdRequest{UserIds: userIdList})
 	if err != nil {
-		logx.WithContext(l.ctx).Errorf("failed to list user with extra: %v", err)
 		return nil, err
 	}
 	if userExtraResp == nil || userExtraResp.BaseResp.Code != svcErr.Success {
-		logx.WithContext(l.ctx).Errorf("failed to list user with extra: %v", userExtraResp.BaseResp.Message)
 		return nil, errors.New(userExtraResp.BaseResp.Message)
 	}
 
@@ -632,7 +620,6 @@ func (l *logic) FilterMemberBankTypeActivity(ctx context.Context, filter *userGr
 	})
 	memberBankTypes, err := l.svcCtx.RpcCli.BankTypeRpcClient().ListMemberBankType(l.ctx, &userGroup.ListMemberBankTypeRequest{CompanyId: filter.CompanyId, UserIds: userIdList})
 	if err != nil {
-		logx.WithContext(l.ctx).Errorf("failed to query member bank types for job %d: %v", filter.JobId, err)
 		return nil, err
 	}
 
@@ -676,7 +663,6 @@ func (l *logic) FilterAgentBankTypeActivity(ctx context.Context, filter *userGro
 	})
 	agentBankTypes, err := l.svcCtx.RpcCli.BankTypeRpcClient().ListAgentBankType(l.ctx, &userGroup.ListAgentBankTypeRequest{CompanyId: filter.CompanyId, UserIds: userIdList})
 	if err != nil {
-		logx.WithContext(l.ctx).Errorf("failed to query agent bank types for job %d: %v", filter.JobId, err)
 		return nil, err
 	}
 
@@ -727,46 +713,38 @@ func (l *logic) GetAgentAndCompanyActivity(ctx context.Context, job *userGroup.T
 	agentIdList := lo.MapToSlice((*userItemsMap), func(id int64, item *userGroup.TransferUserItem) int64 {
 		return item.AgentId
 	})
+	if len(agentIdList) > 0 {
+		agentIdList = base.Unique(agentIdList)
+	}
 
 	// 获取公司信息
 	companyDetail, err := l.svcCtx.RpcCli.UserRpcClient().GetUserInfoByUserId(l.ctx, &users.GetUserInfoByUserIdRequest{UserId: job.CompanyId})
 	if err != nil {
-		logx.WithContext(l.ctx).Errorf("failed to get company details: %v", err)
 		return result, err
 	}
 	if companyDetail == nil || companyDetail.BaseResp.Code != svcErr.Success {
-		logx.WithContext(l.ctx).Errorf("failed to get company details: %v", companyDetail.BaseResp.Message)
 		return result, errors.New(companyDetail.BaseResp.Message)
 	}
 	if companyDetail.User == nil {
-		logx.WithContext(l.ctx).Errorf("failed to get company details: companyDetail.User is nil")
 		return result, errors.New("companyDetail.User is nil")
 	}
 
 	// 获取代理信息
 	agentsResp, err := l.svcCtx.RpcCli.UserRpcClient().ListUser(l.ctx, &users.ListUserRequest{UserId: agentIdList})
 	if err != nil {
-		logx.WithContext(l.ctx).Errorf("failed to list agents: %v", err)
 		return result, err
 	}
 	if agentsResp == nil || agentsResp.BaseResp.Code != svcErr.Success {
-		logx.WithContext(l.ctx).Errorf("failed to list agents: %v", agentsResp.BaseResp.Message)
 		return result, errors.New(agentsResp.BaseResp.Message)
 	}
-	if agentsResp.UserList == nil {
-		logx.WithContext(l.ctx).Errorf("failed to list agents: agentsResp.UserList is nil")
+	if len(agentsResp.UserList) == 0 {
 		return result, errors.New("agentsResp.UserList is nil")
 	}
 
 	// 获取一级代理信息
 	agentLevelOnes, err := l.getUplineAgent(agentsResp.UserList, int32(users.AgentLevel_AgentLevelOne))
 	if err != nil {
-		logx.WithContext(l.ctx).Errorf("failed to get agent level ones: %v", err)
 		return result, err
-	}
-	if agentLevelOnes == nil {
-		logx.WithContext(l.ctx).Errorf("failed to get agent level ones: agentLevelOnes is nil")
-		return result, nil
 	}
 
 	agentsMap := lo.SliceToMap(agentsResp.UserList, func(agent *users.User) (int64, *users.User) {
@@ -779,13 +757,17 @@ func (l *logic) GetAgentAndCompanyActivity(ctx context.Context, job *userGroup.T
 		if v, ok := agentsMap[user.AgentId]; !ok || v == nil || (*userItemsMap)[user.UserId] == nil {
 			continue
 		}
+		(*userItemsMap)[user.UserId].AgentAccount = agentsMap[user.AgentId].Account
+		(*userItemsMap)[user.UserId].CompanyAccount = companyDetail.User.Account
+		(*userItemsMap)[user.UserId].CompanyName = companyDetail.User.NickName
+
+		if agentLevelOnes == nil {
+			continue
+		}
 		if v, ok := agentLevelOnes[user.AgentId]; ok && v != nil {
 			(*userItemsMap)[user.UserId].FirstAgentId = agentLevelOnes[user.AgentId].Id
 			(*userItemsMap)[user.UserId].FirstAgentAccount = agentLevelOnes[user.AgentId].Account
 		}
-		(*userItemsMap)[user.UserId].AgentAccount = agentsMap[user.AgentId].Account
-		(*userItemsMap)[user.UserId].CompanyAccount = companyDetail.User.Account
-		(*userItemsMap)[user.UserId].CompanyName = companyDetail.User.NickName
 	}
 	result.Company = companyDetail.User
 	result.Useritems = *userItemsMap
@@ -820,13 +802,12 @@ func (l *logic) getUplineAgent(userList []*users.User, agentLevel int32) (map[in
 	if len(targetLevelAgentIds) == 0 {
 		return nil, nil
 	}
+	targetLevelAgentIds = base.Unique(targetLevelAgentIds)
 	uplineAgentResp, err := l.svcCtx.RpcCli.UserRpcClient().ListUser(l.ctx, &users.ListUserRequest{UserId: targetLevelAgentIds})
 	if err != nil {
-		logx.WithContext(l.ctx).Errorf("failed to list users: %v", err)
 		return nil, err
 	}
 	if uplineAgentResp == nil || uplineAgentResp.BaseResp.Code != svcErr.Success {
-		logx.WithContext(l.ctx).Errorf("failed to list users: %v", uplineAgentResp.BaseResp.Message)
 		return nil, errors.New(uplineAgentResp.BaseResp.Message)
 	}
 	if len(uplineAgentResp.UserList) == 0 {
@@ -877,11 +858,9 @@ func (l *logic) GetBalanceAndCashFlowActivity(ctx context.Context, defaultCurren
 
 	depositResp, err := l.svcCtx.RpcCli.CashFlowRpcClient().SumAmountForDeposit(l.ctx, &cashFlow.SumAmountForDepositRequest{List: depositParam})
 	if err != nil {
-		logx.WithContext(l.ctx).Errorf("failed to sum amount for deposit: %v", err)
 		return nil, err
 	}
 	if depositResp.BaseResp.Code != svcErr.Success {
-		logx.WithContext(l.ctx).Errorf("failed to sum amount for deposit: %v", depositResp.BaseResp.Message)
 		return nil, errors.New(depositResp.BaseResp.Message)
 	}
 	for _, item := range depositResp.List {
@@ -895,12 +874,10 @@ func (l *logic) GetBalanceAndCashFlowActivity(ctx context.Context, defaultCurren
 		if filter.TotalDepositLt != nil && filter.TotalDepositGt != nil {
 			isGt, err := base.CompareStringNumbers(*filter.TotalDepositGt, item.Sum)
 			if err != nil {
-				logx.WithContext(l.ctx).Errorf("failed to compare string numbers: %v", err)
 				return nil, err
 			}
 			isLt, err := base.CompareStringNumbers(*filter.TotalDepositLt, item.Sum)
 			if err != nil {
-				logx.WithContext(l.ctx).Errorf("failed to compare string numbers: %v", err)
 				return nil, err
 			}
 			if isGt >= 0 || isLt <= 0 {
@@ -917,11 +894,9 @@ func (l *logic) GetBalanceAndCashFlowActivity(ctx context.Context, defaultCurren
 	})
 	withdrawalResp, err := l.svcCtx.RpcCli.CashFlowRpcClient().SumAmountForWithdraw(l.ctx, &cashFlow.SumAmountForWithdrawRequest{List: withdrawalParam})
 	if err != nil {
-		logx.WithContext(l.ctx).Errorf("failed to sum amount for withdrawal: %v", err)
 		return nil, err
 	}
 	if withdrawalResp.BaseResp.Code != svcErr.Success {
-		logx.WithContext(l.ctx).Errorf("failed to sum amount for withdrawal: %v", depositResp.BaseResp.Message)
 		return nil, errors.New(withdrawalResp.BaseResp.Message)
 	}
 	for _, item := range withdrawalResp.List {
@@ -938,11 +913,9 @@ func (l *logic) GetBalanceAndCashFlowActivity(ctx context.Context, defaultCurren
 		return item.UserId
 	})})
 	if err != nil {
-		logx.WithContext(l.ctx).Errorf("failed to list user credit wallet: %v", err)
 		return nil, err
 	}
 	if res.BaseResp.Code != svcErr.Success {
-		logx.WithContext(l.ctx).Errorf("failed to list user credit wallet: %v", res.BaseResp.Message)
 		return nil, errors.New(res.BaseResp.Message)
 	}
 	for _, item := range res.WalletList {
@@ -978,11 +951,9 @@ func (l *logic) BatchCreateUserItemActivity(ctx context.Context, jobId int64, us
 	}
 	resp, err := l.svcCtx.RpcCli.BankTypeRpcClient().BatchCreateBankTypeTransferUserItem(l.ctx, &userGroup.BatchCreateBankTypeTransferUserItemRequest{JobId: jobId, Items: *userItems})
 	if err != nil {
-		logx.WithContext(l.ctx).Errorf("failed to create user items: %v", err)
 		return err
 	}
 	if resp.BaseResp.Code != svcErr.Success {
-		logx.WithContext(l.ctx).Errorf("failed to create user items: %v", resp.BaseResp.Message)
 		return errors.New(resp.BaseResp.Message)
 	}
 
@@ -993,11 +964,9 @@ func (l *logic) BatchCreateUserItemActivity(ctx context.Context, jobId int64, us
 func (l *logic) RollbackUserItemActivity(ctx context.Context, jobId int64) error {
 	deleteResp, err := l.svcCtx.RpcCli.BankTypeRpcClient().DeleteBankTypeTransferUserItem(l.ctx, &userGroup.DeleteBankTypeTransferUserItemRequest{JobId: jobId})
 	if err != nil {
-		logx.WithContext(l.ctx).Errorf("failed to delete user items: %v", err)
 		return err
 	}
 	if deleteResp.BaseResp.Code != svcErr.Success {
-		logx.WithContext(l.ctx).Errorf("failed to delete user items: %v", deleteResp.BaseResp.Message)
 		return errors.New(deleteResp.BaseResp.Message)
 	}
 	return nil
@@ -1011,10 +980,8 @@ func (l *logic) UpdateJobStatusActivity(jobID int64, status userGroup.TransferJo
 		Remark: remark,
 	})
 	if err != nil {
-		logx.WithContext(l.ctx).Errorf("failed to update job status: %v", err)
 		return err
 	} else if res.BaseResp.Code != svcErr.Success {
-		logx.WithContext(l.ctx).Errorf("failed to update job status: %v", res.BaseResp.Message)
 		return errors.New(res.BaseResp.Message)
 	}
 	return nil

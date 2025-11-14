@@ -75,6 +75,12 @@ func ContainsInt32(arr []int32, target int32) bool {
 // 0: strA = strB
 // error: 任何一个字符串解析失败
 func CompareStringNumbers(strA string, strB string) (int, error) {
+	if strA == "" {
+		strA = "0"
+	}
+	if strB == "" {
+		strB = "0"
+	}
 	valA, err := decimal.NewFromString(strA)
 	if err != nil {
 		return 0, fmt.Errorf("parse string A ('%s') failed: %w", strA, err)
