@@ -243,7 +243,7 @@ func (l *vipLogic) BonusDistribution(reward *userGroup.VipReward, userCurrency, 
 	}
 	logx.WithContext(l.ctx).Infof("SendBonusToKafka success: %v", award)
 	loc, _ := time.LoadLocation(timezone)
-	l.PromotionTransactionSync(mqMsg.PromotionType_VipPromotionBonus, award.CompanyId, award.AgentId, award.UserId, award.Currency, award.Amount, loc)
+	l.PromotionTransactionSync(mqMsg.PromotionType_VipPromotionBonus, award.CompanyId, award.AgentId, award.UserId, award.Currency, award.OrderId, award.Amount, loc)
 	return false, nil
 }
 

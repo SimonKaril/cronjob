@@ -230,7 +230,7 @@ func (l *vipLogic) MemberCashbackDistribution(cashback *UnionCashbackRecord) (ro
 		return true, err
 	}
 	loc, _ := time.LoadLocation(cashback.Timezone)
-	l.PromotionTransactionSync(mqMsg.PromotionType_VipCashback, cashback.CompanyId, cashback.AgentId, cashback.UserId, cashback.Currency, cashback.Amount, loc)
+	l.PromotionTransactionSync(mqMsg.PromotionType_VipCashback, cashback.CompanyId, cashback.AgentId, cashback.UserId, cashback.Currency, merchantUniqueOrderId, cashback.Amount, loc)
 
 	return false, nil
 }
