@@ -5,7 +5,7 @@ go 1.23.0
 toolchain go1.23.6
 
 require (
-	git.168tzi.com/cash/common v1.1.177-0.20251114135917-742080497aad
+	git.168tzi.com/cash/common v1.1.177-0.20251117083714-667b1b09c211
 	github.com/google/uuid v1.6.0
 	github.com/jinzhu/now v1.1.5
 	github.com/pkg/errors v0.9.1
