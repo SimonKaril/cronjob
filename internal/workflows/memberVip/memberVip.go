@@ -76,7 +76,7 @@ func (l *vipLogic) nowTime(timezone string, now time.Time, workflowType string) 
 	return t
 }
 
-func (l *vipLogic) PromotionTransactionSync(promotionType mqMsg.PromotionType, companyId, agentId, userId int64, currency string, amount decimal.Decimal, loc *time.Location) {
+func (l *vipLogic) PromotionTransactionSync(promotionType mqMsg.PromotionType, companyId, agentId, userId int64, currency, transactionId string, amount decimal.Decimal, loc *time.Location) {
 	msg := mqMsg.PromotionTransactionSync{
 		PromotionType: int8(promotionType),
 		CompanyId:     companyId,
@@ -86,6 +86,7 @@ func (l *vipLogic) PromotionTransactionSync(promotionType mqMsg.PromotionType, c
 		Currency:      currency,
 		Amount:        amount,
 		CreateTime:    l.now.In(loc).Format("2006-01-02 15:04:05"),
+		TransactionID: transactionId,
 	}
 	bytes, _ := json.Marshal(msg)
 	header := map[string]string{kafka.TraceIdKey: trace.GetTraceIdFromContext(l.ctx)}
