@@ -579,6 +579,7 @@ func (l *logic) FilterUserByRiskLevelActivity(ctx context.Context, filter *userG
 	extraMap := lo.SliceToMap(userExtraResp.ExtraInfos, func(extra *users.MemberExtra) (int64, *users.MemberExtra) {
 		return extra.UserId, extra
 	})
+	fiskLevelNil := int32(0)
 	for _, user := range *userItemsMap {
 		if user == nil {
 			continue
@@ -589,7 +590,12 @@ func (l *logic) FilterUserByRiskLevelActivity(ctx context.Context, filter *userG
 
 		(*userItemsMap)[user.UserId].RiskLevel = extraMap[user.UserId].RiskLevel
 
-		if len(filter.RiskLevels) == 0 || (*userItemsMap)[user.UserId].RiskLevel == "" {
+		if len(filter.RiskLevels) == 0 {
+			continue
+		}
+
+		// 无风险条件过滤
+		if (*userItemsMap)[user.UserId].RiskLevel == "" && slices.Contains(filter.RiskLevels, fiskLevelNil) {
 			continue
 		}
 		riskLevel, err := strconv.ParseInt(user.RiskLevel, 10, 32)
