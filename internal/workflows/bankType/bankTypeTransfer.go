@@ -173,28 +173,31 @@ func (l *logic) ExcuteMemberFilterWorkflowChild(ctx workflow.Context, req *userG
 
 		if len(list.Useritems) == 0 {
 			jobStatus = userGroup.TransferJobStatus_TransferJobCompleted
-			jobMark = "no user to transfer"
 			logger.Info("no user to transfer")
 			break
 		}
 
 		// 2.根据risk_level筛选用户
-		if err = workflow.ExecuteActivity(ctx, l.FilterUserByRiskLevelActivity, req.Filter, &list.Useritems).Get(ctx, &list.Useritems); err != nil {
+		var userItemsMap map[int64]*userGroup.TransferUserItem
+		if err = workflow.ExecuteActivity(ctx, l.FilterUserByRiskLevelActivity, req.Filter, &list.Useritems).Get(ctx, &userItemsMap); err != nil {
 			logger.Error("failed to filter user risk level: ", err)
 			jobStatus = userGroup.TransferJobStatus_TransferJobSystemFailed
 			jobMark = "failed to filter user risk level"
 			rollback = true
 			break
 		}
+		list.Useritems = userItemsMap
 
 		// 3.根据bank_type筛选用户
-		if err = workflow.ExecuteActivity(ctx, l.FilterMemberBankTypeActivity, req.Filter, &list.Useritems).Get(ctx, &list.Useritems); err != nil {
+		userItemsMap = make(map[int64]*userGroup.TransferUserItem)
+		if err = workflow.ExecuteActivity(ctx, l.FilterMemberBankTypeActivity, req.Filter, &list.Useritems).Get(ctx, &userItemsMap); err != nil {
 			logger.Error("failed to filter user bank type: ", err)
 			jobStatus = userGroup.TransferJobStatus_TransferJobSystemFailed
 			jobMark = "failed to filter user bank type"
 			rollback = true
 			return err
 		}
+		list.Useritems = userItemsMap
 
 		// 6. 填充代理信息和公司信息
 		companyResult := struct {
@@ -211,13 +214,15 @@ func (l *logic) ExcuteMemberFilterWorkflowChild(ctx workflow.Context, req *userG
 		list.Useritems = companyResult.Useritems
 
 		// // 7. 填充用户账户和现金流信息
-		if err = workflow.ExecuteActivity(ctx, l.GetBalanceAndCashFlowActivity, companyResult.Company.DefaultCurrency, req.Filter, &list.Useritems).Get(ctx, &list.Useritems); err != nil {
+		userItemsMap = make(map[int64]*userGroup.TransferUserItem)
+		if err = workflow.ExecuteActivity(ctx, l.GetBalanceAndCashFlowActivity, companyResult.Company.DefaultCurrency, req.Filter, &list.Useritems).Get(ctx, &userItemsMap); err != nil {
 			logger.Error("failed to filter users account and cashflow: ", err)
 			jobStatus = userGroup.TransferJobStatus_TransferJobSystemFailed
 			jobMark = "failed to filter users account and cashflow"
 			rollback = true
 			return err
 		}
+		list.Useritems = userItemsMap
 
 		// 8. 创建用户项记录
 		userItems := lo.MapToSlice(list.Useritems, func(id int64, item *userGroup.TransferUserItem) *userGroup.TransferUserItem {

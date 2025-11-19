@@ -563,7 +563,7 @@ func (l *logic) FilterUserByRiskLevelActivity(ctx context.Context, filter *userG
 	}
 	if userItemsMap == nil || len(*userItemsMap) == 0 {
 		logx.WithContext(l.ctx).Errorf("failed to filter risk level: userItemsMap is nil")
-		return nil, nil
+		return *userItemsMap, nil
 	}
 	userIdList := lo.MapToSlice((*userItemsMap), func(id int64, item *userGroup.TransferUserItem) int64 {
 		return item.UserId
@@ -573,7 +573,7 @@ func (l *logic) FilterUserByRiskLevelActivity(ctx context.Context, filter *userG
 		return nil, err
 	}
 	if userExtraResp == nil || userExtraResp.BaseResp.Code != svcErr.Success {
-		return nil, errors.New(userExtraResp.BaseResp.Message)
+		return *userItemsMap, errors.New(userExtraResp.BaseResp.Message)
 	}
 
 	extraMap := lo.SliceToMap(userExtraResp.ExtraInfos, func(extra *users.MemberExtra) (int64, *users.MemberExtra) {
@@ -619,14 +619,14 @@ func (l *logic) FilterMemberBankTypeActivity(ctx context.Context, filter *userGr
 	}
 	if userItemsMap == nil || len(*userItemsMap) == 0 {
 		logx.WithContext(l.ctx).Errorf("failed to filter member bank type: userItemsMap is nil")
-		return nil, nil
+		return *userItemsMap, nil
 	}
 	userIdList := lo.MapToSlice((*userItemsMap), func(id int64, item *userGroup.TransferUserItem) int64 {
 		return item.UserId
 	})
 	memberBankTypes, err := l.svcCtx.RpcCli.BankTypeRpcClient().ListMemberBankType(l.ctx, &userGroup.ListMemberBankTypeRequest{CompanyId: filter.CompanyId, UserIds: userIdList})
 	if err != nil {
-		return nil, err
+		return *userItemsMap, err
 	}
 
 	// 过滤会员列表
@@ -662,7 +662,7 @@ func (l *logic) FilterAgentBankTypeActivity(ctx context.Context, filter *userGro
 	}
 	if userItemsMap == nil || len(*userItemsMap) == 0 {
 		logx.WithContext(l.ctx).Errorf("failed to filter agent bank type: userItemsMap is nil")
-		return nil, nil
+		return *userItemsMap, nil
 	}
 	userIdList := lo.MapToSlice((*userItemsMap), func(id int64, item *userGroup.TransferUserItem) int64 {
 		return item.UserId
@@ -846,7 +846,7 @@ func (l *logic) GetBalanceAndCashFlowActivity(ctx context.Context, defaultCurren
 	}
 	if userItemsMap == nil || len(*userItemsMap) == 0 {
 		logx.WithContext(l.ctx).Errorf("failed to filter users account and cashflow: userItemsMap is nil")
-		return nil, nil
+		return *userItemsMap, nil
 	}
 	depositParam := lo.MapToSlice(*userItemsMap, func(id int64, item *userGroup.TransferUserItem) *cashFlow.SumAmountForDepositParam {
 		result := &cashFlow.SumAmountForDepositParam{
