@@ -223,6 +223,7 @@ func (l *logic) ExcuteMemberFilterWorkflowChild(ctx workflow.Context, req *userG
 			return err
 		}
 		list.Useritems = userItemsMap
+		logger.Info("banktype-transfer-filter--------- req", req, " items", list.Useritems)
 
 		// 8. 创建用户项记录
 		userItems := lo.MapToSlice(list.Useritems, func(id int64, item *userGroup.TransferUserItem) *userGroup.TransferUserItem {
