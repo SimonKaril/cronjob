@@ -86,7 +86,7 @@ func (l *vipLogic) CashbackDistribution(ctx workflow.Context, timezone string) e
 			continue
 		}
 		cctx := workflow.WithChildOptions(ctx, workflow.ChildWorkflowOptions{
-			WorkflowID: fmt.Sprintf("%s-%v-%d", "cashback", l.now, company.Company.User.Id),
+			WorkflowID: fmt.Sprintf("%s-%v-%d", "cashback", l.now.UnixMilli(), company.Company.User.Id),
 			TaskQueue:  SingleCompanyCashbackDistributionWorkflowQueue,
 		})
 		futures[i] = workflow.ExecuteChildWorkflow(cctx, l.SingleCompanyCashbackDistribution, company, cashbacks)
@@ -108,11 +108,13 @@ func (l *vipLogic) CashbackDistribution(ctx workflow.Context, timezone string) e
 type UnionCashbackRecord struct {
 	UserId    int64
 	CompanyId int64
+	AgentId   int64
 	CreatorId int64
 	OrderId   string
 	Currency  string
 	Amount    decimal.Decimal
 	RecordIds []int64
+	Timezone  string
 }
 
 // SingleCompanyCashbackDistribution workflow
@@ -160,10 +162,13 @@ func (l *vipLogic) SingleCompanyCashbackDistribution(ctx workflow.Context, compa
 		} else {
 			cashbackToDistribute[cashback.UserId] = &UnionCashbackRecord{
 				UserId:    cashback.UserId,
+				CompanyId: cashback.CompanyId,
+				AgentId:   cashback.AgentId,
 				CreatorId: cashback.CompanyId,
 				Currency:  userCurrency,
 				Amount:    amount,
 				RecordIds: []int64{cashback.Id},
+				Timezone:  company.Company.CompanyExtra.Timezone,
 			}
 		}
 	}
@@ -193,7 +198,7 @@ func (l *vipLogic) MemberCashbackDistribution(cashback *UnionCashbackRecord) (ro
 	updateReq := userGroup.UpdateCashbackRecordRequest{
 		Id:             cashback.RecordIds,
 		DispatchStatus: 1,
-		DispatchTime:   l.now,
+		DispatchTime:   l.now.UnixMilli(),
 	}
 	updateResp, err := l.svcCtx.RpcCli.MemberVipRpcClient().UpdateCashbackRecord(l.ctx, &updateReq)
 	if err != nil {
@@ -225,6 +230,8 @@ func (l *vipLogic) MemberCashbackDistribution(cashback *UnionCashbackRecord) (ro
 		logx.WithContext(l.ctx).Errorf("sendCashbackToKafka failed: %v", err)
 		return true, err
 	}
+	loc, _ := time.LoadLocation(cashback.Timezone)
+	l.PromotionTransactionSync(mqMsg.PromotionType_VipCashback, cashback.CompanyId, cashback.AgentId, cashback.UserId, cashback.Currency, merchantUniqueOrderId, cashback.Amount, loc)
 
 	return false, nil
 }
@@ -250,7 +257,7 @@ func (l *vipLogic) CashbackRollback(ids []int64, failReason string) error {
 
 // 获取未派发的返现记录
 func (l *vipLogic) ListCashbackRecord(company []int64) (map[int64][]*userGroup.CashbackRecord, error) {
-	endTimestamp := l.now - time.Duration(time.Hour*8).Milliseconds() // 生产环境只获取当天零点之前的返现纪录
+	endTimestamp := l.now.UnixMilli() - time.Duration(time.Hour*8).Milliseconds() // 生产环境只获取当天零点之前的返现纪录
 	if l.svcCtx.Config.Mode == service.DevMode || l.svcCtx.Config.Mode == service.TestMode {
 		endTimestamp = 0
 	}
