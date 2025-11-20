@@ -892,6 +892,10 @@ func (l *logic) GetBalanceAndCashFlowActivity(ctx context.Context, defaultCurren
 		}
 	}
 
+	if len(*userItemsMap) == 0 {
+		return *userItemsMap, nil
+	}
+
 	withdrawalParam := lo.MapToSlice(*userItemsMap, func(id int64, item *userGroup.TransferUserItem) *cashFlow.SumAmountForWithdrawParam {
 		return &cashFlow.SumAmountForWithdrawParam{
 			Currency: defaultCurrency,
@@ -913,6 +917,10 @@ func (l *logic) GetBalanceAndCashFlowActivity(ctx context.Context, defaultCurren
 			continue
 		}
 		(*userItemsMap)[item.Param.UserId].WithdrawAmount = item.Sum
+	}
+
+	if len(*userItemsMap) == 0 {
+		return *userItemsMap, nil
 	}
 
 	res, err := l.svcCtx.RpcCli.FinanceRpcClient().BatchListUserCreditWallet(l.ctx, &finance.BatchListUserCreditWalletRequest{Currency: defaultCurrency, UserIdList: lo.MapToSlice(*userItemsMap, func(id int64, item *userGroup.TransferUserItem) int64 {
