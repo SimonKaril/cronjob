@@ -311,22 +311,26 @@ func (l *logic) ExcuteAgentFilterWorkflowChild(ctx workflow.Context, req *userGr
 	}
 
 	// 2.根据risk_level筛选用户
-	if err = workflow.ExecuteActivity(ctx, l.FilterUserByRiskLevelActivity, req.Filter, &userItemsMap).Get(ctx, &userItemsMap); err != nil {
+	var userTempItemsMap map[int64]*userGroup.TransferUserItem
+	if err = workflow.ExecuteActivity(ctx, l.FilterUserByRiskLevelActivity, req.Filter, &userItemsMap).Get(ctx, &userTempItemsMap); err != nil {
 		logger.Error("failed to filter user risk level: ", err)
 		jobStatus = userGroup.TransferJobStatus_TransferJobSystemFailed
 		jobMark = "failed to filter user risk level"
 		rollback = true
 		return err
 	}
+	userItemsMap = userTempItemsMap
 
 	// 3.根据bank_type筛选用户
-	if err = workflow.ExecuteActivity(ctx, l.FilterAgentBankTypeActivity, req.Filter, &userItemsMap).Get(ctx, &userItemsMap); err != nil {
+	userTempItemsMap = make(map[int64]*userGroup.TransferUserItem)
+	if err = workflow.ExecuteActivity(ctx, l.FilterAgentBankTypeActivity, req.Filter, &userItemsMap).Get(ctx, &userTempItemsMap); err != nil {
 		logger.Error("failed to filter user bank type: ", err)
 		jobStatus = userGroup.TransferJobStatus_TransferJobSystemFailed
 		jobMark = "failed to filter user bank type"
 		rollback = true
 		return err
 	}
+	userItemsMap = userTempItemsMap
 
 	// 6. 填充代理信息和公司信息
 	companyResult := struct {
@@ -343,13 +347,15 @@ func (l *logic) ExcuteAgentFilterWorkflowChild(ctx workflow.Context, req *userGr
 	userItemsMap = companyResult.Useritems
 
 	// 7. 填充用户账户和现金流信息
-	if err = workflow.ExecuteActivity(ctx, l.GetBalanceAndCashFlowActivity, companyResult.Company.DefaultCurrency, req.Filter, &userItemsMap).Get(ctx, &userItemsMap); err != nil {
+	userTempItemsMap = make(map[int64]*userGroup.TransferUserItem)
+	if err = workflow.ExecuteActivity(ctx, l.GetBalanceAndCashFlowActivity, companyResult.Company.DefaultCurrency, req.Filter, &userTempItemsMap).Get(ctx, &userItemsMap); err != nil {
 		logger.Error("failed to filter users account and cashflow: ", err)
 		jobStatus = userGroup.TransferJobStatus_TransferJobSystemFailed
 		jobMark = "failed to filter users account and cashflow"
 		rollback = true
 		return err
 	}
+	userItemsMap = userTempItemsMap
 
 	// 8. 创建用户项记录
 	userItems := lo.MapToSlice(userItemsMap, func(id int64, item *userGroup.TransferUserItem) *userGroup.TransferUserItem {

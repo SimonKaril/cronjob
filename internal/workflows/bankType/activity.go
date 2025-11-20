@@ -919,7 +919,7 @@ func (l *logic) GetBalanceAndCashFlowActivity(ctx context.Context, defaultCurren
 	if withdrawalResp.BaseResp.Code != svcErr.Success {
 		return nil, errors.New(withdrawalResp.BaseResp.Message)
 	}
-	logx.WithContext(l.ctx).Infof("banktype-transfer-filter--------- withdrawalResp.List %v ", withdrawalResp.List)
+	logx.WithContext(l.ctx).Infof("banktype-transfer-filter--------- withdrawalResp.List   %v ", withdrawalResp.List)
 	for _, item := range withdrawalResp.List {
 		if item == nil || item.Param == nil {
 			continue
@@ -934,16 +934,18 @@ func (l *logic) GetBalanceAndCashFlowActivity(ctx context.Context, defaultCurren
 		return *userItemsMap, nil
 	}
 
-	res, err := l.svcCtx.RpcCli.FinanceRpcClient().BatchListUserCreditWallet(l.ctx, &finance.BatchListUserCreditWalletRequest{Currency: defaultCurrency, UserIdList: lo.MapToSlice(*userItemsMap, func(id int64, item *userGroup.TransferUserItem) int64 {
+	reqParams := &finance.BatchListUserCreditWalletRequest{Currency: defaultCurrency, UserIdList: lo.MapToSlice(*userItemsMap, func(id int64, item *userGroup.TransferUserItem) int64 {
 		return item.UserId
-	})})
+	})}
+
+	res, err := l.svcCtx.RpcCli.FinanceRpcClient().BatchListUserCreditWallet(l.ctx, reqParams)
 	if err != nil {
 		return nil, err
 	}
 	if res.BaseResp.Code != svcErr.Success {
 		return nil, errors.New(res.BaseResp.Message)
 	}
-	logx.WithContext(l.ctx).Infof("banktype-transfer-filter--------- WalletList %v ", res.WalletList)
+	logx.WithContext(l.ctx).Infof("banktype-transfer-filter--------- WalletList pppparamters %v %v ", reqParams, res.WalletList)
 	for _, item := range res.WalletList {
 		if item == nil {
 			continue
