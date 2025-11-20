@@ -869,25 +869,35 @@ func (l *logic) GetBalanceAndCashFlowActivity(ctx context.Context, defaultCurren
 	if depositResp.BaseResp.Code != svcErr.Success {
 		return nil, errors.New(depositResp.BaseResp.Message)
 	}
-	for _, item := range depositResp.List {
-		if item == nil || item.Param == nil {
+
+	depositMap := lo.SliceToMap(depositResp.List, func(item *cashFlow.SumAmountForDeposit) (int64, *cashFlow.SumAmountForDeposit) {
+		return item.Param.UserId, item
+	})
+	logx.WithContext(l.ctx).Infof("banktype-transfer-filter--------- depositMap %v ", depositMap)
+	for _, item := range *userItemsMap {
+		if item == nil {
 			continue
 		}
-		if (*userItemsMap)[item.Param.UserId] == nil {
+
+		if v, ok := depositMap[item.UserId]; !ok || v == nil {
+			if filter.DepositStartTime != nil || filter.DepositEndTime != nil {
+				delete((*userItemsMap), item.UserId)
+			}
 			continue
 		}
-		(*userItemsMap)[item.Param.UserId].DepositAmount = item.Sum
+		(*userItemsMap)[item.UserId].DepositAmount = depositMap[item.UserId].Sum
+
 		if filter.TotalDepositLt != nil && filter.TotalDepositGt != nil {
-			isGt, err := base.CompareStringNumbers(*filter.TotalDepositGt, item.Sum)
+			isGt, err := base.CompareStringNumbers(*filter.TotalDepositGt, depositMap[item.UserId].Sum)
 			if err != nil {
 				return nil, err
 			}
-			isLt, err := base.CompareStringNumbers(*filter.TotalDepositLt, item.Sum)
+			isLt, err := base.CompareStringNumbers(*filter.TotalDepositLt, depositMap[item.UserId].Sum)
 			if err != nil {
 				return nil, err
 			}
 			if isGt >= 0 || isLt <= 0 {
-				delete((*userItemsMap), item.Param.UserId)
+				delete((*userItemsMap), item.UserId)
 			}
 		}
 	}
@@ -909,6 +919,7 @@ func (l *logic) GetBalanceAndCashFlowActivity(ctx context.Context, defaultCurren
 	if withdrawalResp.BaseResp.Code != svcErr.Success {
 		return nil, errors.New(withdrawalResp.BaseResp.Message)
 	}
+	logx.WithContext(l.ctx).Infof("banktype-transfer-filter--------- withdrawalResp.List %v ", withdrawalResp.List)
 	for _, item := range withdrawalResp.List {
 		if item == nil || item.Param == nil {
 			continue
@@ -932,6 +943,7 @@ func (l *logic) GetBalanceAndCashFlowActivity(ctx context.Context, defaultCurren
 	if res.BaseResp.Code != svcErr.Success {
 		return nil, errors.New(res.BaseResp.Message)
 	}
+	logx.WithContext(l.ctx).Infof("banktype-transfer-filter--------- WalletList %v ", res.WalletList)
 	for _, item := range res.WalletList {
 		if item == nil {
 			continue
