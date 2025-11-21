@@ -787,7 +787,7 @@ func (l *logic) GetAgentAndCompanyActivity(ctx context.Context, job *userGroup.T
 	if companyDetail.User == nil {
 		return result, errors.New("companyDetail.User is nil")
 	}
-
+	result.Company = companyDetail.User
 	// 获取代理信息
 	agentsResp, err := l.svcCtx.RpcCli.UserRpcClient().ListUser(l.ctx, &users.ListUserRequest{UserId: agentIdList})
 	if err != nil {
@@ -926,15 +926,18 @@ func (l *logic) GetBalanceAndCashFlowActivity(ctx context.Context, defaultCurren
 	depositMap := lo.SliceToMap(depositResp.List, func(item *cashFlow.SumAmountForDeposit) (int64, *cashFlow.SumAmountForDeposit) {
 		return item.Param.UserId, item
 	})
+	logx.WithContext(l.ctx).Infof("===============banktype transfer SumAmountForDeposit result============= req: %v ret %v", depositParam, depositMap)
 
 	for _, item := range *userItemsMap {
 		if item == nil {
 			continue
 		}
 		if v, ok := depositMap[item.UserId]; !ok || v == nil {
+			logx.WithContext(l.ctx).Infof("===============banktype transfer SumAmountForDeposit delete============= %v", item.UserId)
 			delete((*userItemsMap), item.UserId)
 			continue
 		}
+
 		(*userItemsMap)[item.UserId].DepositAmount = depositMap[item.UserId].Sum
 
 		if filter.TotalDepositLt != nil && filter.TotalDepositGt != nil {
@@ -948,6 +951,7 @@ func (l *logic) GetBalanceAndCashFlowActivity(ctx context.Context, defaultCurren
 			}
 
 			if isGt > 0 || isLt < 0 {
+				logx.WithContext(l.ctx).Infof("===============banktype transfer SumAmountForDeposit out of range delete============= %v", item.UserId)
 				delete((*userItemsMap), item.UserId)
 			}
 		}
@@ -963,6 +967,7 @@ func (l *logic) GetBalanceAndCashFlowActivity(ctx context.Context, defaultCurren
 			UserId:   item.UserId,
 		}
 	})
+
 	withdrawalResp, err := l.svcCtx.RpcCli.CashFlowRpcClient().SumAmountForWithdraw(l.ctx, &cashFlow.SumAmountForWithdrawRequest{List: withdrawalParam})
 	if err != nil {
 		return nil, err
@@ -997,6 +1002,8 @@ func (l *logic) GetBalanceAndCashFlowActivity(ctx context.Context, defaultCurren
 		return nil, errors.New(res.BaseResp.Message)
 	}
 
+	logx.WithContext(l.ctx).Infof("==========banktype transfer UserWallet===========: req: %v ret: %v", reqParams, res.WalletList)
+
 	for _, item := range res.WalletList {
 		if item == nil {
 			continue
@@ -1007,6 +1014,7 @@ func (l *logic) GetBalanceAndCashFlowActivity(ctx context.Context, defaultCurren
 	}
 	for key, item := range *userItemsMap {
 		if item == nil {
+			logx.WithContext(l.ctx).Infof("===============banktype transfer SumAmountForDeposit nil item delete============= %v", item.UserId)
 			delete((*userItemsMap), key)
 		}
 		if (*userItemsMap)[key].Balance == "" {
