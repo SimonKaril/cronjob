@@ -760,6 +760,7 @@ func (l *logic) GetAgentAndCompanyActivity(ctx context.Context, job *userGroup.T
 		Company   *users.User
 	}{
 		Useritems: *userItemsMap,
+		Company:   &users.User{},
 	}
 	if job == nil {
 		logx.WithContext(l.ctx).Errorf("failed to update agent and company: job is nil")
