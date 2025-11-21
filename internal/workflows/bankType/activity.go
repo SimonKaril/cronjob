@@ -556,7 +556,7 @@ func (l *logic) FilterAgentByBaseActivity(ctx context.Context, filter *userGroup
 }
 
 // 通过风险等级过滤用户
-func (l *logic) FilterUserByRiskLevelActivity(ctx context.Context, filter *userGroup.TransferFilter, userItemsMap *map[int64]*userGroup.TransferUserItem) (map[int64]*userGroup.TransferUserItem, error) {
+func (l *logic) FilterMebmberByRiskLevelActivity(ctx context.Context, filter *userGroup.TransferFilter, userItemsMap *map[int64]*userGroup.TransferUserItem) (map[int64]*userGroup.TransferUserItem, error) {
 	if filter == nil {
 		logx.WithContext(l.ctx).Errorf("failed to filter risk level: filter is nil")
 		return nil, errors.New("filter is nil")
@@ -568,7 +568,7 @@ func (l *logic) FilterUserByRiskLevelActivity(ctx context.Context, filter *userG
 	userIdList := lo.MapToSlice((*userItemsMap), func(id int64, item *userGroup.TransferUserItem) int64 {
 		return item.UserId
 	})
-	userExtraResp, err := l.svcCtx.RpcCli.UserRpcClient().GetExtraInfoByUserId(l.ctx, &users.GetExtraInfoByUserIsdRequest{UserIds: userIdList})
+	userExtraResp, err := l.svcCtx.RpcCli.UserRpcClient().GetExtraInfoByUserId(l.ctx, &users.GetExtraInfoByUserIsdRequest{UserType: users.UserType_UserTypeMember, UserIds: userIdList})
 	if err != nil {
 		return nil, err
 	}
@@ -581,6 +581,7 @@ func (l *logic) FilterUserByRiskLevelActivity(ctx context.Context, filter *userG
 	})
 	fiskLevelNil := int32(0)
 	for _, user := range *userItemsMap {
+
 		if user == nil {
 			continue
 		}
@@ -589,7 +590,6 @@ func (l *logic) FilterUserByRiskLevelActivity(ctx context.Context, filter *userG
 		}
 
 		(*userItemsMap)[user.UserId].RiskLevel = extraMap[user.UserId].RiskLevel
-
 		if len(filter.RiskLevels) == 0 {
 			continue
 		}
@@ -598,6 +598,64 @@ func (l *logic) FilterUserByRiskLevelActivity(ctx context.Context, filter *userG
 		if (*userItemsMap)[user.UserId].RiskLevel == "" && slices.Contains(filter.RiskLevels, fiskLevelNil) {
 			continue
 		}
+
+		riskLevel, err := strconv.ParseInt(user.RiskLevel, 10, 32)
+		if err != nil {
+			delete((*userItemsMap), user.UserId)
+			logx.WithContext(l.ctx).Errorf("failed to parse risk level: %v", err)
+			continue
+		}
+		if !slices.Contains(filter.RiskLevels, int32(riskLevel)) {
+			delete((*userItemsMap), user.UserId)
+		}
+	}
+	return *userItemsMap, nil
+}
+
+// 通过风险等级过滤用户
+func (l *logic) FilterAgentByRiskLevelActivity(ctx context.Context, filter *userGroup.TransferFilter, userItemsMap *map[int64]*userGroup.TransferUserItem) (map[int64]*userGroup.TransferUserItem, error) {
+	if filter == nil {
+		logx.WithContext(l.ctx).Errorf("failed to filter risk level: filter is nil")
+		return nil, errors.New("filter is nil")
+	}
+	if userItemsMap == nil || len(*userItemsMap) == 0 {
+		logx.WithContext(l.ctx).Errorf("failed to filter risk level: userItemsMap is nil")
+		return *userItemsMap, nil
+	}
+	userIdList := lo.MapToSlice((*userItemsMap), func(id int64, item *userGroup.TransferUserItem) int64 {
+		return item.UserId
+	})
+	userExtraResp, err := l.svcCtx.RpcCli.UserRpcClient().GetExtraInfoByUserId(l.ctx, &users.GetExtraInfoByUserIsdRequest{UserType: users.UserType_UserTypeAgent, UserIds: userIdList})
+	if err != nil {
+		return nil, err
+	}
+	if userExtraResp == nil || userExtraResp.BaseResp.Code != svcErr.Success {
+		return *userItemsMap, errors.New(userExtraResp.BaseResp.Message)
+	}
+
+	extraMap := lo.SliceToMap(userExtraResp.AgentExtra, func(extra *users.AgentExtra) (int64, *users.AgentExtra) {
+		return extra.UserId, extra
+	})
+	fiskLevelNil := int32(0)
+	for _, user := range *userItemsMap {
+
+		if user == nil {
+			continue
+		}
+		if v, ok := extraMap[user.UserId]; !ok || v == nil {
+			continue
+		}
+
+		(*userItemsMap)[user.UserId].RiskLevel = extraMap[user.UserId].RiskLevel
+		if len(filter.RiskLevels) == 0 {
+			continue
+		}
+
+		// 无风险条件过滤
+		if (*userItemsMap)[user.UserId].RiskLevel == "" && slices.Contains(filter.RiskLevels, fiskLevelNil) {
+			continue
+		}
+
 		riskLevel, err := strconv.ParseInt(user.RiskLevel, 10, 32)
 		if err != nil {
 			delete((*userItemsMap), user.UserId)
@@ -639,9 +697,7 @@ func (l *logic) FilterMemberBankTypeActivity(ctx context.Context, filter *userGr
 		}
 		if v, ok := memberMap[member.UserId]; !ok || v == nil {
 			(*userItemsMap)[member.UserId].BankType = base.DefaultBankType
-			continue
-		}
-		if member.UserId == memberMap[member.UserId].UserId {
+		} else if member.UserId == memberMap[member.UserId].UserId {
 			(*userItemsMap)[member.UserId].BankType = memberMap[member.UserId].CurrentType
 		}
 		if len(filter.BankTypes) == 0 {
@@ -681,12 +737,9 @@ func (l *logic) FilterAgentBankTypeActivity(ctx context.Context, filter *userGro
 			continue
 		}
 		if v, ok := agentMap[agent.UserId]; !ok || v == nil {
-			continue
-		}
-		if agent.UserId == agentMap[agent.UserId].UserId {
-			(*userItemsMap)[agent.UserId].BankType = agentMap[agent.UserId].CurrentType
-		} else {
 			(*userItemsMap)[agent.UserId].BankType = base.DefaultBankType
+		} else if agent.UserId == agentMap[agent.UserId].UserId {
+			(*userItemsMap)[agent.UserId].BankType = agentMap[agent.UserId].CurrentType
 		}
 		if len(filter.BankTypes) == 0 {
 			continue
@@ -873,16 +926,13 @@ func (l *logic) GetBalanceAndCashFlowActivity(ctx context.Context, defaultCurren
 	depositMap := lo.SliceToMap(depositResp.List, func(item *cashFlow.SumAmountForDeposit) (int64, *cashFlow.SumAmountForDeposit) {
 		return item.Param.UserId, item
 	})
-	logx.WithContext(l.ctx).Infof("banktype-transfer-filter--------- depositMap %v ", depositMap)
+
 	for _, item := range *userItemsMap {
 		if item == nil {
 			continue
 		}
-
 		if v, ok := depositMap[item.UserId]; !ok || v == nil {
-			if filter.DepositStartTime != nil || filter.DepositEndTime != nil {
-				delete((*userItemsMap), item.UserId)
-			}
+			delete((*userItemsMap), item.UserId)
 			continue
 		}
 		(*userItemsMap)[item.UserId].DepositAmount = depositMap[item.UserId].Sum
@@ -896,7 +946,8 @@ func (l *logic) GetBalanceAndCashFlowActivity(ctx context.Context, defaultCurren
 			if err != nil {
 				return nil, err
 			}
-			if isGt >= 0 || isLt <= 0 {
+
+			if isGt > 0 || isLt < 0 {
 				delete((*userItemsMap), item.UserId)
 			}
 		}
@@ -919,7 +970,7 @@ func (l *logic) GetBalanceAndCashFlowActivity(ctx context.Context, defaultCurren
 	if withdrawalResp.BaseResp.Code != svcErr.Success {
 		return nil, errors.New(withdrawalResp.BaseResp.Message)
 	}
-	logx.WithContext(l.ctx).Infof("banktype-transfer-filter--------- withdrawalResp.List   %v ", withdrawalResp.List)
+
 	for _, item := range withdrawalResp.List {
 		if item == nil || item.Param == nil {
 			continue
@@ -934,18 +985,18 @@ func (l *logic) GetBalanceAndCashFlowActivity(ctx context.Context, defaultCurren
 		return *userItemsMap, nil
 	}
 
-	reqParams := &finance.BatchListUserCreditWalletRequest{Currency: defaultCurrency, UserIdList: lo.MapToSlice(*userItemsMap, func(id int64, item *userGroup.TransferUserItem) int64 {
+	reqParams := &finance.BatchListUserWalletRequest{Currency: defaultCurrency, UserIdList: lo.MapToSlice(*userItemsMap, func(id int64, item *userGroup.TransferUserItem) int64 {
 		return item.UserId
 	})}
 
-	res, err := l.svcCtx.RpcCli.FinanceRpcClient().BatchListUserCreditWallet(l.ctx, reqParams)
+	res, err := l.svcCtx.RpcCli.FinanceRpcClient().BatchListUserWallet(l.ctx, reqParams)
 	if err != nil {
 		return nil, err
 	}
 	if res.BaseResp.Code != svcErr.Success {
 		return nil, errors.New(res.BaseResp.Message)
 	}
-	logx.WithContext(l.ctx).Infof("banktype-transfer-filter--------- WalletList pppparamters %v %v ", reqParams, res.WalletList)
+
 	for _, item := range res.WalletList {
 		if item == nil {
 			continue
