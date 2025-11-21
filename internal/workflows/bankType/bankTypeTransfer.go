@@ -2,6 +2,7 @@ package bankType
 
 import (
 	"errors"
+	"time"
 
 	"git.168tzi.com/cash/common/protocol/userGroup"
 	"git.168tzi.com/cash/common/protocol/users"
@@ -73,10 +74,15 @@ func (l *logic) MemberBankTypeTransferExcute(req *userGroup.SaveTransferJobResul
 		logx.WithContext(l.ctx).Errorf("failed to execute member bank type transfer: req is nil")
 		return errors.New("req is nil")
 	}
+	executeTime := time.Now().Unix()
+	if req.ExecuteTime != nil {
+		executeTime = *req.ExecuteTime
+	}
 	resp, err := l.svcCtx.RpcCli.BankTypeRpcClient().BatchSaveMemberBankTypeTransferUserItem(l.ctx, &userGroup.BatchSaveMemberBankTypeTransferUserItemRequest{
-		JobId:    req.JobId,
-		UserIds:  req.UserIds,
-		BankType: req.BankType,
+		JobId:      req.JobId,
+		UserIds:    req.UserIds,
+		BankType:   req.BankType,
+		ExcuteTime: executeTime,
 	})
 	if err != nil {
 		logx.WithContext(l.ctx).Errorf("failed to batch save member bank type transfer user item: err(%+v)", err)
@@ -91,10 +97,19 @@ func (l *logic) MemberBankTypeTransferExcute(req *userGroup.SaveTransferJobResul
 
 // 代理银行类型调动
 func (l *logic) AgentBankTypeTransferExcute(req *userGroup.SaveTransferJobResultRequest) error {
+	if req == nil {
+		logx.WithContext(l.ctx).Errorf("failed to execute agent bank type transfer: req is nil")
+		return errors.New("req is nil")
+	}
+	executeTime := time.Now().Unix()
+	if req.ExecuteTime != nil {
+		executeTime = *req.ExecuteTime
+	}
 	resp, err := l.svcCtx.RpcCli.BankTypeRpcClient().BatchSaveAgentBankTypeTransferUserItem(l.ctx, &userGroup.BatchSaveAgentBankTypeTransferUserItemRequest{
-		JobId:    req.JobId,
-		UserIds:  req.UserIds,
-		BankType: req.BankType,
+		JobId:      req.JobId,
+		UserIds:    req.UserIds,
+		BankType:   req.BankType,
+		ExcuteTime: executeTime,
 	})
 	if err != nil {
 		logx.WithContext(l.ctx).Errorf("failed to batch save agent bank type transfer user item: err(%+v)", err)
@@ -179,7 +194,7 @@ func (l *logic) ExcuteMemberFilterWorkflowChild(ctx workflow.Context, req *userG
 
 		// 2.根据risk_level筛选用户
 		var userItemsMap map[int64]*userGroup.TransferUserItem
-		if err = workflow.ExecuteActivity(ctx, l.FilterUserByRiskLevelActivity, req.Filter, &list.Useritems).Get(ctx, &userItemsMap); err != nil {
+		if err = workflow.ExecuteActivity(ctx, l.FilterMebmberByRiskLevelActivity, req.Filter, &list.Useritems).Get(ctx, &userItemsMap); err != nil {
 			logger.Error("failed to filter user risk level: ", err)
 			jobStatus = userGroup.TransferJobStatus_TransferJobSystemFailed
 			jobMark = "failed to filter user risk level"
@@ -312,7 +327,7 @@ func (l *logic) ExcuteAgentFilterWorkflowChild(ctx workflow.Context, req *userGr
 
 	// 2.根据risk_level筛选用户
 	var userTempItemsMap map[int64]*userGroup.TransferUserItem
-	if err = workflow.ExecuteActivity(ctx, l.FilterUserByRiskLevelActivity, req.Filter, &userItemsMap).Get(ctx, &userTempItemsMap); err != nil {
+	if err = workflow.ExecuteActivity(ctx, l.FilterAgentByRiskLevelActivity, req.Filter, &userItemsMap).Get(ctx, &userTempItemsMap); err != nil {
 		logger.Error("failed to filter user risk level: ", err)
 		jobStatus = userGroup.TransferJobStatus_TransferJobSystemFailed
 		jobMark = "failed to filter user risk level"
@@ -348,7 +363,7 @@ func (l *logic) ExcuteAgentFilterWorkflowChild(ctx workflow.Context, req *userGr
 
 	// 7. 填充用户账户和现金流信息
 	userTempItemsMap = make(map[int64]*userGroup.TransferUserItem)
-	if err = workflow.ExecuteActivity(ctx, l.GetBalanceAndCashFlowActivity, companyResult.Company.DefaultCurrency, req.Filter, &userTempItemsMap).Get(ctx, &userItemsMap); err != nil {
+	if err = workflow.ExecuteActivity(ctx, l.GetBalanceAndCashFlowActivity, companyResult.Company.DefaultCurrency, req.Filter, &userItemsMap).Get(ctx, &userTempItemsMap); err != nil {
 		logger.Error("failed to filter users account and cashflow: ", err)
 		jobStatus = userGroup.TransferJobStatus_TransferJobSystemFailed
 		jobMark = "failed to filter users account and cashflow"
