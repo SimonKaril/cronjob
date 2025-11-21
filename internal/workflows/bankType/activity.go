@@ -1009,7 +1009,7 @@ func (l *logic) GetBalanceAndCashFlowActivity(ctx context.Context, defaultCurren
 		if item == nil {
 			continue
 		}
-		if item.Currency == defaultCurrency {
+		if item.Currency == defaultCurrency && item.Type == finance.WalletType_Cash {
 			(*userItemsMap)[item.UserId].Balance = item.Amount
 		}
 	}
