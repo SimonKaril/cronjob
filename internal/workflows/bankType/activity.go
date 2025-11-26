@@ -902,6 +902,7 @@ func (l *logic) GetBalanceAndCashFlowActivity(ctx context.Context, defaultCurren
 		logx.WithContext(l.ctx).Errorf("failed to filter users account and cashflow: userItemsMap is nil")
 		return *userItemsMap, nil
 	}
+
 	depositParam := lo.MapToSlice(*userItemsMap, func(id int64, item *userGroup.TransferUserItem) *cashFlow.SumAmountForDepositParam {
 		result := &cashFlow.SumAmountForDepositParam{
 			Currency: defaultCurrency,
@@ -924,7 +925,8 @@ func (l *logic) GetBalanceAndCashFlowActivity(ctx context.Context, defaultCurren
 		return nil, errors.New(depositResp.BaseResp.Message)
 	}
 
-	depositMap := lo.SliceToMap(depositResp.List, func(item *cashFlow.SumAmountForDeposit) (int64, *cashFlow.SumAmountForDeposit) {
+	depositMap := make(map[int64]*cashFlow.SumAmountForDeposit)
+	depositMap = lo.SliceToMap(depositResp.List, func(item *cashFlow.SumAmountForDeposit) (int64, *cashFlow.SumAmountForDeposit) {
 		return item.Param.UserId, item
 	})
 	logx.WithContext(l.ctx).Infof("===============banktype transfer SumAmountForDeposit result============= req: %v ret %v", depositParam, depositMap)
@@ -1013,10 +1015,37 @@ func (l *logic) GetBalanceAndCashFlowActivity(ctx context.Context, defaultCurren
 			(*userItemsMap)[item.UserId].Balance = item.Amount
 		}
 	}
+
+	totalDepositMap := make(map[int64]*cashFlow.SumAmountForDeposit)
+	if filter.DepositStartTime != nil && filter.DepositEndTime != nil && len(*userItemsMap) > 0 {
+		depositParam := lo.MapToSlice(*userItemsMap, func(id int64, item *userGroup.TransferUserItem) *cashFlow.SumAmountForDepositParam {
+			result := &cashFlow.SumAmountForDepositParam{
+				Currency: defaultCurrency,
+				UserId:   item.UserId,
+			}
+			return result
+		})
+
+		depositResp, err := l.svcCtx.RpcCli.CashFlowRpcClient().SumAmountForDeposit(l.ctx, &cashFlow.SumAmountForDepositRequest{List: depositParam})
+		if err != nil {
+			return nil, err
+		}
+		if depositResp.BaseResp.Code != svcErr.Success {
+			return nil, errors.New(depositResp.BaseResp.Message)
+		}
+
+		totalDepositMap = lo.SliceToMap(depositResp.List, func(item *cashFlow.SumAmountForDeposit) (int64, *cashFlow.SumAmountForDeposit) {
+			return item.Param.UserId, item
+		})
+	}
+
 	for key, item := range *userItemsMap {
 		if item == nil {
 			logx.WithContext(l.ctx).Infof("===============banktype transfer SumAmountForDeposit nil item delete============= %v", item.UserId)
 			delete((*userItemsMap), key)
+		}
+		if v, ok := totalDepositMap[key]; ok && v != nil {
+			(*userItemsMap)[key].DepositAmount = v.Sum
 		}
 		if (*userItemsMap)[key].Balance == "" {
 			(*userItemsMap)[key].Balance = "0"
