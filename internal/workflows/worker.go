@@ -1,6 +1,9 @@
 package workflows
 
 import (
+	"time"
+
+	"git.168tzi.com/cash/common/constant"
 	"git.168tzi.com/cash/cronjob/base"
 	"git.168tzi.com/cash/cronjob/internal/svc"
 	"git.168tzi.com/cash/cronjob/internal/workflows/agent"
@@ -131,6 +134,31 @@ func NewWorkers(ctx *svc.ServiceContext) {
 	bankTypeWorker.RegisterActivity(bankTypeLogic.ClassifyAndPersistAgentActivity)
 	bankTypeWorker.RegisterActivity(bankTypeLogic.ClassifyAndPersistMemberActivity)
 
+	bankTypeTransferJobWorker := worker.New(ctx.TemporalCli, constant.BanktypeTransferFilterJobWorklfowQueue, worker.Options{StickyScheduleToStartTimeout: 10 * time.Minute})
+	bankTypeTransferJobWorker.RegisterWorkflow(bankTypeLogic.ExecuteTransferFilterJobWorkflow)
+	bankTypeTransferJobWorker.RegisterWorkflow(bankTypeLogic.ExcuteMemberFilterWorkflowChild)
+	bankTypeTransferJobWorker.RegisterWorkflow(bankTypeLogic.ExcuteAgentFilterWorkflowChild)
+	bankTypeTransferJobWorker.RegisterActivity(bankTypeLogic.ExecuteBankTypeTransferActivity)
+	bankTypeTransferJobWorker.RegisterActivity(bankTypeLogic.CheckTransferJobStatusActivity)
+	bankTypeTransferJobWorker.RegisterActivity(bankTypeLogic.FilterMemberByBaseActivity)
+	bankTypeTransferJobWorker.RegisterActivity(bankTypeLogic.FilterAgentByBaseActivity)
+	bankTypeTransferJobWorker.RegisterActivity(bankTypeLogic.FilterMebmberByRiskLevelActivity)
+	bankTypeTransferJobWorker.RegisterActivity(bankTypeLogic.FilterAgentByRiskLevelActivity)
+	bankTypeTransferJobWorker.RegisterActivity(bankTypeLogic.FilterMemberBankTypeActivity)
+	bankTypeTransferJobWorker.RegisterActivity(bankTypeLogic.FilterAgentBankTypeActivity)
+	bankTypeTransferJobWorker.RegisterActivity(bankTypeLogic.GetAgentAndCompanyActivity)
+	bankTypeTransferJobWorker.RegisterActivity(bankTypeLogic.GetBalanceAndCashFlowActivity)
+	bankTypeTransferJobWorker.RegisterActivity(bankTypeLogic.BatchCreateUserItemActivity)
+	bankTypeTransferJobWorker.RegisterActivity(bankTypeLogic.RollbackUserItemActivity)
+	bankTypeTransferJobWorker.RegisterActivity(bankTypeLogic.UpdateJobStatusActivity)
+	bankTypeTransferExcuteWorker := worker.New(ctx.TemporalCli, constant.BanktypeTransferExcuteWorkflowQueue, worker.Options{})
+	bankTypeTransferExcuteWorker.RegisterWorkflow(bankTypeLogic.BankTypeTransferJobWorkflow)
+	bankTypeTransferExcuteWorker.RegisterActivity(bankTypeLogic.GetTransferJobActivity)
+	bankTypeTransferExcuteWorker.RegisterActivity(bankTypeLogic.SaveMemberBankTypeTransferActivity)
+	bankTypeTransferExcuteWorker.RegisterActivity(bankTypeLogic.SaveAgentBankTypeTransferActivity)
+	bankTypeTransferExcuteWorker.RegisterActivity(bankTypeLogic.MemberBankTypeTransferExcute)
+	bankTypeTransferExcuteWorker.RegisterActivity(bankTypeLogic.AgentBankTypeTransferExcute)
+
 	// 游戏多语言
 	gamesLogic := games.NewGamesLogic(ctx)
 	gamesTranslationWorker := worker.New(ctx.TemporalCli, games.GamesBetDetailTranslationWorkflowQueue, worker.Options{})
@@ -148,6 +176,8 @@ func NewWorkers(ctx *svc.ServiceContext) {
 		workers = append(workers, agentWorker)
 		workers = append(workers, bankTypeWorker)
 		workers = append(workers, vnCreditResetWorker)
+		workers = append(workers, bankTypeTransferJobWorker)
+		workers = append(workers, bankTypeTransferExcuteWorker)
 	}
 	if ctx.Config.Service == string(base.GuestService) {
 		workers = append(workers, clearGuestWorker)

@@ -11,8 +11,10 @@ import (
 	"go.temporal.io/sdk/client"
 )
 
-// 银行类型自动分类工作流队列
-const AutoClassifyWorkflowQueue = "bankType-auto-classify-queue"
+const (
+	// 银行类型自动分类工作流队列
+	AutoClassifyWorkflowQueue = "bankType-auto-classify-queue"
+)
 
 func NewLogic(svcCtx *svc.ServiceContext) *logic {
 	return &logic{
