@@ -15,3 +15,8 @@ const (
 	GuestService  Service = "guest"
 	FormalService Service = "formal"
 )
+
+const (
+	DefaultBankType      = "N"
+	AgentsArrayMinLength = 2 // 代理数组最小长度
+)
