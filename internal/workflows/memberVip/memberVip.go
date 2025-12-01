@@ -2,10 +2,16 @@ package memberVip
 
 import (
 	"context"
+	"encoding/json"
 	"time"
 
+	"git.168tzi.com/cash/common/mq/kafka"
+	"git.168tzi.com/cash/common/mq/mqMsg"
+	"git.168tzi.com/cash/common/plugin/mq/broker"
+	"git.168tzi.com/cash/common/protocol/users"
 	"git.168tzi.com/cash/common/trace"
 	"git.168tzi.com/cash/cronjob/internal/svc"
+	"github.com/shopspring/decimal"
 	"github.com/zeromicro/go-zero/core/logx"
 	"github.com/zeromicro/go-zero/core/service"
 	"go.temporal.io/sdk/client"
@@ -23,7 +29,7 @@ const (
 type vipLogic struct {
 	ctx    context.Context
 	svcCtx *svc.ServiceContext
-	now    int64
+	now    time.Time
 }
 
 func NewVipLogic(svcCtx *svc.ServiceContext) *vipLogic {
@@ -52,7 +58,7 @@ func (l *vipLogic) Upsert(options client.ScheduleOptions, id string) error {
 	return err
 }
 
-func (l *vipLogic) nowTime(timezone string, now time.Time, workflowType string) int64 {
+func (l *vipLogic) nowTime(timezone string, now time.Time, workflowType string) time.Time {
 	loc := time.UTC
 	if timezone != "" {
 		loc, _ = time.LoadLocation(timezone)
@@ -67,5 +73,29 @@ func (l *vipLogic) nowTime(timezone string, now time.Time, workflowType string) 
 	case workflowType == VipCashbackDistributionWorkflowQueue:
 		t = time.Date(now.Year(), now.Month(), now.Day(), 8, 0, 0, 0, loc)
 	}
-	return t.UnixMilli()
+	return t
+}
+
+func (l *vipLogic) PromotionTransactionSync(promotionType mqMsg.PromotionType, companyId, agentId, userId int64, currency, transactionId string, amount decimal.Decimal, loc *time.Location) {
+	msg := mqMsg.PromotionTransactionSync{
+		PromotionType: int8(promotionType),
+		CompanyId:     companyId,
+		AgentId:       agentId,
+		UserId:        userId,
+		UserType:      int8(users.UserType_UserTypeMember),
+		Currency:      currency,
+		Amount:        amount,
+		CreateTime:    l.now.In(loc).Format("2006-01-02 15:04:05"),
+		TransactionID: transactionId,
+	}
+	bytes, _ := json.Marshal(msg)
+	header := map[string]string{kafka.TraceIdKey: trace.GetTraceIdFromContext(l.ctx)}
+	go func() {
+		if _, _, err := l.svcCtx.Kafka.PublishRawJson(mqMsg.TopicPromotionTransaction, &broker.Message{
+			Header: header,
+			Body:   bytes,
+		}); err != nil {
+			logx.WithContext(l.ctx).Errorf("logic.PromotionTransactionSync sends to kafka  error! msg(%+v) err(%+v)", msg, err)
+		}
+	}()
 }

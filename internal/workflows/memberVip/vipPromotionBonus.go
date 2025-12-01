@@ -84,7 +84,7 @@ func (l *vipLogic) VipPromotionBonus(ctx workflow.Context) error {
 		}
 		// 启动子工作流
 		cctx := workflow.WithChildOptions(ctx, workflow.ChildWorkflowOptions{
-			WorkflowID:            fmt.Sprintf("vip_promotion_bonus_workflow_%v_%d", l.now, company.Company.User.Id),
+			WorkflowID:            fmt.Sprintf("vip_promotion_bonus_workflow_%v_%d", l.now.UnixMilli(), company.Company.User.Id),
 			TaskQueue:             SingleCompanyPromotionBonusWorkflowQueue,
 			WorkflowIDReusePolicy: enums.WORKFLOW_ID_REUSE_POLICY_ALLOW_DUPLICATE_FAILED_ONLY,
 		})
@@ -136,7 +136,7 @@ func (l *vipLogic) SingleCompanyPromotionBonus(ctx workflow.Context, company *us
 			userCurrency = company.Company.User.DefaultCurrency
 		}
 		var rollback bool
-		err := workflow.ExecuteActivity(ctx, l.BonusDistribution, reward, userCurrency, rate[userCurrency]).Get(ctx, &rollback)
+		err := workflow.ExecuteActivity(ctx, l.BonusDistribution, reward, userCurrency, rate[userCurrency], company.Company.CompanyExtra.Timezone).Get(ctx, &rollback)
 		if err != nil && !rollback {
 			logger.Error("bonusDistribution failed for user", "userId", reward.UserId, "error", err)
 			return err
@@ -187,7 +187,7 @@ func (l *vipLogic) ListVipReward(company []int64) (map[int64][]*userGroup.VipRew
 }
 
 // 派发晋级彩金
-func (l *vipLogic) BonusDistribution(reward *userGroup.VipReward, userCurrency, rate string) (rollback bool, err error) {
+func (l *vipLogic) BonusDistribution(reward *userGroup.VipReward, userCurrency, rate, timezone string) (rollback bool, err error) {
 	logx.WithContext(l.ctx).Infof("VipPromotionBonus distributing vipReward(%v)", reward)
 	if rate == "" {
 		return false, nil
@@ -242,6 +242,8 @@ func (l *vipLogic) BonusDistribution(reward *userGroup.VipReward, userCurrency, 
 		return true, err
 	}
 	logx.WithContext(l.ctx).Infof("SendBonusToKafka success: %v", award)
+	loc, _ := time.LoadLocation(timezone)
+	l.PromotionTransactionSync(mqMsg.PromotionType_VipPromotionBonus, award.CompanyId, award.AgentId, award.UserId, award.Currency, award.OrderId, award.Amount, loc)
 	return false, nil
 }
 
