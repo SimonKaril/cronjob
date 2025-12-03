@@ -7,28 +7,28 @@ Kafka:
     - "localhost:9092"
 
 Mode: pro
-Service: formal   # guest 或 formal
+Service: formal # guest 或 formal
 
 CronjobInterval:
   VipLevelChangeInterval: "*/10 * * * *"
   CashbackDistributionInterval: "*/10 * * * *"
   VipPromotionBonusInterval: "*/10 * * * *"
   BalanceResetCheckIntervalForTesting: "*/30 * * * *" # 测试dev或test环境下，每30分钟执行重置
-  BalanceResetCheckInterval: "0 */1 * * *"  # 每间隔1小时0分时执行检查
-  CompanyTimeZoneHourClock: 0   # 填写0-23数值
+  BalanceResetCheckInterval: "0 */1 * * *" # 每间隔1小时0分时执行检查
+  CompanyTimeZoneHourClock: 0 # 填写0-23数值
   AgentCommissionInterval: "0 2 2 * *"
   CommissionAccumulationMonths: 2
   BatchMemberSize: 5000 # 会员升降级每次处理会员的数量
   CleanupGuestDataInterval: "0 1 * * *" # 每天凌晨1点执行清理过期的访客数据
   # 会员退水
-  UsersRebateCheckInterval: "*/10 * * * *"  # 每间隔1小时0分时执行检查
+  UsersRebateCheckInterval: "*/10 * * * *" # 每间隔1小时0分时执行检查
   # 银行类型自动分类
   BankTypeAutoClassifyInterval: "30 6 * * *" # 公司时区每天早晨6.30am执行银行类型自动分类
 
   # 游戏betDetail多语言
   GamesBetDetailTranslation: "30 2 * * *" # 公司时区每天早晨2.30am执行游戏多语言翻译
 
-  VnCreditBalanceResetCheckInterval: "*/30 * * * *"  # 每间隔1小时0分时执行检查
+  VnCreditBalanceResetCheckInterval: "*/30 * * * *" # 每间隔1小时0分时执行检查
   VnCreditCompanyTimeZoneHourClock: 12
 
 Temporal:
@@ -53,7 +53,6 @@ Log:
   Level: info
   Encoding: json
   KeepDays: 7
-
 
 UsersRpc:
   Etcd:
@@ -102,4 +101,11 @@ SystemRpc:
     Hosts:
       - etcd:2379
     Key: cash.system.rpc
+  Timeout: 5000 # 5秒
+
+ReportRpc:
+  Etcd:
+    Hosts:
+      - etcd:2379
+    Key: cash.reports.rpc
   Timeout: 5000 # 5秒

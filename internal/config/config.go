@@ -28,6 +28,9 @@ type CronjobInterval struct {
 
 	VnCreditBalanceResetCheckInterval string
 	VnCreditCompanyTimeZoneHourClock  int
+
+	// 代理利润每日数据统计
+	AgentProfileDailyInterval string
 }
 
 type Config struct {
@@ -44,6 +47,7 @@ type Config struct {
 	CashFlowRpc  zrpc.RpcClientConf
 	CurrencyRpc  zrpc.RpcClientConf
 	FinanceRpc   zrpc.RpcClientConf
+	ReportRpc    zrpc.RpcClientConf
 	Temporal     struct {
 		Host      string
 		Namespace string
