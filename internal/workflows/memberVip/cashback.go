@@ -139,6 +139,9 @@ func (l *vipLogic) SingleCompanyCashbackDistribution(ctx workflow.Context, compa
 		cashbacks = append(cashbacks, listCashbackRecordResp.CashbackRecords...)
 		currTotals += pageSize
 	}
+	if len(cashbacks) == 0 {
+		return nil
+	}
 
 	// 转化为用户最近充值的币种
 	// 批量获取用户最近充值的币种
