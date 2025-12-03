@@ -16,8 +16,10 @@ import (
 
 // 银行类型调动过滤工作流
 func (l *logic) ExecuteTransferFilterJobWorkflow(ctx workflow.Context, req *userGroup.TransferJob) error {
+	defaultWorkflowOptions := internalTemporal.DefaultChildWorkflowOptions()
+	defaultWorkflowOptions.WorkflowExecutionTimeout = 30 * time.Minute
 	ctx = workflow.WithActivityOptions(ctx, internalTemporal.DefaultActivityOptions())
-	ctx = workflow.WithChildOptions(ctx, internalTemporal.DefaultChildWorkflowOptions())
+	ctx = workflow.WithChildOptions(ctx, defaultWorkflowOptions)
 	logger := workflow.GetLogger(ctx)
 	logger.Info("ExecuteTransferFilterJobWorkflow start", "req", req)
 	if req == nil {
@@ -172,7 +174,7 @@ func (l *logic) ExcuteMemberFilterWorkflowChild(ctx workflow.Context, req *userG
 		return err
 	}
 
-	page := &users.Pagination{Page: 1, PageSize: 200}
+	page := &users.Pagination{Page: 1, PageSize: 50}
 	for {
 		list := struct {
 			Useritems map[int64]*userGroup.TransferUserItem
