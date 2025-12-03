@@ -282,19 +282,13 @@ func (l *vipLogic) ListCashbackRecord(company []int64, page int64, pageSize int6
 			PageSize: pageSize,
 		},
 	})
-
 	if err != nil {
 		logx.WithContext(l.ctx).Errorf("ListCashbackRecord failed: %v", err)
 		return nil, err
 	}
-
 	if cashbackList.BaseResp.Code != svcErr.Success {
 		logx.WithContext(l.ctx).Infof("ListCashbackRecord failed: %v", cashbackList.BaseResp.Message)
 		return nil, errors.New(cashbackList.BaseResp.Message)
-	}
-
-	if len(cashbackList.CashbackRecords) == 0 {
-		return nil, nil
 	}
 	return cashbackList, nil
 
