@@ -117,7 +117,7 @@ func (l *vipLogic) SingleCompanyCashbackDistribution(ctx workflow.Context, compa
 	}
 
 	var (
-		listCashbackRecordResp *userGroup.ListCashbackRecordResponse
+		listCashbackRecordResp userGroup.ListCashbackRecordResponse
 		page, pageSize         = 1, 500
 	)
 	err = workflow.ExecuteActivity(ctx, l.ListCashbackRecord, []int64{company.Company.User.Id}, page, pageSize).Get(ctx, &listCashbackRecordResp)
