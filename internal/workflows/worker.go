@@ -7,6 +7,7 @@ import (
 	"git.168tzi.com/cash/cronjob/base"
 	"git.168tzi.com/cash/cronjob/internal/svc"
 	"git.168tzi.com/cash/cronjob/internal/workflows/agent"
+	"git.168tzi.com/cash/cronjob/internal/workflows/agentProfile"
 	"git.168tzi.com/cash/cronjob/internal/workflows/balanceReset"
 	"git.168tzi.com/cash/cronjob/internal/workflows/balanceSnapshot"
 	"git.168tzi.com/cash/cronjob/internal/workflows/bankType"
