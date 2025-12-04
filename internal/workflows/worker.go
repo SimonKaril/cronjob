@@ -181,6 +181,12 @@ func NewWorkers(ctx *svc.ServiceContext) {
 	gamesTranslationCrowdinWorker.RegisterWorkflow(gamesLogic.GamesCrowdinDownload)
 	gamesTranslationCrowdinWorker.RegisterActivity(gamesLogic.GamesCrowdinDownloadActivity)
 
+	// 代理利润每日数据统计
+	agentProfileDailyLogic := agentProfile.NewAgentProfileLogic(ctx)
+	agentProfileDailyWorker := worker.New(ctx.TemporalCli, agentProfile.AgentProfileDailyWorkflowQueue, worker.Options{})
+	agentProfileDailyWorker.RegisterWorkflow(agentProfileDailyLogic.AgentProfileDaily)
+	agentProfileDailyWorker.RegisterActivity(agentProfileDailyLogic.AgentProfileDailyProductHandler)
+
 	if ctx.Config.Service == string(base.FormalService) {
 		workers = append(workers, levelChangeWorker)
 		workers = append(workers, promotionBonusWorker)
@@ -197,6 +203,8 @@ func NewWorkers(ctx *svc.ServiceContext) {
 		workers = append(workers, vnCreditResetWorker)
 		workers = append(workers, bankTypeTransferJobWorker)
 		workers = append(workers, bankTypeTransferExcuteWorker)
+
+		workers = append(workers, agentProfileDailyWorker)
 	}
 	if ctx.Config.Service == string(base.GuestService) {
 		workers = append(workers, clearGuestWorker)

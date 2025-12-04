@@ -57,6 +57,9 @@ func start(ctx *svc.ServiceContext) {
 		// 根据公司时区重置越南信用模式会员余额
 		workflows.VnCreditBalanceResetTask(ctx)
 
+		// 代理利润每日数据统计
+		workflows.AgentProfileDailyTask(ctx)
+
 	}
 	if ctx.Config.Service == string(base.GuestService) {
 		// 清理过期游客数据
