@@ -54,7 +54,6 @@ func NewWorkers(ctx *svc.ServiceContext) {
 	cashbackDistributionWorker := worker.New(ctx.TemporalCli, memberVip.VipCashbackDistributionWorkflowQueue, worker.Options{})
 	cashbackDistributionWorker.RegisterWorkflow(vipLogic.CashbackDistribution)
 	cashbackDistributionWorker.RegisterActivity(vipLogic.ListCompanyActivity)
-	cashbackDistributionWorker.RegisterActivity(vipLogic.ListCashbackRecord)
 
 	singleCashbackWorker := worker.New(ctx.TemporalCli, memberVip.SingleCompanyCashbackDistributionWorkflowQueue, worker.Options{})
 	singleCashbackWorker.RegisterWorkflow(vipLogic.SingleCompanyCashbackDistribution)
@@ -62,6 +61,7 @@ func NewWorkers(ctx *svc.ServiceContext) {
 	singleCashbackWorker.RegisterActivity(vipLogic.GetUserLastDepositCurrency)
 	singleCashbackWorker.RegisterActivity(vipLogic.MemberCashbackDistribution)
 	singleCashbackWorker.RegisterActivity(vipLogic.CashbackRollback)
+	singleCashbackWorker.RegisterActivity(vipLogic.ListCashbackRecord)
 
 	// 信用余额重置工作流程注册
 	balanceResetLogic := balanceReset.NewBalanceResetLogic(ctx)
