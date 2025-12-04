@@ -1,6 +1,7 @@
-package agent
+package agentProfile
 
 import (
+	"context"
 	"fmt"
 	"math/rand/v2"
 	"time"
@@ -8,7 +9,9 @@ import (
 	"git.168tzi.com/cash/common/protocol/reports"
 	"git.168tzi.com/cash/common/protocol/users"
 	"git.168tzi.com/cash/common/svcErr"
+	"git.168tzi.com/cash/common/trace"
 	"git.168tzi.com/cash/cronjob/base"
+	"git.168tzi.com/cash/cronjob/internal/svc"
 	"git.168tzi.com/cash/cronjob/internal/workflows/temporal"
 	"github.com/pkg/errors"
 	"github.com/zeromicro/go-zero/core/logx"
@@ -16,28 +19,33 @@ import (
 	"go.temporal.io/sdk/workflow"
 )
 
-type AgentProfileDailyParam struct {
-	Timezone    string
-	MonthOffset int
+type AgentProfileLogic struct {
+	ctx    context.Context
+	svcCtx *svc.ServiceContext
 }
 
 const (
 	AgentProfileDailyWorkflowQueue = "agent-profile-daily-workflows-queue"
 )
 
-func (l *agentLogic) StartAgentProfileDailyWorkflow(timezone string) error {
-	id := fmt.Sprintf("%s-%s", AgentProfileDailyWorkflowQueue, timezone)
+func NewAgentProfileLogic(svcCtx *svc.ServiceContext) *AgentProfileLogic {
+	return &AgentProfileLogic{
+		ctx:    trace.RecreateTraceContext(context.Background(), trace.Params{}),
+		svcCtx: svcCtx,
+	}
+}
+
+func (l *AgentProfileLogic) StartAgentProfileDailyWorkflow(ctx *svc.ServiceContext) error {
+	id := fmt.Sprintf("%s", AgentProfileDailyWorkflowQueue)
 	options := client.ScheduleOptions{
 		ID: id,
 		Spec: client.ScheduleSpec{
 			CronExpressions: []string{l.svcCtx.Config.CronjobInterval.AgentProfileDailyInterval},
-			TimeZoneName:    timezone,
 		},
 		Action: &client.ScheduleWorkflowAction{
-			ID:        fmt.Sprintf("agent_profile_daily_workflow_time_zone_%v", timezone),
+			ID:        fmt.Sprintf("agent_profile_daily_workflow"),
 			TaskQueue: AgentProfileDailyWorkflowQueue,
 			Workflow:  l.AgentProfileDaily,
-			Args:      []interface{}{AgentProfileDailyParam{Timezone: timezone, MonthOffset: 0}},
 		},
 	}
 	schedule := l.svcCtx.TemporalCli.ScheduleClient().GetHandle(l.ctx, id)
@@ -60,7 +68,7 @@ func (l *agentLogic) StartAgentProfileDailyWorkflow(timezone string) error {
 	return err
 }
 
-func (l *agentLogic) AgentProfileDaily(ctx workflow.Context, param AgentProfileDailyParam) error {
+func (l *AgentProfileLogic) AgentProfileDaily(ctx workflow.Context) error {
 	logger := workflow.GetLogger(ctx)
 	ctx = workflow.WithActivityOptions(ctx, temporal.DefaultActivityOptions())
 	ctx = workflow.WithChildOptions(ctx, temporal.DefaultChildWorkflowOptions())
@@ -80,18 +88,17 @@ func (l *agentLogic) AgentProfileDaily(ctx workflow.Context, param AgentProfileD
 	for _, companyInfo := range companyInfoList.ElementList {
 		if companyInfo == nil || companyInfo.Company == nil ||
 			companyInfo.Company.User == nil || companyInfo.Company.CompanyExtra == nil ||
-			companyInfo.Company.CompanyExtra.Timezone != param.Timezone {
+			len(companyInfo.Company.CompanyExtra.Timezone) == 0 {
 			continue
 		}
 		companyId := companyInfo.Company.User.CompanyId
-		companyMode := companyInfo.Company.User.CompanyMode
-		defaultCurrency := companyInfo.Company.User.DefaultCurrency
+		companyTimeZone := companyInfo.Company.CompanyExtra.Timezone
 
-		err := workflow.ExecuteChildWorkflow(ctx, l.AgentCommissionRebateProductHandler, param.Timezone, companyId, companyMode, defaultCurrency, nil, param.MonthOffset).Get(ctx, nil)
+		err := workflow.ExecuteChildWorkflow(ctx, l.AgentProfileDailyProductHandler, companyTimeZone, companyId).Get(ctx, nil)
 		if err != nil {
 			logger.Error("agentCommissionRebateProductCron error",
 				"error", err,
-				"timezone", param.Timezone,
+				"timezone", companyTimeZone,
 				"companyId", companyId)
 			return err
 		}
@@ -100,7 +107,7 @@ func (l *agentLogic) AgentProfileDaily(ctx workflow.Context, param AgentProfileD
 	return nil
 }
 
-func (l *agentLogic) AgentProfileDailyProductHandler(ctx workflow.Context, companyTimezone string, companyId int64) error {
+func (l *AgentProfileLogic) AgentProfileDailyProductHandler(ctx workflow.Context, companyTimezone string, companyId int64) error {
 	logger := workflow.GetLogger(ctx)
 	// ctx = workflow.WithActivityOptions(ctx, temporal.DefaultActivityOptions())
 	logger.Info("AgentProfileDailyProductHandler",
