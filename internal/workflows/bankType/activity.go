@@ -924,7 +924,7 @@ func (l *logic) GetBalanceAndCashFlowActivity(ctx context.Context, defaultCurren
 	if depositResp.BaseResp.Code != svcErr.Success {
 		return nil, errors.New(depositResp.BaseResp.Message)
 	}
-	logx.WithContext(l.ctx).Infof("GetBalanceAndCashFlowActivity depositResp: %+v", depositResp)
+	logx.WithContext(l.ctx).Infof("GetBalanceAndCashFlowActivity depositResp: %v", depositResp.Sum)
 
 	depositMap := depositResp.Sum
 
