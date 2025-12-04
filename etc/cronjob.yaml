@@ -31,6 +31,9 @@ CronjobInterval:
   VnCreditBalanceResetCheckInterval: "*/30 * * * *" # 每间隔1小时0分时执行检查
   VnCreditCompanyTimeZoneHourClock: 12
 
+  # 每日代理利润
+  AgentProfileDailyInterval: "*/30 * * * *" # 每间隔30分时执行检查
+
 Temporal:
   Host: "localhost:7233"
   Namespace: "default"
