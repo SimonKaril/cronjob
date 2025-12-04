@@ -64,32 +64,17 @@ func (l *vipLogic) CashbackDistribution(ctx workflow.Context, timezone string) e
 		return err
 	}
 
-	companyIDs := make([]int64, len(companyList))
-	for i, company := range companyList {
-		companyIDs[i] = company.Company.User.Id
-	}
-	var cashbackList map[int64][]*userGroup.CashbackRecord
-	err = workflow.ExecuteActivity(ctx, l.ListCashbackRecord, companyIDs).Get(ctx, &cashbackList)
-	if err != nil || len(cashbackList) == 0 {
-		logger.Info("listCashbackRecord failed", "error", err, "cashbackList", len(cashbackList))
-		return err
-	}
 	// 按公司分组 并行为每家公司启动子 Workflow
 	futures := make([]workflow.ChildWorkflowFuture, len(companyList))
 	for i, company := range companyList {
 		if company.Company.CompanyExtra.Timezone != timezone {
 			continue
 		}
-		cashbacks := cashbackList[company.Company.User.Id]
-		if len(cashbacks) == 0 {
-			logger.Info("listCashbackRecord no cashbackList for company", "companyId", company.Company.User.Id)
-			continue
-		}
 		cctx := workflow.WithChildOptions(ctx, workflow.ChildWorkflowOptions{
 			WorkflowID: fmt.Sprintf("%s-%v-%d", "cashback", l.now.UnixMilli(), company.Company.User.Id),
 			TaskQueue:  SingleCompanyCashbackDistributionWorkflowQueue,
 		})
-		futures[i] = workflow.ExecuteChildWorkflow(cctx, l.SingleCompanyCashbackDistribution, company, cashbacks)
+		futures[i] = workflow.ExecuteChildWorkflow(cctx, l.SingleCompanyCashbackDistribution, company)
 	}
 
 	// 等待所有子 Workflow 完成
@@ -118,7 +103,7 @@ type UnionCashbackRecord struct {
 }
 
 // SingleCompanyCashbackDistribution workflow
-func (l *vipLogic) SingleCompanyCashbackDistribution(ctx workflow.Context, company *users.CompanyElementInfo, cashbacks []*userGroup.CashbackRecord) error {
+func (l *vipLogic) SingleCompanyCashbackDistribution(ctx workflow.Context, company *users.CompanyElementInfo) error {
 	logger := workflow.GetLogger(ctx)
 	logger.Info("SingleCompanyCashbackDistribution start")
 	ctx = workflow.WithActivityOptions(ctx, temporal.DefaultActivityOptions())
@@ -129,6 +114,33 @@ func (l *vipLogic) SingleCompanyCashbackDistribution(ctx workflow.Context, compa
 	if err != nil {
 		logger.Error("ListRate failed for company", "companyId", company.Company.User.Id, "error", err)
 		return err
+	}
+
+	var (
+		listCashbackRecordResp userGroup.ListCashbackRecordResponse
+		page, pageSize         = 1, 500
+	)
+	err = workflow.ExecuteActivity(ctx, l.ListCashbackRecord, []int64{company.Company.User.Id}, page, pageSize).Get(ctx, &listCashbackRecordResp)
+	if err != nil {
+		logger.Info("listCashbackRecord failed", "error", err)
+		return err
+	}
+	cashbacks := make([]*userGroup.CashbackRecord, 0, listCashbackRecordResp.Pagination.Total)
+	cashbacks = append(cashbacks, listCashbackRecordResp.CashbackRecords...)
+	currTotals := pageSize
+	total := int(listCashbackRecordResp.Pagination.Total)
+	for currTotals < total {
+		page++
+		err = workflow.ExecuteActivity(ctx, l.ListCashbackRecord, []int64{company.Company.User.Id}, page, pageSize).Get(ctx, &listCashbackRecordResp)
+		if err != nil {
+			logger.Info("listCashbackRecord failed", "error", err)
+			return err
+		}
+		cashbacks = append(cashbacks, listCashbackRecordResp.CashbackRecords...)
+		currTotals += pageSize
+	}
+	if len(cashbacks) == 0 {
+		return nil
 	}
 
 	// 转化为用户最近充值的币种
@@ -256,7 +268,7 @@ func (l *vipLogic) CashbackRollback(ids []int64, failReason string) error {
 }
 
 // 获取未派发的返现记录
-func (l *vipLogic) ListCashbackRecord(company []int64) (map[int64][]*userGroup.CashbackRecord, error) {
+func (l *vipLogic) ListCashbackRecord(company []int64, page int64, pageSize int64) (*userGroup.ListCashbackRecordResponse, error) {
 	endTimestamp := l.now.UnixMilli() - time.Duration(time.Hour*8).Milliseconds() // 生产环境只获取当天零点之前的返现纪录
 	if l.svcCtx.Config.Mode == service.DevMode || l.svcCtx.Config.Mode == service.TestMode {
 		endTimestamp = 0
@@ -265,32 +277,31 @@ func (l *vipLogic) ListCashbackRecord(company []int64) (map[int64][]*userGroup.C
 		CompanyId:    company,
 		Claimed:      new(bool),
 		EndTimestamp: endTimestamp,
+		Pagination: &userGroup.Pagination{
+			Page:     page,
+			PageSize: pageSize,
+		},
 	})
-
 	if err != nil {
 		logx.WithContext(l.ctx).Errorf("ListCashbackRecord failed: %v", err)
 		return nil, err
 	}
-
 	if cashbackList.BaseResp.Code != svcErr.Success {
 		logx.WithContext(l.ctx).Infof("ListCashbackRecord failed: %v", cashbackList.BaseResp.Message)
 		return nil, errors.New(cashbackList.BaseResp.Message)
 	}
-
-	if len(cashbackList.CashbackRecords) == 0 {
-		return nil, nil
-	}
+	return cashbackList, nil
 
 	// 处理返回的返现记录
-	res := make(map[int64][]*userGroup.CashbackRecord)
-	for _, cashback := range cashbackList.CashbackRecords {
-		if _, ok := res[cashback.CompanyId]; !ok {
-			res[cashback.CompanyId] = make([]*userGroup.CashbackRecord, 0)
-		}
-		res[cashback.CompanyId] = append(res[cashback.CompanyId], cashback)
-	}
+	// res := make(map[int64][]*userGroup.CashbackRecord)
+	// for _, cashback := range cashbackList.CashbackRecords {
+	// 	if _, ok := res[cashback.CompanyId]; !ok {
+	// 		res[cashback.CompanyId] = make([]*userGroup.CashbackRecord, 0)
+	// 	}
+	// 	res[cashback.CompanyId] = append(res[cashback.CompanyId], cashback)
+	// }
 
-	return res, nil
+	// return res, nil
 }
 
 // 发送返现到kafka
