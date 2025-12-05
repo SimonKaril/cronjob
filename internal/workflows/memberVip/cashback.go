@@ -152,7 +152,7 @@ func (l *vipLogic) SingleCompanyCashbackDistribution(ctx workflow.Context, compa
 	logger.Info("listCashbackRecord cashbackList userIds", "userIds", userIds)
 	var currencies map[int64]string
 	endTimestamp := l.now.UnixMilli() - time.Duration(time.Hour*8).Milliseconds() // 生产环境只获取当天零点之前的返现纪录
-	startTimestamp := endTimestamp - time.Duration(time.Hour*24).Microseconds()   // 只获取24小时内的记录
+	startTimestamp := endTimestamp - time.Duration(time.Hour*24).Milliseconds()   // 只获取24小时内的记录
 	if l.svcCtx.Config.Mode == service.DevMode || l.svcCtx.Config.Mode == service.TestMode {
 		endTimestamp = l.now.UnixMilli()
 		startTimestamp = endTimestamp - time.Duration(time.Minute*10).Milliseconds() // 只获取10分钟内的记录
@@ -320,7 +320,7 @@ func (l *vipLogic) CashbackRollback(ids []int64, failReason string) error {
 // 获取未派发的返现记录数量
 func (l *vipLogic) GroupCashbackRecord(companyId int64) ([]*userGroup.CashbackRecordBucket, error) {
 	endTimestamp := l.now.UnixMilli() - time.Duration(time.Hour*8).Milliseconds() // 生产环境只获取当天零点之前的返现纪录
-	startTimestamp := endTimestamp - time.Duration(time.Hour*24).Microseconds()   // 只获取24小时内的记录
+	startTimestamp := endTimestamp - time.Duration(time.Hour*24).Milliseconds()   // 只获取24小时内的记录
 	if l.svcCtx.Config.Mode == service.DevMode || l.svcCtx.Config.Mode == service.TestMode {
 		endTimestamp = l.now.UnixMilli()
 		startTimestamp = endTimestamp - time.Duration(time.Minute*10).Milliseconds() // 只获取10分钟内的记录
@@ -346,7 +346,7 @@ func (l *vipLogic) GroupCashbackRecord(companyId int64) ([]*userGroup.CashbackRe
 // 获取未派发的返现记录
 func (l *vipLogic) ListCashbackRecord(companyId int64, userIds []int64, page int64, pageSize int64) (*userGroup.ListCashbackRecordResponse, error) {
 	endTimestamp := l.now.UnixMilli() - time.Duration(time.Hour*8).Milliseconds() // 生产环境只获取当天零点之前的返现纪录
-	startTimestamp := endTimestamp - time.Duration(time.Hour*24).Microseconds()   // 只获取24小时内的记录
+	startTimestamp := endTimestamp - time.Duration(time.Hour*24).Milliseconds()   // 只获取24小时内的记录
 	if l.svcCtx.Config.Mode == service.DevMode || l.svcCtx.Config.Mode == service.TestMode {
 		endTimestamp = l.now.UnixMilli()
 		startTimestamp = endTimestamp - time.Duration(time.Minute*10).Milliseconds() // 只获取10分钟内的记录
