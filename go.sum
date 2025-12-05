@@ -37,6 +37,8 @@ git.168tzi.com/cash/common v1.1.208 h1:CdpgY+6bSadrJUXITBDTkxaVR8bq2mcqQuV/Wrrw3
 git.168tzi.com/cash/common v1.1.208/go.mod h1:b+kL1/Ll2iUfOTtbPIHDfN2VtJF9uQZgrFHp+qVVwK8=
 git.168tzi.com/cash/common v1.1.209-0.20251203090914-10242d8a9009 h1:DtO9WYWVoqpCwNhc/uUxc4sIALNfITgwCrcuW+QAP3w=
 git.168tzi.com/cash/common v1.1.209-0.20251203090914-10242d8a9009/go.mod h1:b+kL1/Ll2iUfOTtbPIHDfN2VtJF9uQZgrFHp+qVVwK8=
+git.168tzi.com/cash/common v1.1.209-0.20251205081944-a45949b56c6a h1:/KorUwHW0w5QsvivMhu18/FH7jJFR5S+d+a1UQOqq2U=
+git.168tzi.com/cash/common v1.1.209-0.20251205081944-a45949b56c6a/go.mod h1:b+kL1/Ll2iUfOTtbPIHDfN2VtJF9uQZgrFHp+qVVwK8=
 github.com/BurntSushi/toml v0.3.1/go.mod h1:xHWCNGjB5oqiDr8zfno3MHue2Ht5sIBksp03qcyfWMU=
 github.com/BurntSushi/xgb v0.0.0-20160522181843-27f122750802/go.mod h1:IVnqGOEym/WlBOVXweHU+Q+/VP0lqqI8lqeDx9IjBqo=
 github.com/HdrHistogram/hdrhistogram-go v1.1.2 h1:5IcZpTvzydCQeHzK4Ef/D5rrSqwxob0t8PQPMybUNFM=

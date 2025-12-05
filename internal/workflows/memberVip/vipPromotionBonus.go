@@ -124,7 +124,7 @@ func (l *vipLogic) SingleCompanyPromotionBonus(ctx workflow.Context, company *us
 		userIds = append(userIds, b.UserId)
 	}
 	var currencies map[int64]string
-	err = workflow.ExecuteActivity(ctx, l.GetUserLastDepositCurrency, userIds).Get(ctx, &currencies)
+	err = workflow.ExecuteActivity(ctx, l.GetUserLastDepositCurrency, userIds, 0, 0).Get(ctx, &currencies)
 	if err != nil {
 		logger.Error("GetUserLastDepositCurrency failed for company", "companyId", company.Company.User.Id, "error", err)
 		return err
