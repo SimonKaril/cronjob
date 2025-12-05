@@ -924,7 +924,7 @@ func (l *logic) GetBalanceAndCashFlowActivity(ctx context.Context, defaultCurren
 	if depositResp.BaseResp.Code != svcErr.Success {
 		return nil, errors.New(depositResp.BaseResp.Message)
 	}
-	logx.WithContext(l.ctx).Infof("GetBalanceAndCashFlowActivity depositResp: %v", depositResp.Sum)
+	logx.WithContext(l.ctx).Infof("============GetBalanceAndCashFlowActivity============= req: %v depositResp: %v", depositReqParam, depositResp.Sum)
 
 	depositMap := depositResp.Sum
 
@@ -973,7 +973,7 @@ func (l *logic) GetBalanceAndCashFlowActivity(ctx context.Context, defaultCurren
 	if withdrawalResp.BaseResp.Code != svcErr.Success {
 		return nil, errors.New(withdrawalResp.BaseResp.Message)
 	}
-	logx.WithContext(l.ctx).Infof("GetBalanceAndCashFlowActivity withdrawalResp: %+v", withdrawalResp)
+	logx.WithContext(l.ctx).Infof("=================GetBalanceAndCashFlowActivity================ req: %v withdrawalResp: %+v", userIds, withdrawalResp.Sum)
 
 	for userId, sum := range withdrawalResp.Sum {
 		if sum == "" {
@@ -1000,7 +1000,6 @@ func (l *logic) GetBalanceAndCashFlowActivity(ctx context.Context, defaultCurren
 	if res.BaseResp.Code != svcErr.Success {
 		return nil, errors.New(res.BaseResp.Message)
 	}
-	logx.WithContext(l.ctx).Infof("GetBalanceAndCashFlowActivity res: %+v", res)
 
 	logx.WithContext(l.ctx).Infof("==========banktype transfer UserWallet===========: req: %v ret: %v", reqParams, res.WalletList)
 
@@ -1027,7 +1026,7 @@ func (l *logic) GetBalanceAndCashFlowActivity(ctx context.Context, defaultCurren
 			return nil, errors.New(depositResp.BaseResp.Message)
 		}
 
-		logx.WithContext(l.ctx).Infof("GetBalanceAndCashFlowActivity depositResp: %+v", depositResp)
+		logx.WithContext(l.ctx).Infof("=============GetBalanceAndCashFlowActivity=========== depositResp: %+v", depositResp.Sum)
 
 		totalDepositMap = depositResp.Sum
 	}
