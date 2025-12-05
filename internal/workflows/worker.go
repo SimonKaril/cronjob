@@ -122,7 +122,7 @@ func NewWorkers(ctx *svc.ServiceContext) {
 	agentProfileDailyLogic := agentProfile.NewAgentProfileLogic(ctx)
 	agentProfileDailyWorker := worker.New(ctx.TemporalCli, agentProfile.AgentProfileDailyWorkflowQueue, worker.Options{})
 	agentProfileDailyWorker.RegisterWorkflow(agentProfileDailyLogic.AgentProfileDaily)
-	agentProfileDailyWorker.RegisterActivity(agentProfileDailyLogic.AgentProfileDailyProductHandler)
+	agentProfileDailyWorker.RegisterWorkflow(agentProfileDailyLogic.AgentProfileDailyProductHandler)
 
 	bankTypeLogic := bankType.NewLogic(ctx)
 	bankTypeWorker := worker.New(ctx.TemporalCli, bankType.AutoClassifyWorkflowQueue, worker.Options{})
