@@ -54,6 +54,7 @@ func NewWorkers(ctx *svc.ServiceContext) {
 	cashbackDistributionWorker := worker.New(ctx.TemporalCli, memberVip.VipCashbackDistributionWorkflowQueue, worker.Options{})
 	cashbackDistributionWorker.RegisterWorkflow(vipLogic.CashbackDistribution)
 	cashbackDistributionWorker.RegisterActivity(vipLogic.ListCompanyActivity)
+	cashbackDistributionWorker.RegisterActivity(vipLogic.GroupCashbackRecord)
 
 	singleCashbackWorker := worker.New(ctx.TemporalCli, memberVip.SingleCompanyCashbackDistributionWorkflowQueue, worker.Options{})
 	singleCashbackWorker.RegisterWorkflow(vipLogic.SingleCompanyCashbackDistribution)
