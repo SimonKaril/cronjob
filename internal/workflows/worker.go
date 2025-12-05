@@ -187,7 +187,7 @@ func NewWorkers(ctx *svc.ServiceContext) {
 	agentProfileDailyLogic := agentProfile.NewAgentProfileLogic(ctx)
 	agentProfileDailyWorker := worker.New(ctx.TemporalCli, agentProfile.AgentProfileDailyWorkflowQueue, worker.Options{})
 	agentProfileDailyWorker.RegisterWorkflow(agentProfileDailyLogic.AgentProfileDaily)
-	agentProfileDailyWorker.RegisterActivity(agentProfileDailyLogic.AgentProfileDailyProductHandler)
+	agentProfileDailyWorker.RegisterWorkflow(agentProfileDailyLogic.AgentProfileDailyProductHandler)
 
 	if ctx.Config.Service == string(base.FormalService) {
 		workers = append(workers, levelChangeWorker)
