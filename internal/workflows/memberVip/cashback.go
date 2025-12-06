@@ -26,6 +26,12 @@ import (
 
 const BatchSize = 1000
 
+type CashbackDistributionParam struct {
+	Timezone     string
+	EndTimestamp int64
+	CompanyId    int64
+}
+
 func (l *vipLogic) StartCashbackWorkflow(timezone string) error {
 	id := fmt.Sprintf("%s-%s", VipCashbackDistributionWorkflowQueue, timezone)
 	options := client.ScheduleOptions{
@@ -35,9 +41,15 @@ func (l *vipLogic) StartCashbackWorkflow(timezone string) error {
 			TimeZoneName:    timezone,
 		},
 		Action: &client.ScheduleWorkflowAction{
-			TaskQueue:                VipCashbackDistributionWorkflowQueue,
-			Workflow:                 l.CashbackDistribution,
-			Args:                     []interface{}{timezone, 0, 0},
+			TaskQueue: VipCashbackDistributionWorkflowQueue,
+			Workflow:  l.CashbackDistribution,
+			Args: []interface{}{
+				CashbackDistributionParam{
+					Timezone:     timezone,
+					EndTimestamp: 0,
+					CompanyId:    0,
+				},
+			},
 			RetryPolicy:              temporal.DefaultRetryPolicy(),
 			WorkflowExecutionTimeout: time.Minute * 10,
 			WorkflowRunTimeout:       time.Minute * 10,
@@ -52,14 +64,14 @@ func (l *vipLogic) StartCashbackWorkflow(timezone string) error {
 }
 
 // CashbackDistribution workflow
-func (l *vipLogic) CashbackDistribution(ctx workflow.Context, timezone string, endTimestamp, companyId int64) error {
+func (l *vipLogic) CashbackDistribution(ctx workflow.Context, param CashbackDistributionParam) error {
 	logger := workflow.GetLogger(ctx)
 	logger.Info("MemberCashbackDistribution start")
 	ctx = workflow.WithActivityOptions(ctx, temporal.DefaultActivityOptions())
 
-	l.now = l.nowTime(timezone, workflow.Now(ctx), VipCashbackDistributionWorkflowQueue)
-	if endTimestamp != 0 {
-		l.now = l.nowTime(timezone, time.UnixMilli(endTimestamp), VipCashbackDistributionWorkflowQueue)
+	l.now = l.nowTime(param.Timezone, workflow.Now(ctx), VipCashbackDistributionWorkflowQueue)
+	if param.EndTimestamp != 0 {
+		l.now = l.nowTime(param.Timezone, time.UnixMilli(param.EndTimestamp), VipCashbackDistributionWorkflowQueue)
 	}
 
 	var companyList []*users.CompanyElementInfo
@@ -72,7 +84,7 @@ func (l *vipLogic) CashbackDistribution(ctx workflow.Context, timezone string, e
 	// 按公司分组 并行为每家公司启动子 Workflow
 	futures := make([]workflow.ChildWorkflowFuture, len(companyList))
 	for i, company := range companyList {
-		if (company.Company.CompanyExtra.Timezone != timezone) || (companyId != 0 && company.Company.User.Id != companyId) {
+		if (company.Company.CompanyExtra.Timezone != param.Timezone) || (param.CompanyId != 0 && company.Company.User.Id != param.CompanyId) {
 			continue
 		}
 
@@ -139,7 +151,13 @@ func (l *vipLogic) SingleCompanyCashbackDistribution(ctx workflow.Context, compa
 	}
 	logger.Info("listCashbackRecord cashbackList userIds", "userIds", userIds)
 	var currencies map[int64]string
-	err = workflow.ExecuteActivity(ctx, l.GetUserLastDepositCurrency, userIds).Get(ctx, &currencies)
+	endTimestamp := l.now.UnixMilli() - time.Duration(time.Hour*8).Milliseconds() // 生产环境只获取当天零点之前的返现纪录
+	startTimestamp := endTimestamp - time.Duration(time.Hour*24).Milliseconds()   // 只获取24小时内的记录
+	if l.svcCtx.Config.Mode == service.DevMode || l.svcCtx.Config.Mode == service.TestMode {
+		endTimestamp = l.now.UnixMilli()
+		startTimestamp = endTimestamp - time.Duration(time.Minute*10).Milliseconds() // 只获取10分钟内的记录
+	}
+	err = workflow.ExecuteActivity(ctx, l.GetUserLastDepositCurrency, userIds, startTimestamp, endTimestamp).Get(ctx, &currencies)
 	if err != nil {
 		logger.Error("GetUserLastDepositCurrency failed for company", "companyId", company.Company.User.Id, "error", err)
 		return err
@@ -204,7 +222,7 @@ func (l *vipLogic) SingleCompanyCashbackDistribution(ctx workflow.Context, compa
 						AgentId:   cashback.AgentId,
 						CreatorId: cashback.CompanyId,
 						Currency:  userCurrency,
-						Amount:    map[string]decimal.Decimal{userCurrency: amount},
+						Amount:    map[string]decimal.Decimal{cashback.Currency: amount},
 						RecordIds: []int64{cashback.Id},
 						Timezone:  company.Company.CompanyExtra.Timezone,
 					}
@@ -302,7 +320,7 @@ func (l *vipLogic) CashbackRollback(ids []int64, failReason string) error {
 // 获取未派发的返现记录数量
 func (l *vipLogic) GroupCashbackRecord(companyId int64) ([]*userGroup.CashbackRecordBucket, error) {
 	endTimestamp := l.now.UnixMilli() - time.Duration(time.Hour*8).Milliseconds() // 生产环境只获取当天零点之前的返现纪录
-	startTimestamp := endTimestamp - time.Duration(time.Hour*24).Microseconds()   // 只获取24小时内的记录
+	startTimestamp := endTimestamp - time.Duration(time.Hour*24).Milliseconds()   // 只获取24小时内的记录
 	if l.svcCtx.Config.Mode == service.DevMode || l.svcCtx.Config.Mode == service.TestMode {
 		endTimestamp = l.now.UnixMilli()
 		startTimestamp = endTimestamp - time.Duration(time.Minute*10).Milliseconds() // 只获取10分钟内的记录
@@ -328,14 +346,17 @@ func (l *vipLogic) GroupCashbackRecord(companyId int64) ([]*userGroup.CashbackRe
 // 获取未派发的返现记录
 func (l *vipLogic) ListCashbackRecord(companyId int64, userIds []int64, page int64, pageSize int64) (*userGroup.ListCashbackRecordResponse, error) {
 	endTimestamp := l.now.UnixMilli() - time.Duration(time.Hour*8).Milliseconds() // 生产环境只获取当天零点之前的返现纪录
+	startTimestamp := endTimestamp - time.Duration(time.Hour*24).Milliseconds()   // 只获取24小时内的记录
 	if l.svcCtx.Config.Mode == service.DevMode || l.svcCtx.Config.Mode == service.TestMode {
-		endTimestamp = 0
+		endTimestamp = l.now.UnixMilli()
+		startTimestamp = endTimestamp - time.Duration(time.Minute*10).Milliseconds() // 只获取10分钟内的记录
 	}
 	cashbackList, err := l.svcCtx.RpcCli.MemberVipRpcClient().ListCashbackRecord(l.ctx, &userGroup.ListCashbackRecordRequest{
-		CompanyId:    []int64{companyId},
-		UserId:       userIds,
-		Claimed:      new(bool),
-		EndTimestamp: endTimestamp,
+		CompanyId:      []int64{companyId},
+		UserId:         userIds,
+		Claimed:        new(bool),
+		EndTimestamp:   endTimestamp,
+		StartTimestamp: startTimestamp,
 		Pagination: &userGroup.Pagination{
 			Page:     page,
 			PageSize: pageSize,
