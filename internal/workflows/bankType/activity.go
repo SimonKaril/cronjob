@@ -933,8 +933,11 @@ func (l *logic) GetBalanceAndCashFlowActivity(ctx context.Context, defaultCurren
 			continue
 		}
 
+		// SumDepositAmountByUserIds接口只返回有充值记录的sum，所以只有过滤条件不为空且最小值不为0的情况才需要删除此userId
 		sum, ok := depositMap[item.UserId]
-		if !ok {
+		if !ok &&
+			(filter.DepositStartTime != nil && filter.DepositEndTime != nil) &&
+			(filter.TotalDepositLt != nil && filter.TotalDepositGt != nil) && *filter.TotalDepositGt != "0" {
 			delete((*userItemsMap), item.UserId)
 			continue
 		}
