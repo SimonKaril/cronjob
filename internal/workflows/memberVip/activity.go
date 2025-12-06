@@ -150,13 +150,10 @@ func (l *vipLogic) ListRate(company *users.CompanyElementInfo) (map[string]strin
 	defer logx.WithContext(l.ctx).Infof("ListRate end for company(%s)", company.Company.User.Account)
 	// 尝试使用ctx传入字段信息
 	rateCtx := metadata.SetOutgoingContextMetadataMap(l.ctx, map[string]interface{}{"Unscoped": true})
-	rates, err := l.svcCtx.RpcCli.CurrencyRpcClient().ListManualExchangeRate(rateCtx, &currency.ListManualExchangeRateRequest{
+	rates, err := l.svcCtx.RpcCli.CurrencyRpcClient().GetManualExchangeRateHistoryList(rateCtx, &currency.GetManualExchangeRateHistoryListRequest{
 		CompanyId:    company.Company.User.Id,
 		BaseCurrency: company.Company.User.DefaultCurrency,
-		Pagination: &currency.Pagination{
-			Page:     1,
-			PageSize: 100,
-		},
+		Timestamp:    l.now.UnixMilli(),
 	})
 
 	if err != nil {
@@ -170,19 +167,21 @@ func (l *vipLogic) ListRate(company *users.CompanyElementInfo) (map[string]strin
 	}
 
 	exchangeRate := make(map[string]string)
-	for _, rate := range rates.Info {
+	for _, rate := range rates.Data {
 		exchangeRate[rate.TargetCurrency] = rate.ExchangeRate
 	}
 
 	return exchangeRate, nil
 }
 
-func (l *vipLogic) GetUserLastDepositCurrency(userIds []int64) (map[int64]string, error) {
+func (l *vipLogic) GetUserLastDepositCurrency(userIds []int64, startTimestamp, endTimestamp int64) (map[int64]string, error) {
 	logx.WithContext(l.ctx).Infof("GetUserLastDepositCurrency start for %d users", len(userIds))
 	defer logx.WithContext(l.ctx).Infof("GetUserLastDepositCurrency end for %d users", len(userIds))
 	// 获取用户最近充值币种
 	req := &cashFlow.GetUsersLatestDepositCurrencyRequest{
-		UserIds: userIds,
+		UserIds:   userIds,
+		StartTime: startTimestamp,
+		EndTime:   endTimestamp,
 	}
 	userCurrencyList, err := l.svcCtx.RpcCli.CashFlowRpcClient().GetUsersLatestDepositCurrency(l.ctx, req)
 	if err != nil {
