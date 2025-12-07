@@ -150,6 +150,10 @@ func (l *vipLogic) SingleCompanyCashbackDistribution(ctx workflow.Context, compa
 		userIds = append(userIds, bucket.UserIds...)
 	}
 	logger.Info("listCashbackRecord cashbackList userIds", "userIds", userIds)
+	if len(userIds) == 0 {
+		return nil
+	}
+
 	var currencies map[int64]string
 	endTimestamp := l.now.UnixMilli() - time.Duration(time.Hour*8).Milliseconds() // 生产环境只获取当天零点之前的返现纪录
 	startTimestamp := endTimestamp - time.Duration(time.Hour*24).Milliseconds()   // 只获取24小时内的记录
