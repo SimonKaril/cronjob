@@ -196,7 +196,47 @@ func (l *vipLogic) GetUserLastDepositCurrency(userIds []int64, startTimestamp, e
 
 	logx.WithContext(l.ctx).Infof("userCurrencyList: %v", userCurrencyList.Currencies)
 
-	return userCurrencyList.Currencies, nil
+	// 若存在指定时间范围内，用户无充值行为，则取最近一次充值的币种
+	var (
+		userIds2        = make([]int64, 0, len(userIds)/2)
+		userCurrencyMap = make(map[int64]string, len(userCurrencyList.Currencies))
+	)
+	for _, userId := range userIds {
+		c, ok := userCurrencyList.Currencies[userId]
+		if !ok {
+			userIds2 = append(userIds2, userId)
+		}
+		if ok {
+			userCurrencyMap[userId] = c
+		}
+	}
+	if len(userIds2) > 0 {
+		req = &cashFlow.GetUsersLatestDepositCurrencyRequest{
+			UserIds:   userIds2,
+			StartTime: 0,
+			EndTime:   endTimestamp,
+		}
+		userCurrencyList2, err := l.svcCtx.RpcCli.CashFlowRpcClient().GetUsersLatestDepositCurrency(l.ctx, req)
+		if err != nil {
+			logx.WithContext(l.ctx).Errorf("GetUsersLatestDepositCurrency fail to get latest deposit currency: %v, req: %+v", err, req)
+			return nil, err
+		}
+
+		if userCurrencyList2.BaseResp.Code != svcErr.Success {
+			logx.WithContext(l.ctx).Infof("GetUsersLatestDepositCurrency fail to get latest deposit currency, message: %v, req: %+v", userCurrencyList2.BaseResp.Message, req)
+			return nil, errors.New(userCurrencyList2.BaseResp.Message)
+		}
+
+		logx.WithContext(l.ctx).Infof("userCurrencyList2: %v", userCurrencyList2.Currencies)
+		for userId, userCurrency := range userCurrencyList2.Currencies {
+			_, ok := userCurrencyMap[userId]
+			if !ok {
+				userCurrencyMap[userId] = userCurrency
+			}
+		}
+	}
+
+	return userCurrencyMap, nil
 }
 
 func (l *vipLogic) LevelRetentionActivity(ctx context.Context, vipConfigs []*userGroup.VipLevelWithConfig, member *userGroup.VipMemberWithLevelAndConfig) (*LevelRetentionResp, error) {
