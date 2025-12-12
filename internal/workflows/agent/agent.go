@@ -497,6 +497,9 @@ func (l *agentLogic) getAgentActiveDirectlyMemberNum(ctx context.Context, compan
 		userIdsInSameTable[int(id)%128] = append(userIdsInSameTable[int(id)%128], id)
 	}
 	for _, ids := range userIdsInSameTable {
+		if len(ids) == 0 {
+			continue
+		}
 		usersBetAmountResp, err := l.svcCtx.RpcCli.GamesRpcClient().GetUsersBetAmount(ctx,
 			&games.GetUsersBetAmountRequest{
 				Ids:       ids,
