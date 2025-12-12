@@ -111,7 +111,7 @@ func (l *agentLogic) AgentCommissionRebateProductHandler(ctx workflow.Context, t
 		return nil
 	}
 
-	commissionTime := time.Now().In(tz).AddDate(0, monthOffset, 0)
+	commissionTime := workflow.Now(ctx).In(tz).AddDate(0, monthOffset, 0)
 
 	lasterMonthStr := commissionTime.AddDate(0, -1, 0).In(tz).Format(base.YearMonthFormat)
 	commissionDate, err := time.ParseInLocation(base.YearMonthFormat, lasterMonthStr, tz)
