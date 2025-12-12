@@ -585,7 +585,7 @@ func (l *agentLogic) GenerateRebateModelActivity(ctx context.Context, detailsMap
 			activeNumResp, activeNumberSetting, err := l.getAgentActiveDirectlyMemberNum(l.ctx, companyId, agentId, startTime, endTime, defaultCurrency, exchangeRates)
 			if err != nil {
 				logx.WithContext(l.ctx).Errorf("generateRebateModel get active directly member num error,"+
-					" err: %v, companyId: %v, agentId: %v, startTima: %v, endTime: %v", err, companyId, agentId, commissionDate, commissionDate)
+					" err: %v, companyId: %v, agentId: %v, startTima: %v, endTime: %v", err, companyId, agentId, startTime, endTime)
 				status = userGroup.AgentCommissionStatus_CalculateActiveNumberErr
 			}
 			activeMemberNumber = int32(activeNumResp)
