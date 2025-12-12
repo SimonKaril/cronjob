@@ -98,6 +98,7 @@ func NewWorkers(ctx *svc.ServiceContext) {
 	agentLogic := agent.NewAgentCommission(ctx)
 	agentWorker := worker.New(ctx.TemporalCli, agent.AgentCommissionRebateWorkflowQueue, worker.Options{})
 	agentWorker.RegisterWorkflow(agentLogic.AgentCommissionRebate)
+	agentWorker.RegisterWorkflow(agentLogic.CompanyCommissionRebateProductHandler)
 	agentWorker.RegisterWorkflow(agentLogic.AgentCommissionRebateProductHandler)
 	agentWorker.RegisterActivity(agentLogic.FetchAgentCommissionReportPushInfo)
 	agentWorker.RegisterActivity(agentLogic.FetchAgentLevelsCommissionRebateSetting)
