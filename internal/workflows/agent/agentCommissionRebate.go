@@ -137,6 +137,10 @@ func (l *agentLogic) AgentCommissionRebateProductHandler(ctx workflow.Context, t
 	// 1. 获取公司上个月所有币种
 	var currencies []string
 	err = workflow.ExecuteActivity(ctx, l.GetCurrenciesActivity, companyId, commissionDateMilli, endTimestampMilli).Get(ctx, &currencies)
+	if err != nil {
+		logger.Error("AgentCommissionRebateProductHandler GetCurrenciesActivity error", "error", err.Error())
+		return nil
+	}
 	logger.Info("AgentCommissionRebateProductHandler currencys", "currencys", currencies)
 
 	var details []*userGroup.ListAgentCommissionReportPushInfoItem

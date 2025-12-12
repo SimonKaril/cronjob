@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"strings"
 	"time"
@@ -678,6 +679,9 @@ func (l *agentLogic) GenerateRebateModelActivity(ctx context.Context, detailsMap
 			rebateModel.AccumulationProfit = accumulationProfit.String()
 		} else {
 			rebateModel.SettleStatus = status // 数据异常无法处理
+		}
+		if status > userGroup.AgentCommissionStatus_Settled {
+			return GenerateRebateModelResp{}, fmt.Errorf("invalid settle status: %s", status.String())
 		}
 
 		rebateModels = append(rebateModels, &rebateModel)
