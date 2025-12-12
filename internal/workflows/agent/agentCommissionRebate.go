@@ -58,6 +58,7 @@ func (l *agentLogic) StartAgentCommissionRebateWorkflow(timezone string) error {
 }
 
 func (l *agentLogic) AgentCommissionRebate(ctx workflow.Context, param AgentCommissionRebateParam) error {
+	l.newTraceCtx()
 	logger := workflow.GetLogger(ctx)
 	ctx = workflow.WithActivityOptions(ctx, temporal.DefaultActivityOptions())
 	ctx = workflow.WithChildOptions(ctx, temporal.DefaultChildWorkflowOptions())
@@ -247,13 +248,13 @@ func (l *agentLogic) AgentCommissionRebateProductHandler(ctx workflow.Context, t
 				"error", err.Error(),
 				"currencys", currencies,
 				"commissionDate", commissionDate)
-			return nil
+			continue
 		}
 		if len(checkCommissionDetailsResp.SumValidBetAmountInfo) > 0 || len(checkCommissionDetailsResp.DepositInfo) > 0 {
 			logger.Error("AgentCommissionRebateProductHandler report service not push all agent data",
 				"userBetInfo", checkCommissionDetailsResp.SumValidBetAmountInfo,
 				"depositInfo", checkCommissionDetailsResp.DepositInfo)
-			return nil
+			continue
 		}
 
 		logger.Info("AgentCommissionRebateProductHandler detailsMap", "detailsMap", detailsMap)
@@ -273,11 +274,11 @@ func (l *agentLogic) AgentCommissionRebateProductHandler(ctx workflow.Context, t
 		ActiveNumberSettingMap := generateRebateModelResp.ActiveNumberSetting
 		if err != nil {
 			logger.Error("AgentCommissionRebateProductHandler generate rebate model error", "error", err.Error())
-			return nil
+			continue
 		}
 		if len(rebateTotals) == 0 {
 			logger.Info("AgentCommissionRebateProductHandler rebateTotals is empty", "companyId", companyId, "commissionDateMilli", commissionDateMilli)
-			return nil
+			continue
 		}
 		logger.Info("AgentCommissionRebateProductHandler generateRebateModel successful", "rebateTotals", rebateTotals)
 
@@ -286,7 +287,7 @@ func (l *agentLogic) AgentCommissionRebateProductHandler(ctx workflow.Context, t
 		rebateTotals, extraCommissionDetails, err = l.calculateExtraCommission(rebateTotals, settings, userMap, exchangeRates)
 		if err != nil {
 			logger.Error("AgentCommissionRebateProductHandler fail to calculate extra commission err", "error", err)
-			return nil
+			continue
 		}
 		logger.Info("AgentCommissionRebateProductHandler calculateExtraCommission successful",
 			"extraCommissionDetails", extraCommissionDetails)
@@ -326,7 +327,7 @@ func (l *agentLogic) AgentCommissionRebateProductHandler(ctx workflow.Context, t
 				subRebatesTotal,
 				subExtraCommissionDetails).Get(ctx, nil)
 			if err != nil {
-				return nil
+				continue
 			}
 		}
 	}

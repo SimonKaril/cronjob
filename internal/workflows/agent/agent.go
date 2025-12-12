@@ -14,6 +14,7 @@ import (
 	"git.168tzi.com/cash/common/protocol/users"
 	"git.168tzi.com/cash/common/svcErr"
 	"git.168tzi.com/cash/common/trace"
+	"git.168tzi.com/cash/common/utils"
 	"git.168tzi.com/cash/cronjob/internal/svc"
 	"github.com/samber/lo"
 	"github.com/shopspring/decimal"
@@ -40,6 +41,11 @@ func NewAgentCommission(svcCtx *svc.ServiceContext) *agentLogic {
 		ctx:    trace.RecreateTraceContext(context.Background(), trace.Params{}),
 		svcCtx: svcCtx,
 	}
+}
+
+func (l *agentLogic) newTraceCtx() {
+	traceId := utils.GetUUID()
+	l.ctx = trace.RecreateTraceContext(l.ctx, trace.Params{TraceID: traceId})
 }
 
 // 报表推送明细按照agentId分组
@@ -454,6 +460,10 @@ func (l *agentLogic) getAgentActiveDirectlyMemberNum(ctx context.Context, compan
 	//获取直属会员列表
 	directlyMemberIdsResp, err := l.svcCtx.RpcCli.UserRpcClient().GetDirectlyMemberIds(ctx, &users.GetDirectlyMemberIdsRequest{
 		UserId: agentId,
+		Pagination: &users.Pagination{
+			Page:     0,
+			PageSize: 100000,
+		},
 	})
 	if err != nil {
 		logx.WithContext(ctx).Errorf("getAgentActiveDirectlyMemberNum err: %v", err)
@@ -483,11 +493,6 @@ func (l *agentLogic) getAgentActiveDirectlyMemberNum(ctx context.Context, compan
 
 	userIdsInSameTable := make([][]int64, 128)
 	usersBetAmount := make(map[int64]*games.UserBetAmount, len(directlyMemberIdsResp.Ids))
-
-	if err != nil {
-		logx.WithContext(ctx).Errorf("getAgentActiveDirectlyMemberNum GetUsersBetAmount err: %v", err)
-		return 0, nil, err
-	}
 	for _, id := range directlyMemberIdsResp.Ids {
 		userIdsInSameTable[int(id)%128] = append(userIdsInSameTable[int(id)%128], id)
 	}
