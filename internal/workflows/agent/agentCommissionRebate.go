@@ -240,9 +240,20 @@ func (l *agentLogic) CompanyCommissionRebateProductHandler(ctx workflow.Context,
 		return nil
 	}
 
+	l.agentCommissionData = AgentCommissionData{
+		currencies:          currencies,
+		commissionDate:      commissionDate,
+		detailsMap:          detailsMap,
+		company:             companyUser,
+		commissionDateMilli: commissionDateMilli,
+		exchangeRates:       exchangeRates,
+		rebateSettings:      rebateSettings,
+		settings:            settings,
+	}
+
 	// 按照总代理分组计算
 	for _, agentsInfo := range agentLevelOneMap {
-		err := workflow.ExecuteChildWorkflow(ctx, l.AgentCommissionRebateProductHandler, currencies, commissionDate, detailsMap, agentsInfo, companyUser, commissionDateMilli, exchangeRates, rebateSettings, settings).Get(ctx, nil)
+		err := workflow.ExecuteChildWorkflow(ctx, l.AgentCommissionRebateProductHandler, agentsInfo).Get(ctx, nil)
 		if err != nil {
 			continue
 		}
@@ -251,17 +262,17 @@ func (l *agentLogic) CompanyCommissionRebateProductHandler(ctx workflow.Context,
 	return nil
 }
 
-func (l *agentLogic) AgentCommissionRebateProductHandler(ctx workflow.Context, currencies []string, commissionDate time.Time, detailsMap map[int64][]*userGroup.ListAgentCommissionReportPushInfoItem, agentsInfo []*users.User, companyUser *users.User, commissionDateMilli int64, exchangeRates []*userGroup.ExchageRate, rebateSettings []*userGroup.AgentCommissionRebateSetting, settings []*userGroup.AgentLevelsCommissionRebateSetting) error {
+func (l *agentLogic) AgentCommissionRebateProductHandler(ctx workflow.Context, agentsInfo []*users.User) error {
 	logger := workflow.GetLogger(ctx)
 	ctx = workflow.WithActivityOptions(ctx, temporal.DefaultActivityOptions())
 	// 校验是否已推送所有数据
 	var checkCommissionDetailsResp CheckCommissionDetailsResp
-	err := workflow.ExecuteActivity(ctx, l.CheckCommissionDetailsActivity, currencies, commissionDate, detailsMap, agentsInfo).Get(ctx, &checkCommissionDetailsResp)
+	err := workflow.ExecuteActivity(ctx, l.CheckCommissionDetailsActivity, agentsInfo).Get(ctx, &checkCommissionDetailsResp)
 	if err != nil {
 		logger.Error("AgentCommissionRebateProductHandler error",
 			"error", err.Error(),
-			"currencys", currencies,
-			"commissionDate", commissionDate)
+			"currencys", l.agentCommissionData.currencies,
+			"commissionDate", l.agentCommissionData.commissionDate)
 		return err
 	}
 	if len(checkCommissionDetailsResp.SumValidBetAmountInfo) > 0 || len(checkCommissionDetailsResp.DepositInfo) > 0 {
@@ -271,18 +282,14 @@ func (l *agentLogic) AgentCommissionRebateProductHandler(ctx workflow.Context, c
 		return err
 	}
 
-	logger.Info("AgentCommissionRebateProductHandler detailsMap", "detailsMap", detailsMap)
+	logger.Info("AgentCommissionRebateProductHandler agentCommissionData", "agentCommissionData", l.agentCommissionData)
 	logger.Info("AgentCommissionRebateProductHandler agentsInfo", "agentsInfo", agentsInfo)
-	logger.Info("AgentCommissionRebateProductHandler commissionDateMilli", "commissionDateMilli", commissionDateMilli)
-	logger.Info("AgentCommissionRebateProductHandler exchangeRates", "exchangeRates", exchangeRates)
-	logger.Info("AgentCommissionRebateProductHandler rebateSettings", "rebateSettings", rebateSettings)
 
-	agentsInfo = append(agentsInfo, companyUser)
+	agentsInfo = append(agentsInfo, l.agentCommissionData.company)
 
 	// 计算汇总后的活动金,退水,直属总盈亏,活跃人数,有效盈亏,佣金
 	var generateRebateModelResp GenerateRebateModelResp
-	err = workflow.ExecuteActivity(ctx, l.GenerateRebateModelActivity, detailsMap, agentsInfo, companyUser.Id,
-		commissionDateMilli, exchangeRates, rebateSettings, companyUser.DefaultCurrency).Get(ctx, &generateRebateModelResp)
+	err = workflow.ExecuteActivity(ctx, l.GenerateRebateModelActivity, agentsInfo).Get(ctx, &generateRebateModelResp)
 	rebateTotals := generateRebateModelResp.AgentCommissionRebateProductTotals
 	userMap := generateRebateModelResp.UserMap
 	ActiveNumberSettingMap := generateRebateModelResp.ActiveNumberSetting
@@ -291,14 +298,14 @@ func (l *agentLogic) AgentCommissionRebateProductHandler(ctx workflow.Context, c
 		return err
 	}
 	if len(rebateTotals) == 0 {
-		logger.Info("AgentCommissionRebateProductHandler rebateTotals is empty", "companyId", companyUser.Id, "commissionDateMilli", commissionDateMilli)
+		logger.Info("AgentCommissionRebateProductHandler rebateTotals is empty", "companyId", l.agentCommissionData.company.Id, "commissionDateMilli", l.agentCommissionData.commissionDateMilli)
 		return err
 	}
 	logger.Info("AgentCommissionRebateProductHandler generateRebateModel successful", "rebateTotals", rebateTotals)
 
 	// 计算额外佣金,总佣金
 	var extraCommissionDetails = []*userGroup.ExtraCommissionDetail{}
-	rebateTotals, extraCommissionDetails, err = l.calculateExtraCommission(rebateTotals, settings, userMap, exchangeRates)
+	rebateTotals, extraCommissionDetails, err = l.calculateExtraCommission(rebateTotals, l.agentCommissionData.settings, userMap, l.agentCommissionData.exchangeRates)
 	if err != nil {
 		logger.Error("AgentCommissionRebateProductHandler fail to calculate extra commission err", "error", err)
 		return err
@@ -308,7 +315,7 @@ func (l *agentLogic) AgentCommissionRebateProductHandler(ctx workflow.Context, c
 	logger.Info("AgentCommissionRebateProductHandler calculateExtraCommission rebateTotals successful",
 		"rebateTotals", rebateTotals)
 
-	activeNumberSetting := ActiveNumberSettingMap[companyUser.Id]
+	activeNumberSetting := ActiveNumberSettingMap[l.agentCommissionData.company.Id]
 
 	limit := 50
 	totalTimes := (len(rebateTotals) / limit) + 1
@@ -334,9 +341,7 @@ func (l *agentLogic) AgentCommissionRebateProductHandler(ctx workflow.Context, c
 		}
 		subExtraCommissionDetails := extraCommissionDetails[start:end]
 
-		err = workflow.ExecuteActivity(ctx, l.GenerateAgentCommissionRebatesInfo, exchangeRates,
-			settings,
-			rebateSettings,
+		err = workflow.ExecuteActivity(ctx, l.GenerateAgentCommissionRebatesInfo,
 			activeNumberSetting,
 			subRebatesTotal,
 			subExtraCommissionDetails).Get(ctx, nil)
