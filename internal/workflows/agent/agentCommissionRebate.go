@@ -253,6 +253,7 @@ func (l *agentLogic) CompanyCommissionRebateProductHandler(ctx workflow.Context,
 
 func (l *agentLogic) AgentCommissionRebateProductHandler(ctx workflow.Context, currencies []string, commissionDate time.Time, detailsMap map[int64][]*userGroup.ListAgentCommissionReportPushInfoItem, agentsInfo []*users.User, companyUser *users.User, commissionDateMilli int64, exchangeRates []*userGroup.ExchageRate, rebateSettings []*userGroup.AgentCommissionRebateSetting, settings []*userGroup.AgentLevelsCommissionRebateSetting) error {
 	logger := workflow.GetLogger(ctx)
+	ctx = workflow.WithActivityOptions(ctx, temporal.DefaultActivityOptions())
 	// 校验是否已推送所有数据
 	var checkCommissionDetailsResp CheckCommissionDetailsResp
 	err := workflow.ExecuteActivity(ctx, l.CheckCommissionDetailsActivity, currencies, commissionDate, detailsMap, agentsInfo).Get(ctx, &checkCommissionDetailsResp)
