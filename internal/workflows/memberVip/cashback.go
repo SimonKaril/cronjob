@@ -151,11 +151,10 @@ func (l *vipLogic) SingleCompanyCashbackDistribution(ctx workflow.Context, compa
 	}
 	logger.Info("listCashbackRecord cashbackList userIds", "userIds", userIds)
 	var currencies map[int64]string
-	endTimestamp := l.now.UnixMilli() - time.Duration(time.Hour*8).Milliseconds() // 生产环境只获取当天零点之前的返现纪录
-	startTimestamp := endTimestamp - time.Duration(time.Hour*24).Milliseconds()   // 只获取24小时内的记录
+	endTimestamp := l.now.UnixMilli() - time.Duration(time.Hour*8).Milliseconds()
+	startTimestamp := company.Company.User.CreateTime // 获取从公司创建开始到当天零点最新的用户充值记录
 	if l.svcCtx.Config.Mode == service.DevMode || l.svcCtx.Config.Mode == service.TestMode {
 		endTimestamp = l.now.UnixMilli()
-		startTimestamp = endTimestamp - time.Duration(time.Minute*10).Milliseconds() // 只获取10分钟内的记录
 	}
 	err = workflow.ExecuteActivity(ctx, l.GetUserLastDepositCurrency, userIds, startTimestamp, endTimestamp).Get(ctx, &currencies)
 	if err != nil {
