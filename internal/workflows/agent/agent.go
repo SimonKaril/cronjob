@@ -26,8 +26,24 @@ const (
 )
 
 type agentLogic struct {
-	ctx    context.Context
-	svcCtx *svc.ServiceContext
+	ctx                 context.Context
+	svcCtx              *svc.ServiceContext
+	agentCommissionData AgentCommissionData
+}
+
+// 由于temporal Workflow 和 Activity 的所有输入参数、返回值都会记录在Event History里，是History Size的主要来源。
+// 重复传入大量很大的结构体会导致History Size暴增，而History Size超过50MB定时任务会直接终止。
+// 因此这里将参数存入外部结构体给Workflow 和 Activity调用
+// 这种做法只能在非并发的情况下使用
+type AgentCommissionData struct {
+	currencies          []string
+	commissionDate      time.Time
+	detailsMap          map[int64][]*userGroup.ListAgentCommissionReportPushInfoItem
+	company             *users.User
+	commissionDateMilli int64
+	exchangeRates       []*userGroup.ExchageRate
+	rebateSettings      []*userGroup.AgentCommissionRebateSetting
+	settings            []*userGroup.AgentLevelsCommissionRebateSetting
 }
 
 type DepositInfo struct {
