@@ -42,6 +42,9 @@ CronjobInterval:
   # 每日代理利润
   AgentProfileDailyInterval: "*/30 * * * *" # 每间隔30分时执行检查
 
+  # 银行分类调度最大并行工单数量限制
+  BankTypeTransferMaxConcurrent: 10
+
 Temporal:
   Host: "localhost:7233"
   Namespace: "default"

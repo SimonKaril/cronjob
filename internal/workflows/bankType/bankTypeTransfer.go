@@ -15,35 +15,111 @@ import (
 )
 
 // 银行类型调动过滤工作流
-func (l *logic) ExecuteTransferFilterJobWorkflow(ctx workflow.Context, req *userGroup.TransferJob) error {
-	defaultWorkflowOptions := internalTemporal.DefaultChildWorkflowOptions()
-	defaultWorkflowOptions.WorkflowExecutionTimeout = 30 * time.Minute
+func (l *logic) ExecuteTransferFilterJobWorkflow(ctx workflow.Context) error {
 	ctx = workflow.WithActivityOptions(ctx, internalTemporal.DefaultActivityOptions())
-	ctx = workflow.WithChildOptions(ctx, defaultWorkflowOptions)
 	logger := workflow.GetLogger(ctx)
-	logger.Info("ExecuteTransferFilterJobWorkflow start", "req", req)
-	if req == nil {
-		logger.Error("ExecuteTransferFilterJobWorkflow req is nil")
-		return errors.New("req is nil")
-	}
-	if req.Filter == nil {
-		logger.Error("ExecuteTransferFilterJobWorkflow filter is nil")
-		return errors.New("filter is nil")
-	}
+	var (
+		idleArmed   bool
+		idleFut     workflow.Future
+		idleTimeout = 1 * time.Hour
+		pending     = map[string]userGroup.StartBankTypeTransferWorkflowSignal{} // 等待延迟
+		ready       = []userGroup.StartBankTypeTransferWorkflowSignal{}          // 可执行
+		running     = map[string]workflow.Future{}                               // 执行中
+		timers      = map[string]workflow.Future{}                               // delay timer
+		signalCh    = workflow.GetSignalChannel(ctx, "start-workflow")
+	)
 
-	var err error
-	req.Filter.CompanyId = req.CompanyId
-	if req.UserType == int32(users.UserType_UserTypeMember) {
-		err = workflow.ExecuteChildWorkflow(ctx, l.ExcuteMemberFilterWorkflowChild, req).Get(ctx, nil)
-	} else if req.UserType == int32(users.UserType_UserTypeAgent) {
-		err = workflow.ExecuteChildWorkflow(ctx, l.ExcuteAgentFilterWorkflowChild, req).Get(ctx, nil)
+	for {
+		selector := workflow.NewSelector(ctx)
+		logger.Info("================ ", len(pending), len(ready), len(running), len(timers))
+		// 1 接收新任务
+		selector.AddReceive(signalCh, func(c workflow.ReceiveChannel, more bool) {
+			var signal userGroup.StartBankTypeTransferWorkflowSignal
+			c.Receive(ctx, &signal)
+			pending[signal.Workflow_Id] = signal
+			idleArmed = false
+		})
+
+		// 2 为 pending 创建 timer（只创建一次）
+		for workflowId, signal := range pending {
+			if signal.StartDelay > 0 {
+				if _, ok := timers[workflowId]; !ok {
+					timer := workflow.NewTimer(ctx, time.Duration(signal.StartDelay))
+					timers[workflowId] = timer
+				}
+				idCopy := workflowId
+				sigCopy := signal
+				selector.AddFuture(timers[workflowId], func(workflow.Future) {
+					ready = append(ready, sigCopy)
+					delete(timers, idCopy)
+					delete(pending, idCopy)
+				})
+			} else {
+				ready = append(ready, signal)
+				delete(pending, workflowId)
+			}
+		}
+
+		// 3 Ready → Running（唯一启动子任务的地方）
+		for len(ready) > 0 && len(running) < l.svcCtx.Config.CronjobInterval.BankTypeTransferMaxConcurrent {
+			signal := ready[0]
+			ready = ready[1:]
+
+			childCtx := workflow.WithChildOptions(ctx, workflow.ChildWorkflowOptions{
+				WorkflowID:  signal.Workflow_Id,
+				RetryPolicy: internalTemporal.DefaultRetryPolicy(),
+			})
+
+			var callBack interface{} = l.ExcuteMemberFilterWorkflowChild
+			if signal.Job.UserType == int32(users.UserType_UserTypeAgent) {
+				callBack = l.ExcuteAgentFilterWorkflowChild
+			}
+			signal.Job.Filter.CompanyId = signal.Job.CompanyId
+			fut := workflow.ExecuteChildWorkflow(
+				childCtx,
+				callBack,
+				signal.Job,
+			)
+			running[signal.Workflow_Id] = fut
+		}
+
+		// 4 Running → Done
+		for id, fut := range running {
+			idCopy := id
+			futCopy := fut
+
+			selector.AddFuture(futCopy, func(workflow.Future) {
+				delete(running, idCopy)
+			})
+		}
+
+		// 5 idle 自动退出
+		if len(pending) == 0 &&
+			len(timers) == 0 &&
+			len(ready) == 0 &&
+			len(running) == 0 {
+			if !idleArmed {
+				idleFut = workflow.NewTimer(ctx, idleTimeout)
+				idleArmed = true
+
+				selector.AddFuture(idleFut, func(workflow.Future) {
+					logger.Info("scheduler idle timeout, exiting")
+				})
+			}
+		}
+
+		// 6 等待任意事件
+		selector.Select(ctx)
+
+		// 7 真正退出
+		if idleArmed &&
+			len(pending) == 0 &&
+			len(timers) == 0 &&
+			len(ready) == 0 &&
+			len(running) == 0 {
+			return nil
+		}
 	}
-	if err != nil {
-		logger.Error("ExecuteTransferFilterJobWorkflow execute filter failed", "error", err)
-		return err
-	}
-	logger.Info("ExecuteTransferFilterJobWorkflow end")
-	return nil
 }
 
 // 银行类型调度执行工作流
@@ -136,6 +212,14 @@ func (l *logic) ExcuteMemberFilterWorkflowChild(ctx workflow.Context, req *userG
 	ctx = workflow.WithActivityOptions(ctx, temporal.DefaultActivityOptions())
 	logger := workflow.GetLogger(ctx)
 	logger.Info("ExcuteMemberFilterWorkflowChild start")
+	if req == nil {
+		logger.Error("ExcuteMemberFilterWorkflowChild req is nil")
+		return errors.New("req is nil")
+	}
+	if req.Filter == nil {
+		logger.Error("ExcuteMemberFilterWorkflowChild filter is nil")
+		return errors.New("filter is nil")
+	}
 
 	defer func() error {
 		if jobFinal {
@@ -282,6 +366,15 @@ func (l *logic) ExcuteAgentFilterWorkflowChild(ctx workflow.Context, req *userGr
 	ctx = workflow.WithActivityOptions(ctx, temporal.DefaultActivityOptions())
 	logger := workflow.GetLogger(ctx)
 	logger.Info("ExcuteAgentFilterWorkflowChild start")
+	if req == nil {
+		logger.Error("ExcuteAgentFilterWorkflowChild req is nil")
+		return errors.New("req is nil")
+	}
+	if req.Filter == nil {
+		logger.Error("ExcuteAgentFilterWorkflowChild filter is nil")
+		return errors.New("filter is nil")
+	}
+
 	defer func() error {
 		if jobFinal {
 			return nil

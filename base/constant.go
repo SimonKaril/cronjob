@@ -18,6 +18,7 @@ const (
 )
 
 const (
-	DefaultBankType      = "N"
-	AgentsArrayMinLength = 2 // 代理数组最小长度
+	DefaultBankType               = "N"
+	AgentsArrayMinLength          = 2 // 代理数组最小长度
+	BankTypeTransferMaxConcurrent = 15
 )

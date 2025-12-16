@@ -35,6 +35,9 @@ type CronjobInterval struct {
 
 	// 代理利润每日数据统计
 	AgentProfileDailyInterval string
+
+	// 银行分类并行工单数量最大限制
+	BankTypeTransferMaxConcurrent int
 }
 
 type Config struct {
