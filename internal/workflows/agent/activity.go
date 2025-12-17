@@ -600,7 +600,7 @@ func (l *agentLogic) GenerateRebateModelActivity(ctx context.Context, agentInfos
 
 		// 获取当前代理前两个月的有效盈亏
 		startTimestampMilli := getLastNmonthCommissionDate(l.agentCommissionData.commissionDateMilli, -accumulationMonths)
-		endTimestampMilli := l.agentCommissionData.commissionDateMilli
+		endTimestampMilli := l.agentCommissionData.commissionDateMilli - 1
 		lastNMonthRebatesResp, err := l.svcCtx.RpcCli.AgentCommissionRpcClient().ListAgentCommissionRebateCompanyReport(l.ctx,
 			&userGroup.ListAgentCommissionRebateCompanyReportRequest{
 				StartTimestampMilli:      startTimestampMilli,
