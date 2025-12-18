@@ -126,7 +126,7 @@ func (l *AgentProfileLogic) AgentProfileDailyProductHandler(ctx workflow.Context
 	now := time.Now().In(tz)
 
 	// 获取统计日期
-	statDate := now.Format(base.YearMonthFormat)
+	statDate := now.Format(base.YearMonthDayFormat)
 
 	logger.Info("AgentProfileDailyProductHandler statDate", "statDate", statDate)
 
