@@ -194,9 +194,16 @@ func (l *agentLogic) CompanyCommissionRebateProductHandler(ctx workflow.Context,
 
 	logger.Info("AgentCommissionRebateProductHandler exchangeRates", "exchangeRates", exchangeRates)
 
+	// 添加一级代理的公司信息
+	var companyUser *users.User
+	err = workflow.ExecuteActivity(ctx, l.FetchUserInfoByUserId, companyId).Get(ctx, &companyUser)
+	if err != nil {
+		return nil
+	}
+
 	// 获取该公司下所有分成模式为'返佣金'模式代理账号信息, 并按照总代分组
 	var agentLevelOneMap map[int64][]*users.User
-	err = workflow.ExecuteActivity(ctx, l.GetUserInfosByCompanyIdActivity, companyId).Get(ctx, &agentLevelOneMap)
+	err = workflow.ExecuteActivity(ctx, l.GetUserInfosByCompanyIdActivity, companyId, companyUser.CreateTime, endTimestampMilli).Get(ctx, &agentLevelOneMap) // 限制获取的代理注册时间为公司创建时间到代理返佣报表当月最后一刻
 	if err != nil {
 		logger.Error("AgentCommissionRebateProductHandler get userInfosByCompanyId error", "error", err.Error())
 		return nil
@@ -232,13 +239,6 @@ func (l *agentLogic) CompanyCommissionRebateProductHandler(ctx workflow.Context,
 	}
 
 	logger.Info("AgentCommissionRebateProductHandler agentLevelOneMap", "agentLevelOneMap", agentLevelOneMap)
-
-	// 添加一级代理的公司信息
-	var companyUser *users.User
-	err = workflow.ExecuteActivity(ctx, l.FetchUserInfoByUserId, companyId).Get(ctx, &companyUser)
-	if err != nil {
-		return nil
-	}
 
 	l.agentCommissionData = AgentCommissionData{
 		currencies:          currencies,

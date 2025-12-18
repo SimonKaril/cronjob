@@ -223,10 +223,12 @@ func (l *agentLogic) GetExchengeRatesActivity(ctx context.Context, companyId, en
 }
 
 // 获取指定公司下所有代理信息, 并按照总代理分组
-func (l *agentLogic) GetUserInfosByCompanyIdActivity(ctx context.Context, companyId int64) (map[int64][]*users.User, error) {
+func (l *agentLogic) GetUserInfosByCompanyIdActivity(ctx context.Context, companyId int64, startTimeStamp, endTimeStamp int64) (map[int64][]*users.User, error) {
 	allAgentResp, err := l.svcCtx.RpcCli.UserRpcClient().ListAllAgent(l.ctx,
 		&users.ListAllAgentRequest{
-			CompanyId: companyId,
+			CompanyId:        companyId,
+			CreatedStartTime: startTimeStamp,
+			CreatedEndTime:   endTimeStamp,
 		})
 	if err != nil {
 		logx.WithContext(l.ctx).Errorf("getUserInfosByCompanyId fail to list all agents by companyId, "+
