@@ -3,9 +3,9 @@ package agent
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"strings"
-	"time"
 
 	"git.168tzi.com/cash/common/idMaker"
 	"git.168tzi.com/cash/common/protocol/cashFlow"
@@ -100,18 +100,15 @@ func (l *agentLogic) FetchUserInfoByUserId(ctx context.Context, userId int64) (*
 
 func (l *agentLogic) GenerateAgentCommissionRebatesInfo(
 	ctx context.Context,
-	exchangeRates []*userGroup.ExchageRate,
-	settings []*userGroup.AgentLevelsCommissionRebateSetting,
-	rebateSettings []*userGroup.AgentCommissionRebateSetting,
 	activeNumberSetting *userGroup.ActiveNumberSetting,
 	rebatesTotal []*userGroup.AgentCommissionRebateProductTotal,
 	extraCommissionDetails []*userGroup.ExtraCommissionDetail,
 ) error {
 	resp, err := l.svcCtx.RpcCli.AgentCommissionRpcClient().GenerateAgentCommissionRebatesInfo(l.ctx, &userGroup.GenerateAgentCommissionRebatesInfoRequest{
 		Extra: &userGroup.GenerateAgentCommissionRebatesInfoRequestExtra{
-			ExchageRates:                   exchangeRates,
-			AgentExtraCommissionSettings:   settings,
-			AgentCommissionRebatesSettings: rebateSettings,
+			ExchageRates:                   l.agentCommissionData.exchangeRates,
+			AgentExtraCommissionSettings:   l.agentCommissionData.settings,
+			AgentCommissionRebatesSettings: l.agentCommissionData.rebateSettings,
 			ActiveNumberSetting:            activeNumberSetting,
 		},
 		RebatesTotal:           rebatesTotal,
@@ -300,33 +297,32 @@ type CheckCommissionDetailsResp struct {
 }
 
 // 校验返佣信息是否已全部推送
-func (l *agentLogic) CheckCommissionDetailsActivity(ctx context.Context, currencys []string, commissionDate time.Time,
-	detailsMap map[int64][]*userGroup.ListAgentCommissionReportPushInfoItem, agents []*users.User) (*CheckCommissionDetailsResp, error) {
-	if len(currencys) == 0 || len(detailsMap) == 0 {
+func (l *agentLogic) CheckCommissionDetailsActivity(ctx context.Context, agents []*users.User) (*CheckCommissionDetailsResp, error) {
+	if len(l.agentCommissionData.currencies) == 0 || len(l.agentCommissionData.detailsMap) == 0 {
 		return nil, nil
 	}
 	// 校验是否已推送所有数据
 	var (
 		betUserList             = []*games.BetUserList{}
 		sumAmountForDepositList = []*cashFlow.SumAmountForDepositParam{}
-		startTimestampMilli     = commissionDate.UnixMilli()
-		endTimestampMilli       = commissionDate.AddDate(0, 1, 0).UnixMilli()
+		startTimestampMilli     = l.agentCommissionData.commissionDate.UnixMilli()
+		endTimestampMilli       = l.agentCommissionData.commissionDate.AddDate(0, 1, 0).UnixMilli()
 	)
 	for _, agentInfo := range agents {
 		if agentInfo == nil {
 			continue
 		}
 		diffCurrencys := []string{}
-		detailsVal, ok := detailsMap[agentInfo.Id]
+		detailsVal, ok := l.agentCommissionData.detailsMap[agentInfo.Id]
 		if !ok {
-			diffCurrencys = currencys
+			diffCurrencys = l.agentCommissionData.currencies
 		} else {
 			currencysRoprt := []string{}
 			for _, detail := range detailsVal {
 				currencysRoprt = append(currencysRoprt, detail.Currency)
 			}
 			currencysRoprt = lo.Uniq(currencysRoprt)
-			diffCurrencys, _ = lo.Difference(currencys, currencysRoprt)
+			diffCurrencys, _ = lo.Difference(l.agentCommissionData.currencies, currencysRoprt)
 		}
 
 		if len(diffCurrencys) == 0 {
@@ -445,11 +441,9 @@ type GenerateRebateModelResp struct {
 }
 
 // 计算总盈亏、退水、活动金
-func (l *agentLogic) GenerateRebateModelActivity(ctx context.Context, detailsMap map[int64][]*userGroup.ListAgentCommissionReportPushInfoItem,
-	agentInfos []*users.User, companyId, commissionDate int64, exchangeRates []*userGroup.ExchageRate,
-	rebateSettings []*userGroup.AgentCommissionRebateSetting, defaultCurrency string) (GenerateRebateModelResp, error) {
+func (l *agentLogic) GenerateRebateModelActivity(ctx context.Context, agentInfos []*users.User) (GenerateRebateModelResp, error) {
 
-	if len(detailsMap) == 0 {
+	if len(l.agentCommissionData.detailsMap) == 0 {
 		return GenerateRebateModelResp{}, nil
 	}
 	userMap := make(map[int64]*users.User, len(agentInfos))
@@ -460,8 +454,8 @@ func (l *agentLogic) GenerateRebateModelActivity(ctx context.Context, detailsMap
 		userMap[agentInfo.Id] = agentInfo
 	}
 	// key: 卖出币种-买入币种
-	exchageRatesMap := make(map[string]*userGroup.ExchageRate, len(exchangeRates))
-	for idx, exchageRate := range exchangeRates {
+	exchageRatesMap := make(map[string]*userGroup.ExchageRate, len(l.agentCommissionData.exchangeRates))
+	for idx, exchageRate := range l.agentCommissionData.exchangeRates {
 		key := getExchangeKey(exchageRate.CurrencySell, exchageRate.CurrencyBuy)
 		if strings.EqualFold(exchageRate.CurrencySell, exchageRate.CurrencyBuy) {
 			exchageRatesMap[key] = &userGroup.ExchageRate{
@@ -471,7 +465,7 @@ func (l *agentLogic) GenerateRebateModelActivity(ctx context.Context, detailsMap
 				ExchangeRate: decimal.NewFromInt(1).String(),
 			}
 		} else {
-			exchageRatesMap[key] = exchangeRates[idx]
+			exchageRatesMap[key] = l.agentCommissionData.exchangeRates[idx]
 		}
 	}
 
@@ -493,14 +487,14 @@ func (l *agentLogic) GenerateRebateModelActivity(ctx context.Context, detailsMap
 		}
 
 		rebateModel := userGroup.AgentCommissionRebateProductTotal{
-			CommissionUniqueKey:                  idMaker.GenerateOrderId(companyId, idMaker.AgentCommission, utils.GetUUID()),
-			Currency:                             defaultCurrency,
+			CommissionUniqueKey:                  idMaker.GenerateOrderId(l.agentCommissionData.company.Id, idMaker.AgentCommission, utils.GetUUID()),
+			Currency:                             l.agentCommissionData.company.DefaultCurrency,
 			CompanyId:                            agentInfo.CompanyId,
 			ParentId:                             parentId,
 			AgentId:                              agentId,
 			AgentLevel:                           agentInfo.AgentLevel,
 			Agents:                               agentInfo.Agents,
-			CommissionDate:                       commissionDate,
+			CommissionDate:                       l.agentCommissionData.commissionDateMilli,
 			DirectMemberTotalProfit:              decimal.Zero.String(),
 			DirectMemberRebate:                   decimal.Zero.String(),
 			PromotionAllowance:                   decimal.Zero.String(),
@@ -516,7 +510,7 @@ func (l *agentLogic) GenerateRebateModelActivity(ctx context.Context, detailsMap
 			AgentAccount:                         agentInfo.Account,
 			ParentAgentAccount:                   parentAccount,
 		}
-		details, ok := detailsMap[agentId]
+		details, ok := l.agentCommissionData.detailsMap[agentId]
 		if !ok || len(details) == 0 { // 生成对应的零值数据
 			logx.WithContext(l.ctx).Infof("generateRebateModel zero model: %v", agentId)
 			rebateModels = append(rebateModels, &rebateModel)
@@ -551,13 +545,13 @@ func (l *agentLogic) GenerateRebateModelActivity(ctx context.Context, detailsMap
 			if detail.PromotionAllowance != "" {
 				promotionAllowanceDetail, _ = decimal.NewFromString(detail.PromotionAllowance)
 			}
-			if detail.Currency == defaultCurrency {
+			if detail.Currency == l.agentCommissionData.company.DefaultCurrency {
 				directMemberTotalProfit = directMemberTotalProfit.Add(directMemberTotalProfitDetail)
 				directMemberRebate = directMemberRebate.Add(directMemberRebateDetail)
 				promotionAllowance = promotionAllowance.Add(promotionAllowanceDetail)
 			} else {
 				// 根据汇率计算总盈亏、退水、活动金
-				key := getExchangeKey(detail.Currency, defaultCurrency)
+				key := getExchangeKey(detail.Currency, l.agentCommissionData.company.DefaultCurrency)
 				exchageRateObj, ok2 := exchageRatesMap[key]
 				if !ok2 {
 					logx.WithContext(l.ctx).Errorf("generateRebateModel unknown currency: %s", detail.Currency)
@@ -579,16 +573,16 @@ func (l *agentLogic) GenerateRebateModelActivity(ctx context.Context, detailsMap
 		// 现金需计算活跃用户
 		// 信用无需计算活跃用户
 		if companyMode != int32(users.CompanyMode_Credit) {
-			startTime := commissionDate
-			endTime := getLastNmonthCommissionDate(commissionDate, 1) - 1
-			activeNumResp, activeNumberSetting, err := l.getAgentActiveDirectlyMemberNum(l.ctx, companyId, agentId, startTime, endTime, defaultCurrency, exchangeRates)
+			startTime := l.agentCommissionData.commissionDateMilli
+			endTime := getLastNmonthCommissionDate(l.agentCommissionData.commissionDateMilli, 1) - 1
+			activeNumResp, activeNumberSetting, err := l.getAgentActiveDirectlyMemberNum(l.ctx, l.agentCommissionData.company.Id, agentId, startTime, endTime, l.agentCommissionData.company.DefaultCurrency, l.agentCommissionData.exchangeRates)
 			if err != nil {
 				logx.WithContext(l.ctx).Errorf("generateRebateModel get active directly member num error,"+
-					" err: %v, companyId: %v, agentId: %v, startTima: %v, endTime: %v", err, companyId, agentId, commissionDate, commissionDate)
+					" err: %v, companyId: %v, agentId: %v, startTima: %v, endTime: %v", err, l.agentCommissionData.company.Id, agentId, startTime, endTime)
 				status = userGroup.AgentCommissionStatus_CalculateActiveNumberErr
 			}
 			activeMemberNumber = int32(activeNumResp)
-			activeNumberSettingMap[companyId] = activeNumberSetting
+			activeNumberSettingMap[l.agentCommissionData.company.Id] = activeNumberSetting
 		}
 
 		// 计算有效盈亏
@@ -605,17 +599,17 @@ func (l *agentLogic) GenerateRebateModelActivity(ctx context.Context, detailsMap
 		}
 
 		// 获取当前代理前两个月的有效盈亏
-		startTimestampMilli := getLastNmonthCommissionDate(commissionDate, -accumulationMonths)
-		endTimestampMilli := commissionDate
+		startTimestampMilli := getLastNmonthCommissionDate(l.agentCommissionData.commissionDateMilli, -accumulationMonths)
+		endTimestampMilli := l.agentCommissionData.commissionDateMilli - 1
 		lastNMonthRebatesResp, err := l.svcCtx.RpcCli.AgentCommissionRpcClient().ListAgentCommissionRebateCompanyReport(l.ctx,
 			&userGroup.ListAgentCommissionRebateCompanyReportRequest{
 				StartTimestampMilli:      startTimestampMilli,
 				EndTimestampMilli:        endTimestampMilli,
-				Currency:                 defaultCurrency, // 使用公司默认币种查询
+				Currency:                 l.agentCommissionData.company.DefaultCurrency, // 使用公司默认币种查询
 				UpperAgentId:             0,
 				AgentId:                  agentId,
 				MinTotalCommissionAmount: "",
-				CompanyId:                companyId,
+				CompanyId:                l.agentCommissionData.company.Id,
 				Pagination: &userGroup.Pagination{
 					Page:     1,
 					PageSize: 100,
@@ -647,10 +641,10 @@ func (l *agentLogic) GenerateRebateModelActivity(ctx context.Context, detailsMap
 		// 需校验币种是否一致
 		rebateSetting := &userGroup.AgentCommissionRebateSetting{}
 		commissionAmount, rebateSetting, err = l.calculateCommission(effectiveProfit, accumulationProfit, directMemberTotalProfit, activeMemberNumber,
-			rebateSettings, exchangeRates, defaultCurrency, companyMode)
+			l.agentCommissionData.rebateSettings, l.agentCommissionData.exchangeRates, l.agentCommissionData.company.DefaultCurrency, companyMode)
 		if err != nil {
 			logx.WithContext(l.ctx).Errorf("generateRebateModel failed to calculate commission rebate rebateSettings: %+v, exchangeRates: %+v, "+
-				"err: %v", rebateSettings, exchangeRates, err)
+				"err: %v", l.agentCommissionData.rebateSettings, l.agentCommissionData.exchangeRates, err)
 			status = userGroup.AgentCommissionStatus_CalculateCommissionErr
 		}
 		logx.WithContext(l.ctx).Infof("generateRebateModel commissionAmount: %v, rebateSetting: %v", commissionAmount, rebateSetting)
@@ -678,6 +672,9 @@ func (l *agentLogic) GenerateRebateModelActivity(ctx context.Context, detailsMap
 			rebateModel.AccumulationProfit = accumulationProfit.String()
 		} else {
 			rebateModel.SettleStatus = status // 数据异常无法处理
+		}
+		if status > userGroup.AgentCommissionStatus_Settled {
+			return GenerateRebateModelResp{}, fmt.Errorf("invalid settle status: %s", status.String())
 		}
 
 		rebateModels = append(rebateModels, &rebateModel)

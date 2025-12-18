@@ -12,7 +12,7 @@ func DefaultRetryPolicy() *temporal.RetryPolicy {
 		InitialInterval:        time.Second,
 		BackoffCoefficient:     2.0,
 		MaximumInterval:        600 * time.Second,
-		MaximumAttempts:        10,
+		MaximumAttempts:        3,
 		NonRetryableErrorTypes: []string{},
 	}
 }

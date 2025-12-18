@@ -14,6 +14,7 @@ import (
 	"git.168tzi.com/cash/common/protocol/users"
 	"git.168tzi.com/cash/common/svcErr"
 	"git.168tzi.com/cash/common/trace"
+	"git.168tzi.com/cash/common/utils"
 	"git.168tzi.com/cash/cronjob/internal/svc"
 	"github.com/samber/lo"
 	"github.com/shopspring/decimal"
@@ -25,8 +26,24 @@ const (
 )
 
 type agentLogic struct {
-	ctx    context.Context
-	svcCtx *svc.ServiceContext
+	ctx                 context.Context
+	svcCtx              *svc.ServiceContext
+	agentCommissionData AgentCommissionData
+}
+
+// 由于temporal Workflow 和 Activity 的所有输入参数、返回值都会记录在Event History里，是History Size的主要来源。
+// 重复传入大量很大的结构体会导致History Size暴增，而History Size超过50MB定时任务会直接终止。
+// 因此这里将参数存入外部结构体给Workflow 和 Activity调用
+// 这种做法只能在非并发的情况下使用
+type AgentCommissionData struct {
+	currencies          []string
+	commissionDate      time.Time
+	detailsMap          map[int64][]*userGroup.ListAgentCommissionReportPushInfoItem
+	company             *users.User
+	commissionDateMilli int64
+	exchangeRates       []*userGroup.ExchageRate
+	rebateSettings      []*userGroup.AgentCommissionRebateSetting
+	settings            []*userGroup.AgentLevelsCommissionRebateSetting
 }
 
 type DepositInfo struct {
@@ -40,6 +57,11 @@ func NewAgentCommission(svcCtx *svc.ServiceContext) *agentLogic {
 		ctx:    trace.RecreateTraceContext(context.Background(), trace.Params{}),
 		svcCtx: svcCtx,
 	}
+}
+
+func (l *agentLogic) newTraceCtx() {
+	traceId := utils.GetUUID()
+	l.ctx = trace.RecreateTraceContext(l.ctx, trace.Params{TraceID: traceId})
 }
 
 // 报表推送明细按照agentId分组
@@ -485,14 +507,27 @@ func (l *agentLogic) getAgentActiveDirectlyMemberNum(ctx context.Context, compan
 		return 0, nil, err
 	}
 
-	usersBetAmountResp, err := l.svcCtx.RpcCli.GamesRpcClient().GetUsersBetAmount(ctx,
-		&games.GetUsersBetAmountRequest{
-			Ids:       directlyMemberIdsResp.Ids,
-			StartTime: startTime,
-			EndTime:   endTime})
-	if err != nil {
-		logx.WithContext(ctx).Errorf("getAgentActiveDirectlyMemberNum GetUsersBetAmount err: %v", err)
-		return 0, nil, err
+	userIdsInSameTable := make([][]int64, 128)
+	usersBetAmount := make(map[int64]*games.UserBetAmount, len(directlyMemberIdsResp.Ids))
+	for _, id := range directlyMemberIdsResp.Ids {
+		userIdsInSameTable[int(id)%128] = append(userIdsInSameTable[int(id)%128], id)
+	}
+	for _, ids := range userIdsInSameTable {
+		if len(ids) == 0 {
+			continue
+		}
+		usersBetAmountResp, err := l.svcCtx.RpcCli.GamesRpcClient().GetUsersBetAmount(ctx,
+			&games.GetUsersBetAmountRequest{
+				Ids:       ids,
+				StartTime: startTime,
+				EndTime:   endTime})
+		if usersBetAmountResp.BaseResp.Code != svcErr.Success || err != nil {
+			logx.WithContext(ctx).Errorf("getAgentActiveDirectlyMemberNum: games GetUsersBetAmount rpc err, err: %+v, resp:%+v", err, usersBetAmountResp.BaseResp)
+			return 0, nil, errors.New(usersBetAmountResp.BaseResp.Message)
+		}
+		for userId, data := range usersBetAmountResp.Data {
+			usersBetAmount[userId] = data
+		}
 	}
 
 	getCompanyOtherInfoResp, err := l.svcCtx.RpcCli.SystemRpcClient().GetCompanyOtherInfo(ctx,
@@ -509,18 +544,13 @@ func (l *agentLogic) getAgentActiveDirectlyMemberNum(ctx context.Context, compan
 		return 0, nil, errors.New(usersDepositAmountResp.BaseResp.Message)
 	}
 
-	if usersBetAmountResp.BaseResp.Code != svcErr.Success {
-		logx.WithContext(ctx).Errorf("getAgentActiveDirectlyMemberNum: games GetUsersBetAmount rpc err, resp:%+v", usersBetAmountResp.BaseResp)
-		return 0, nil, errors.New(usersBetAmountResp.BaseResp.Message)
-	}
-
 	if getCompanyOtherInfoResp.BaseResp.Code != svcErr.Success {
 		logx.WithContext(ctx).Errorf("getAgentActiveDirectlyMemberNum: system GetCompanyOtherInfo rpc err, resp:%+v", getCompanyOtherInfoResp.BaseResp)
 		return 0, nil, errors.New(getCompanyOtherInfoResp.BaseResp.Message)
 	}
 
 	logx.WithContext(ctx).Infof("getAgentActiveDirectlyMemberNum usersDepositAmountResp:%+v", usersDepositAmountResp.Data)
-	logx.WithContext(ctx).Infof("getAgentActiveDirectlyMemberNum usersBetAmountResp:%+v", usersBetAmountResp.Data)
+	logx.WithContext(ctx).Infof("getAgentActiveDirectlyMemberNum usersBetAmountResp:%+v", usersBetAmount)
 	logx.WithContext(ctx).Infof("getAgentActiveDirectlyMemberNum getCompanyOtherInfoResp:%+v", getCompanyOtherInfoResp.CompanyOtherInfo)
 
 	activeMemberDepositThreshold, err := decimal.NewFromString(getCompanyOtherInfoResp.CompanyOtherInfo.ActiveMemberDepositThreshold)
@@ -566,7 +596,7 @@ func (l *agentLogic) getAgentActiveDirectlyMemberNum(ctx context.Context, compan
 
 	activeNum := int64(0)
 	userBetAmountMap := make(map[int64]decimal.Decimal)
-	for userId, v := range usersBetAmountResp.Data {
+	for userId, v := range usersBetAmount {
 		//非充值活跃用户则不用计算下注情况
 		if _, ok := userDepositActiveMap[userId]; !ok {
 			continue
