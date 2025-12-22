@@ -10,6 +10,7 @@ import (
 	"git.168tzi.com/cash/common/protocol/cashFlow"
 	"git.168tzi.com/cash/common/protocol/currency"
 	"git.168tzi.com/cash/common/protocol/games"
+	"git.168tzi.com/cash/common/protocol/reports"
 	"git.168tzi.com/cash/common/protocol/userGroup"
 	"git.168tzi.com/cash/common/protocol/users"
 	"github.com/zeromicro/go-zero/core/logx"
@@ -44,6 +45,10 @@ type RpcClient struct {
 	financeCli zrpc.Client
 	financeCfg zrpc.RpcClientConf
 	financeMtx *sync.Mutex
+
+	reportCli zrpc.Client
+	reportCfg zrpc.RpcClientConf
+	reportMtx *sync.Mutex
 }
 
 func newRpcClient(c config.Config) RpcClient {
@@ -75,6 +80,10 @@ func newRpcClient(c config.Config) RpcClient {
 		financeCfg: c.FinanceRpc,
 		financeMtx: new(sync.Mutex),
 		financeCli: nil,
+
+		reportCfg: c.ReportRpc,
+		reportMtx: new(sync.Mutex),
+		reportCli: nil,
 	}
 }
 
@@ -216,4 +225,18 @@ func (r *RpcClient) UserVnCreditRpcClient() users.VnCreditClient {
 		}
 	}
 	return users.NewVnCreditClient(r.userCli.Conn())
+}
+
+func (r *RpcClient) ReportRpcClient() reports.ReportsClient {
+	r.reportMtx.Lock()
+	defer r.reportMtx.Unlock()
+	if r.reportCli == nil {
+		cli, err := zrpc.NewClient(r.reportCfg)
+		if err != nil {
+			logx.Errorf("init reports rpc client err(%+v)", err)
+		} else {
+			r.reportCli = cli
+		}
+	}
+	return reports.NewReportsClient(r.reportCli.Conn())
 }
