@@ -7,6 +7,7 @@ import (
 	"git.168tzi.com/cash/cronjob/base"
 	"git.168tzi.com/cash/cronjob/internal/svc"
 	"git.168tzi.com/cash/cronjob/internal/workflows/agent"
+	"git.168tzi.com/cash/cronjob/internal/workflows/agentProfile"
 	"git.168tzi.com/cash/cronjob/internal/workflows/balanceReset"
 	"git.168tzi.com/cash/cronjob/internal/workflows/bankType"
 	"git.168tzi.com/cash/cronjob/internal/workflows/clearGuest"
@@ -119,6 +120,12 @@ func NewWorkers(ctx *svc.ServiceContext) {
 
 	// 其他任务可继续添加
 
+	// 代理利润每日数据统计
+	agentProfileDailyLogic := agentProfile.NewAgentProfileLogic(ctx)
+	agentProfileDailyWorker := worker.New(ctx.TemporalCli, agentProfile.AgentProfileDailyWorkflowQueue, worker.Options{})
+	agentProfileDailyWorker.RegisterWorkflow(agentProfileDailyLogic.AgentProfileDaily)
+	agentProfileDailyWorker.RegisterWorkflow(agentProfileDailyLogic.AgentProfileDailyProductHandler)
+
 	bankTypeLogic := bankType.NewLogic(ctx)
 	bankTypeWorker := worker.New(ctx.TemporalCli, bankType.AutoClassifyWorkflowQueue, worker.Options{})
 
@@ -180,6 +187,7 @@ func NewWorkers(ctx *svc.ServiceContext) {
 		workers = append(workers, vnCreditResetWorker)
 		workers = append(workers, bankTypeTransferJobWorker)
 		workers = append(workers, bankTypeTransferExcuteWorker)
+		workers = append(workers, agentProfileDailyWorker)
 	}
 	if ctx.Config.Service == string(base.GuestService) {
 		workers = append(workers, clearGuestWorker)

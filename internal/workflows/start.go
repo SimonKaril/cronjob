@@ -3,6 +3,7 @@ package workflows
 import (
 	"git.168tzi.com/cash/cronjob/internal/svc"
 	"git.168tzi.com/cash/cronjob/internal/workflows/agent"
+	"git.168tzi.com/cash/cronjob/internal/workflows/agentProfile"
 	"git.168tzi.com/cash/cronjob/internal/workflows/balanceReset"
 	"git.168tzi.com/cash/cronjob/internal/workflows/bankType"
 	"git.168tzi.com/cash/cronjob/internal/workflows/clearGuest"
@@ -100,4 +101,13 @@ func VnCreditBalanceResetTask(ctx *svc.ServiceContext) {
 		logx.Severef("VnCreditBalanceResetTask occur error: %v", err)
 		panic(err)
 	}
+}
+
+func AgentProfileDailyTask(ctx *svc.ServiceContext) {
+	l := agentProfile.NewAgentProfileLogic(ctx)
+	if err := l.StartAgentProfileDailyWorkflow(ctx); err != nil {
+		logx.Severef("AgentProfileDailyTask occur error: %v", err)
+		panic(err)
+	}
+
 }
