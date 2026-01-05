@@ -337,7 +337,7 @@ func (l *agentLogic) AgentCommissionRebateProductHandler(ctx workflow.Context, a
 			end = len(extraCommissionDetails)
 		}
 		if start > len(extraCommissionDetails) {
-			end = len(extraCommissionDetails)
+			start = len(extraCommissionDetails)
 		}
 		subExtraCommissionDetails := extraCommissionDetails[start:end]
 
