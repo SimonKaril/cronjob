@@ -289,6 +289,8 @@ func (l *vipLogic) MemberCashbackDistribution(cashback *UnionCashbackRecord, rat
 		RequireAmountFlow: decimal.Zero,
 		CreateTime:        l.now.UnixMilli(),
 		DepositType:       int32(cashFlow.DepositType_DepositTypeMemberCashbackOrder),
+		CompanyId:         cashback.CompanyId,
+		AgentId:           cashback.AgentId,
 	}
 	err = l.sendCashbackToKafka(award)
 	if err != nil {
