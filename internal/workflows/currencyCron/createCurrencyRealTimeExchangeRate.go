@@ -12,7 +12,7 @@ import (
 )
 
 const (
-	CreateCurrencyRealTimeExchangeRateWorkflowQueue = "createCurr-credit-balance-reset-workflows-queue"
+	CreateCurrencyRealTimeExchangeRateWorkflowQueue = "create-currency-realTime-exchangeRateWorkflow-queue"
 )
 
 type CreateCurrencyRealTimeExchangeRateLogic struct {
@@ -43,7 +43,7 @@ func (l *CreateCurrencyRealTimeExchangeRateLogic) StartCreateCurrencyRealTimeExc
 	checkInterval = ctx.Config.CronjobInterval.CreateCurrencyRealTimeExchangeRateInterval
 
 	options := client.StartWorkflowOptions{
-		ID:           fmt.Sprintf("vn_credit_balance_reset_parent_workflow_mode_%v", ctx.Config.Mode),
+		ID:           fmt.Sprintf("create_currency_realTime_exchangeRateWorkflow_model_%v", ctx.Config.Mode),
 		TaskQueue:    CreateCurrencyRealTimeExchangeRateWorkflowQueue,
 		CronSchedule: checkInterval,
 	}

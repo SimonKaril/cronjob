@@ -134,7 +134,6 @@ func AgentProfileDailyTask(ctx *svc.ServiceContext) {
 
 func CreateCurrencyRealTimeExchangeRateTask(ctx *svc.ServiceContext) {
 	l := currencyCron.NewCreateCurrencyRealTimeExchangeRateLogic(ctx)
-	// 开启重置用户信用余额
 	if err := l.StartCreateCurrencyRealTimeExchangeRateTask(ctx); err != nil {
 		logx.Severef("CreateCurrencyRealTimeExchangeRateTask occur error: %v", err)
 		panic(err)
