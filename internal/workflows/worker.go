@@ -1,6 +1,7 @@
 package workflows
 
 import (
+	"git.168tzi.com/cash/cronjob/internal/workflows/currencyCron"
 	"time"
 
 	"git.168tzi.com/cash/common/constant"
@@ -190,6 +191,11 @@ func NewWorkers(ctx *svc.ServiceContext) {
 	agentProfileDailyWorker.RegisterWorkflow(agentProfileDailyLogic.AgentProfileDaily)
 	agentProfileDailyWorker.RegisterWorkflow(agentProfileDailyLogic.AgentProfileDailyProductHandler)
 
+	// 币种定时任务
+	createCurrency := currencyCron.NewCreateCurrencyRealTimeExchangeRateLogic(ctx)
+	createCurrencyWorker := worker.New(ctx.TemporalCli, currencyCron.CreateCurrencyRealTimeExchangeRateWorkflowQueue, worker.Options{})
+	createCurrencyWorker.RegisterWorkflow(createCurrency.CreateCurrencyRealTimeExchangeRateWorkflow)
+
 	if ctx.Config.Service == string(base.FormalService) {
 		workers = append(workers, levelChangeWorker)
 		workers = append(workers, promotionBonusWorker)
@@ -208,6 +214,7 @@ func NewWorkers(ctx *svc.ServiceContext) {
 		workers = append(workers, bankTypeTransferExcuteWorker)
 
 		workers = append(workers, agentProfileDailyWorker)
+		workers = append(workers, createCurrencyWorker)
 	}
 	if ctx.Config.Service == string(base.GuestService) {
 		workers = append(workers, clearGuestWorker)

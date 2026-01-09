@@ -45,6 +45,8 @@ CronjobInterval:
   # 银行分类调度最大并行工单数量限制
   BankTypeTransferMaxConcurrent: 10
 
+  CreateCurrencyRealTimeExchangeRateInterval: "0 */1 * * *" # 每间隔1小时0分时执行检查
+
 Temporal:
   Host: "localhost:7233"
   Namespace: "default"

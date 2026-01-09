@@ -8,6 +8,7 @@ import (
 	"git.168tzi.com/cash/cronjob/internal/workflows/balanceSnapshot"
 	"git.168tzi.com/cash/cronjob/internal/workflows/bankType"
 	"git.168tzi.com/cash/cronjob/internal/workflows/clearGuest"
+	"git.168tzi.com/cash/cronjob/internal/workflows/currencyCron"
 	"git.168tzi.com/cash/cronjob/internal/workflows/games"
 	"git.168tzi.com/cash/cronjob/internal/workflows/memberVip"
 	"git.168tzi.com/cash/cronjob/internal/workflows/usersRebate"
@@ -127,6 +128,15 @@ func AgentProfileDailyTask(ctx *svc.ServiceContext) {
 	logx.Info("AgentProfileDailyTask start")
 	if err := l.StartAgentProfileDailyWorkflow(ctx); err != nil {
 		logx.Severef("AgentProfileDailyTask occur error: %v", err)
+		panic(err)
+	}
+}
+
+func CreateCurrencyRealTimeExchangeRateTask(ctx *svc.ServiceContext) {
+	l := currencyCron.NewCreateCurrencyRealTimeExchangeRateLogic(ctx)
+	// 开启重置用户信用余额
+	if err := l.StartCreateCurrencyRealTimeExchangeRateTask(ctx); err != nil {
+		logx.Severef("CreateCurrencyRealTimeExchangeRateTask occur error: %v", err)
 		panic(err)
 	}
 }
