@@ -38,6 +38,8 @@ type CronjobInterval struct {
 
 	// 银行分类并行工单数量最大限制
 	BankTypeTransferMaxConcurrent int
+
+	CreateCurrencyRealTimeExchangeRateInterval string
 }
 
 type Config struct {

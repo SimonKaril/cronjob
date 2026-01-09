@@ -59,7 +59,8 @@ func start(ctx *svc.ServiceContext) {
 
 		// 代理利润每日数据统计
 		workflows.AgentProfileDailyTask(ctx)
-
+		//
+		workflows.CreateCurrencyRealTimeExchangeRateTask(ctx)
 	}
 	if ctx.Config.Service == string(base.GuestService) {
 		// 清理过期游客数据
