@@ -28,20 +28,20 @@ func NewCreateCurrencyRealTimeExchangeRateLogic(svcCtx *svc.ServiceContext) *Cre
 }
 
 func (l *CreateCurrencyRealTimeExchangeRateLogic) CreateCurrencyRealTimeExchangeRateWorkflow(ctx workflow.Context) error {
-	logx.WithContext(l.ctx).Info("CreateCurrencyRealTimeExchangeRateLogic.CreateCurrencyRealTimeExchangeWorkflow")
+	logx.WithContext(l.ctx).Info("CreateCurrencyRealTimeExchangeRateTask CreateCurrencyRealTimeExchangeRateLogic.CreateCurrencyRealTimeExchangeWorkflow")
 	res, err := l.svcCtx.RpcCli.CurrencyRpcClient().CreateCurrencyRealTimeExchangeRateByCoingecko(l.ctx, &currency.CreateCurrencyRealTimeExchangeRateByCoingeckoRequest{})
 	if err != nil {
 		logx.WithContext(l.ctx).Errorf("CreateCurrencyRealTimeExchangeRateWorkflow CreateCurrencyRealTimeExchangeRateByCoingecko %+v", err)
 		return err
 	}
-	logx.WithContext(l.ctx).Infof("CreateCurrencyRealTimeExchangeRateWorkflow res:%+v", res)
+	logx.WithContext(l.ctx).Infof("CreateCurrencyRealTimeExchangeRateTask CreateCurrencyRealTimeExchangeRateWorkflow res:%+v", res)
 	return nil
 }
 
 func (l *CreateCurrencyRealTimeExchangeRateLogic) StartCreateCurrencyRealTimeExchangeRateTask(ctx *svc.ServiceContext) error {
 	var checkInterval string
 	checkInterval = ctx.Config.CronjobInterval.CreateCurrencyRealTimeExchangeRateInterval
-
+	logx.WithContext(l.ctx).Infof("CreateCurrencyRealTimeExchangeRateTask StartCreateCurrencyRealTimeExchangeRateTask %+v", checkInterval)
 	options := client.StartWorkflowOptions{
 		ID:           fmt.Sprintf("vn_credit_balance_reset_parent_workflow_mode_%v", ctx.Config.Mode),
 		TaskQueue:    CreateCurrencyRealTimeExchangeRateWorkflowQueue,
@@ -49,8 +49,8 @@ func (l *CreateCurrencyRealTimeExchangeRateLogic) StartCreateCurrencyRealTimeExc
 	}
 	_, err := l.svcCtx.TemporalCli.ExecuteWorkflow(l.ctx, options, l.CreateCurrencyRealTimeExchangeRateWorkflow)
 	if err != nil {
-		logx.WithContext(l.ctx).Errorf("Unable to start StartCreateCurrencyRealTimeExchangeRateTask err(%+v)", err)
+		logx.WithContext(l.ctx).Errorf("CreateCurrencyRealTimeExchangeRateTask Unable to start StartCreateCurrencyRealTimeExchangeRateTask err(%+v)", err)
 	}
-	logx.WithContext(l.ctx).Infof("StartCreateCurrencyRealTimeExchangeRateTask end")
+	logx.WithContext(l.ctx).Infof("CreateCurrencyRealTimeExchangeRateTask StartCreateCurrencyRealTimeExchangeRateTask end")
 	return err
 }
