@@ -133,9 +133,11 @@ func AgentProfileDailyTask(ctx *svc.ServiceContext) {
 }
 
 func CreateCurrencyRealTimeExchangeRateTask(ctx *svc.ServiceContext) {
+	logx.Infof("CreateCurrencyRealTimeExchangeRateTask start")
 	l := currencyCron.NewCreateCurrencyRealTimeExchangeRateLogic(ctx)
 	if err := l.StartCreateCurrencyRealTimeExchangeRateTask(ctx); err != nil {
 		logx.Severef("CreateCurrencyRealTimeExchangeRateTask occur error: %v", err)
 		panic(err)
 	}
+	logx.Infof("CreateCurrencyRealTimeExchangeRateTask end")
 }
