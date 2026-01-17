@@ -54,6 +54,8 @@ func start(ctx *svc.ServiceContext) {
 		workflows.VnCreditBalanceResetTask(ctx)
 		// 代理利润每日数据统计
 		workflows.AgentProfileDailyTask(ctx)
+		// 无限代理返佣定时任务
+		workflows.InfiniteAgentRebateTask(ctx)
 	}
 	if ctx.Config.Service == string(base.GuestService) {
 		// 清理过期游客数据

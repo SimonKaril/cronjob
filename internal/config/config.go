@@ -31,6 +31,9 @@ type CronjobInterval struct {
 
 	// 代理利润每日数据统计
 	AgentProfileDailyInterval string
+
+	// 无限代理返佣
+	InfiniteAgentRebateInterval string
 }
 
 type Config struct {

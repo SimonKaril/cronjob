@@ -34,6 +34,9 @@ CronjobInterval:
   # 每日代理利润
   AgentProfileDailyInterval: "*/30 * * * *" # 每间隔30分时执行检查
 
+  # 无限代理返佣
+  InfiniteAgentRebateInterval: "*/30 * * * *" # 每间隔30分时执行检查
+
 Temporal:
   Host: "localhost:7233"
   Namespace: "default"

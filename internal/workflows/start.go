@@ -11,6 +11,7 @@ import (
 	"git.168tzi.com/cash/cronjob/internal/workflows/memberVip"
 	"git.168tzi.com/cash/cronjob/internal/workflows/usersRebate"
 	"git.168tzi.com/cash/cronjob/internal/workflows/vnCreditBalanceReset"
+	"git.168tzi.com/cash/cronjob/internal/workflows/infiniteAgentRebate"
 	"github.com/zeromicro/go-zero/core/logx"
 )
 
@@ -110,4 +111,12 @@ func AgentProfileDailyTask(ctx *svc.ServiceContext) {
 		panic(err)
 	}
 
+}
+
+func InfiniteAgentRebateTask(ctx *svc.ServiceContext) {
+	l := infiniteAgentRebate.NewInfiniteAgentRebateLogic(ctx)
+	if err := l.StartInfiniteAgentRebateWorkflow(ctx); err != nil {
+		logx.Severef("InfiniteAgentRebateTask occur error: %v", err)
+		panic(err)
+	}
 }
