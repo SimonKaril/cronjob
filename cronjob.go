@@ -52,6 +52,8 @@ func start(ctx *svc.ServiceContext) {
 		workflows.BalanceSnapshotTask(ctx)
 		// 游戏投注额内容多语言翻译
 		workflows.GamesTranslationTask(ctx)
+		// 游戏任务（使用Temporal工作流）
+		workflows.GamesTemporalTask(ctx)
 		// 更新crowdin
 		workflows.GamesCrowdinDownloadTask(ctx)
 		// 根据公司时区重置越南信用模式会员余额

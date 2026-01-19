@@ -1,8 +1,9 @@
 package workflows
 
 import (
-	"git.168tzi.com/cash/cronjob/internal/workflows/currencyCron"
 	"time"
+
+	"git.168tzi.com/cash/cronjob/internal/workflows/currencyCron"
 
 	"git.168tzi.com/cash/common/constant"
 	"git.168tzi.com/cash/cronjob/base"
@@ -196,6 +197,29 @@ func NewWorkers(ctx *svc.ServiceContext) {
 	createCurrencyWorker := worker.New(ctx.TemporalCli, currencyCron.CreateCurrencyRealTimeExchangeRateWorkflowQueue, worker.Options{})
 	createCurrencyWorker.RegisterWorkflow(createCurrency.CreateCurrencyRealTimeExchangeRateWorkflow)
 
+	// 游戏定时任务 Workflow/Activity
+	gamesWorkflowLogic := games.NewGamesWorkflowLogic(ctx)
+
+	// 游戏同步Worker
+	gamesSyncWorker := worker.New(ctx.TemporalCli, games.GamesSyncWorkflowQueue, worker.Options{})
+	gamesSyncWorker.RegisterWorkflow(gamesWorkflowLogic.GamesSyncWorkflow)
+	gamesSyncWorker.RegisterActivity(gamesWorkflowLogic.GamesSyncActivity)
+
+	// 游戏投注Worker
+	gamesBetWorker := worker.New(ctx.TemporalCli, games.GamesBetWorkflowQueue, worker.Options{})
+	gamesBetWorker.RegisterWorkflow(gamesWorkflowLogic.GamesBetWorkflow)
+	gamesBetWorker.RegisterActivity(gamesWorkflowLogic.GamesBetActivity)
+
+	// 游戏公司任务Worker
+	gamesCompanyTaskWorker := worker.New(ctx.TemporalCli, games.GamesCompanyTaskWorkflowQueue, worker.Options{})
+	gamesCompanyTaskWorker.RegisterWorkflow(gamesWorkflowLogic.GamesCompanyTaskWorkflow)
+	gamesCompanyTaskWorker.RegisterActivity(gamesWorkflowLogic.GamesCompanyTaskActivity)
+
+	// 余额变更Worker
+	balanceChangeWorker := worker.New(ctx.TemporalCli, games.BalanceChangeWorkflowQueue, worker.Options{})
+	balanceChangeWorker.RegisterWorkflow(gamesWorkflowLogic.BalanceChangeWorkflow)
+	balanceChangeWorker.RegisterActivity(gamesWorkflowLogic.BalanceChangeActivity)
+
 	if ctx.Config.Service == string(base.FormalService) {
 		workers = append(workers, levelChangeWorker)
 		workers = append(workers, promotionBonusWorker)
@@ -215,6 +239,11 @@ func NewWorkers(ctx *svc.ServiceContext) {
 
 		workers = append(workers, agentProfileDailyWorker)
 		workers = append(workers, createCurrencyWorker)
+		// 游戏定时任务Workers
+		workers = append(workers, gamesSyncWorker)
+		workers = append(workers, gamesBetWorker)
+		workers = append(workers, gamesCompanyTaskWorker)
+		workers = append(workers, balanceChangeWorker)
 	}
 	if ctx.Config.Service == string(base.GuestService) {
 		workers = append(workers, clearGuestWorker)
