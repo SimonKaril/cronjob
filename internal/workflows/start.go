@@ -141,3 +141,9 @@ func CreateCurrencyRealTimeExchangeRateTask(ctx *svc.ServiceContext) {
 	}
 	logx.Infof("CreateCurrencyRealTimeExchangeRateTask end")
 }
+
+// GamesTemporalTask 启动游戏Temporal工作流任务
+func GamesTemporalTask(ctx *svc.ServiceContext) {
+	// 启动所有游戏相关的Temporal定时任务
+	games.StartGamesTemporalTasks(ctx)
+}

@@ -47,6 +47,11 @@ CronjobInterval:
 
   CreateCurrencyRealTimeExchangeRateInterval: "0 */1 * * *" # 每间隔1小时0分时执行检查
 
+  GamesSyncInterval: "0 */1 * * *"       # 游戏同步任务（每1小时）
+  GamesBetInterval: "0 */4 * * *"         # 游戏投注任务（每4小时）
+  GamesCompanyTaskInterval: "0 8 * * *"   # 游戏公司任务（每天早上8点，按时区）
+  BalanceChangeInterval: "*/3 * * * * *"  # 余额变更任务（每3秒）
+
 Temporal:
   Host: "localhost:7233"
   Namespace: "default"
