@@ -358,5 +358,5 @@ func StartGamesTemporalTasks(ctx *svc.ServiceContext) {
 		logx.Infof("BalanceChangeTask started with schedule: %s", ctx.Config.CronjobInterval.BalanceChangeInterval)
 	}
 
-	logx.Info("All Games Temporal tasks started successfully")
+	logx.Info("All Games Temporal tasks initialization completed")
 }
