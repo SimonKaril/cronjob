@@ -45,6 +45,7 @@ type CronjobInterval struct {
 	GamesBetInterval         string // 游戏投注任务间隔
 	GamesCompanyTaskInterval string // 游戏公司任务间隔
 	BalanceChangeInterval    string // 余额变更任务间隔
+	GameTypeNameSyncInterval string // 游戏类型名称同步任务间隔
 
 	// 无限代理返佣
 	InfiniteAgentRebateInterval string
