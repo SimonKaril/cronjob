@@ -134,7 +134,7 @@ func NewWorkers(ctx *svc.ServiceContext) {
 	infiniteAgentRebateLogic := infiniteAgentRebate.NewInfiniteAgentRebateLogic(ctx)
 	infiniteAgentRebateWorker := worker.New(ctx.TemporalCli, infiniteAgentRebate.InfiniteAgentRebateWorkflowQueue, worker.Options{})
 	infiniteAgentRebateWorker.RegisterWorkflow(infiniteAgentRebateLogic.InfiniteAgentRebate)
-	infiniteAgentRebateWorker.RegisterActivity(infiniteAgentRebateLogic.InfiniteAgentRebateHandler)
+	infiniteAgentRebateWorker.RegisterWorkflow(infiniteAgentRebateLogic.InfiniteAgentRebateHandler)
 
 	bankTypeLogic := bankType.NewLogic(ctx)
 	bankTypeWorker := worker.New(ctx.TemporalCli, bankType.AutoClassifyWorkflowQueue, worker.Options{})
