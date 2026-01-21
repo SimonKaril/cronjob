@@ -15,6 +15,7 @@ import (
 	"git.168tzi.com/cash/cronjob/internal/workflows/bankType"
 	"git.168tzi.com/cash/cronjob/internal/workflows/clearGuest"
 	"git.168tzi.com/cash/cronjob/internal/workflows/games"
+	"git.168tzi.com/cash/cronjob/internal/workflows/infiniteAgentRebate"
 	"git.168tzi.com/cash/cronjob/internal/workflows/memberVip"
 	"git.168tzi.com/cash/cronjob/internal/workflows/usersRebate"
 	"git.168tzi.com/cash/cronjob/internal/workflows/vnCreditBalanceReset"
@@ -122,6 +123,18 @@ func NewWorkers(ctx *svc.ServiceContext) {
 	clearGuestWorker.RegisterActivity(clearGuestLogic.DeleteGuestBetDetail)
 
 	// 其他任务可继续添加
+
+	// 代理利润每日数据统计
+	agentProfileDailyLogic := agentProfile.NewAgentProfileLogic(ctx)
+	agentProfileDailyWorker := worker.New(ctx.TemporalCli, agentProfile.AgentProfileDailyWorkflowQueue, worker.Options{})
+	agentProfileDailyWorker.RegisterWorkflow(agentProfileDailyLogic.AgentProfileDaily)
+	agentProfileDailyWorker.RegisterWorkflow(agentProfileDailyLogic.AgentProfileDailyProductHandler)
+
+	// 无限代返利
+	infiniteAgentRebateLogic := infiniteAgentRebate.NewInfiniteAgentRebateLogic(ctx)
+	infiniteAgentRebateWorker := worker.New(ctx.TemporalCli, infiniteAgentRebate.InfiniteAgentRebateWorkflowQueue, worker.Options{})
+	infiniteAgentRebateWorker.RegisterWorkflow(infiniteAgentRebateLogic.InfiniteAgentRebate)
+	infiniteAgentRebateWorker.RegisterActivity(infiniteAgentRebateLogic.InfiniteAgentRebateHandler)
 
 	bankTypeLogic := bankType.NewLogic(ctx)
 	bankTypeWorker := worker.New(ctx.TemporalCli, bankType.AutoClassifyWorkflowQueue, worker.Options{})
@@ -244,6 +257,7 @@ func NewWorkers(ctx *svc.ServiceContext) {
 		workers = append(workers, gamesBetWorker)
 		workers = append(workers, gamesCompanyTaskWorker)
 		workers = append(workers, balanceChangeWorker)
+		workers = append(workers, infiniteAgentRebateWorker)
 	}
 	if ctx.Config.Service == string(base.GuestService) {
 		workers = append(workers, clearGuestWorker)
