@@ -6,6 +6,7 @@ toolchain go1.23.6
 
 require (
 	git.168tzi.com/cash/common v1.1.177-0.20260121054024-fe8cef887228
+	github.com/bytedance/gopkg v0.1.3
 	github.com/google/uuid v1.6.0
 	github.com/pkg/errors v0.9.1
 	github.com/samber/lo v1.50.0
