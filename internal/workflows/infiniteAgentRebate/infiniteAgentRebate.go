@@ -16,7 +16,6 @@ import (
 	"git.168tzi.com/cash/cronjob/base"
 	"git.168tzi.com/cash/cronjob/internal/svc"
 	"git.168tzi.com/cash/cronjob/internal/workflows/temporal"
-	"github.com/bytedance/gopkg/util/logger"
 	"github.com/pkg/errors"
 	"github.com/zeromicro/go-zero/core/logx"
 	"go.temporal.io/sdk/client"
@@ -257,7 +256,6 @@ func (l *InfiniteAgentRebateLogic) getCompanyInfiniteAgentDispatchConfig(company
 	resp, err := l.svcCtx.RpcCli.SystemRpcClient().GetCompanyOtherInfo(l.ctx, &system.GetCompanyOtherInfoRequest{
 		UserId: companyId,
 	})
-	logger.Infof("getCompanyInfiniteAgentDispatchConfig GetCompanyOtherInfo companyId(%+v, resp(%+v), err(%+v)", companyId, resp, err)
 
 	if err == nil && resp != nil && resp.BaseResp != nil && resp.BaseResp.Code != 0 && resp.CompanyOtherInfo != nil &&
 		resp.CompanyOtherInfo.InfiniteAgentSettlementMode != 0 {
@@ -268,7 +266,6 @@ func (l *InfiniteAgentRebateLogic) getCompanyInfiniteAgentDispatchConfig(company
 			// 根据公司timezone，加上 指定时间，计算真实的发放时间
 			dispatchTime, err := l.CalcDispatchTime(resp.CompanyOtherInfo.Timezone, resp.CompanyOtherInfo.InfiniteAgentFixedTime)
 			if err != nil {
-				logger.Errorf("getCompanyInfiniteAgentDispatchConfig CalcDispatchTime err(%+v)", err)
 				return 0, resp.CompanyOtherInfo, err
 			}
 
