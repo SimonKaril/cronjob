@@ -79,7 +79,7 @@ func (l *InfiniteAgentRebateLogic) InfiniteAgentRebate(ctx workflow.Context) err
 
 	// 获取公司列表
 	companyInfoList, err := l.svcCtx.RpcCli.UserRpcClient().GetCompanyList(l.ctx, &users.GetCompanyListRequest{})
-	logger.Info("InfiniteAgentRebate GetCompanyList 111", "len(companyInfoList.ElementList):", len(companyInfoList.ElementList), "error", err)
+	logger.Info("InfiniteAgentRebate GetCompanyList 222", "len(companyInfoList.ElementList):", len(companyInfoList.ElementList), "error", err)
 	if err != nil {
 		logger.Error("InfiniteAgentRebate GetCompanyList error", "error", err.Error())
 		return err
