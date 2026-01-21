@@ -156,7 +156,7 @@ func (l *InfiniteAgentRebateLogic) InfiniteAgentRebateHandler(ctx workflow.Conte
 	var pageSize int64
 
 	page = 1
-	pageSize = 100
+	pageSize = 1
 	// 需要 获取全部 根据 total 判断是否需要分页
 	for {
 		resp, err := l.svcCtx.RpcCli.CashFlowRpcClient().PageInfiniteAgentRebateSummary(l.ctx, &cashFlow.PageInfiniteAgentRebateSummaryRequest{
@@ -210,17 +210,20 @@ func (l *InfiniteAgentRebateLogic) InfiniteAgentRebateHandler(ctx workflow.Conte
 				logger.Error("InfiniteAgentRebateHandler BatchCreateInfiniteRebateOrder error", "error", err.Error())
 				return err
 			}
-			if resp.BaseResp.Code != svcErr.Success {
+			if resp.BaseResp.Code != svcErr.Success || len(resp.List) == 0 {
 				logger.Error("InfiniteAgentRebateHandler BatchCreateInfiniteRebateOrder error", "error", resp.BaseResp.Message)
 				return errors.New(resp.BaseResp.Message)
 			}
+
 			// 这一批发发放完成后，修改待派发明细状态为已派发
 			updResp, updErr := l.svcCtx.RpcCli.CashFlowRpcClient().UpdateInfiniteAgentRebateDispatchStatus(l.ctx, &cashFlow.UpdateInfiniteAgentRebateDispatchStatusRequest{
-				CompanyId:      companyId,
-				AgentId:        detail.AgentId,
-				Currency:       detail.Currency,
-				BatchNo:        detail.DispatchBatchNo,
-				DispatchStatus: 1,
+				CompanyId:       companyId,
+				AgentId:         detail.AgentId,
+				Currency:        detail.Currency,
+				BatchNo:         detail.DispatchBatchNo,
+				DispatchStatus:  1,                          //已派发
+				TransactionTime: now.UnixMilli(),            // 交易时间
+				TransactionId:   resp.List[0].TransactionId, // 交易id
 			})
 			logger.Info("InfiniteAgentRebateHandler UpdateInfiniteAgentRebateDispatchStatus:", "response", updResp, "error", updErr)
 			if updErr != nil {
@@ -240,7 +243,11 @@ func (l *InfiniteAgentRebateLogic) InfiniteAgentRebateHandler(ctx workflow.Conte
 		page++
 	}
 
-	workflow.Sleep(ctx, time.Duration(rand.Int32N(100))*time.Millisecond)
+	err = workflow.Sleep(ctx, time.Duration(rand.Int32N(100))*time.Millisecond)
+	if err != nil {
+		logger.Error("InfiniteAgentRebateHandler Sleep Error", "error", err.Error())
+		return err
+	}
 	return nil
 }
 
