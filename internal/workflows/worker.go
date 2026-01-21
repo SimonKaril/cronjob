@@ -199,12 +199,6 @@ func NewWorkers(ctx *svc.ServiceContext) {
 	gamesTranslationCrowdinWorker.RegisterWorkflow(gamesLogic.GamesCrowdinDownload)
 	gamesTranslationCrowdinWorker.RegisterActivity(gamesLogic.GamesCrowdinDownloadActivity)
 
-	// 代理利润每日数据统计
-	agentProfileDailyLogic := agentProfile.NewAgentProfileLogic(ctx)
-	agentProfileDailyWorker := worker.New(ctx.TemporalCli, agentProfile.AgentProfileDailyWorkflowQueue, worker.Options{})
-	agentProfileDailyWorker.RegisterWorkflow(agentProfileDailyLogic.AgentProfileDaily)
-	agentProfileDailyWorker.RegisterWorkflow(agentProfileDailyLogic.AgentProfileDailyProductHandler)
-
 	// 币种定时任务
 	createCurrency := currencyCron.NewCreateCurrencyRealTimeExchangeRateLogic(ctx)
 	createCurrencyWorker := worker.New(ctx.TemporalCli, currencyCron.CreateCurrencyRealTimeExchangeRateWorkflowQueue, worker.Options{})
