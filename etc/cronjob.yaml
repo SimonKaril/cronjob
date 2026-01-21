@@ -51,6 +51,7 @@ CronjobInterval:
   GamesBetInterval: "0 */4 * * *"         # 游戏投注任务（每4小时）
   GamesCompanyTaskInterval: "0 8 * * *"   # 游戏公司任务（每天早上8点，按时区）
   BalanceChangeInterval: "*/3 * * * * *"  # 余额变更任务（每3秒）
+  GameTypeNameSyncInterval: "0 * * * *"  # 每小时整点执行
 
   # 无限代理返佣
   InfiniteAgentRebateInterval: "*/30 * * * *" # 每间隔30分时执行检查

@@ -18,6 +18,7 @@ const (
 	GamesBetWorkflowQueue         = "games-bet-workflow-queue"
 	GamesCompanyTaskWorkflowQueue = "games-company-task-workflow-queue"
 	BalanceChangeWorkflowQueue    = "balance-change-workflow-queue"
+	GameTypeNameSyncWorkflowQueue = "game-type-name-sync-workflow-queue"
 )
 
 type GamesWorkflowLogic struct {
@@ -130,6 +131,30 @@ func (l *GamesWorkflowLogic) BalanceChangeActivity(ctx context.Context) error {
 	return nil
 }
 
+// GameTypeNameSyncActivity 游戏类型名称同步Activity
+func (l *GamesWorkflowLogic) GameTypeNameSyncActivity(ctx context.Context) error {
+	logger := logx.WithContext(ctx)
+	logger.Info("GameTypeNameSyncActivity started")
+
+	resp, err := l.svcCtx.RpcCli.GamesRpcClient().TriggerGameTypeNameSync(ctx, &games.TriggerBalanceChangeRequest{})
+	if err != nil {
+		logger.Errorf("GameTypeNameSyncActivity RPC call failed: %v", err)
+		return err
+	}
+
+	if resp.BaseResp == nil || resp.BaseResp.Code != 0 {
+		msg := "unknown error"
+		if resp.BaseResp != nil {
+			msg = resp.BaseResp.Message
+		}
+		logger.Errorf("GameTypeNameSyncActivity failed: %s", msg)
+		return err
+	}
+
+	logger.Info("GameTypeNameSyncActivity completed successfully")
+	return nil
+}
+
 // ========== Workflow定义 ==========
 
 // GamesSyncWorkflow 游戏同步Workflow
@@ -209,6 +234,26 @@ func (l *GamesWorkflowLogic) BalanceChangeWorkflow(ctx workflow.Context) error {
 	}
 
 	logger.Info("BalanceChangeWorkflow completed successfully")
+	return nil
+}
+
+// GameTypeNameSyncWorkflow 游戏类型名称同步Workflow
+func (l *GamesWorkflowLogic) GameTypeNameSyncWorkflow(ctx workflow.Context) error {
+	logger := workflow.GetLogger(ctx)
+	logger.Info("GameTypeNameSyncWorkflow started")
+
+	ctx = workflow.WithActivityOptions(ctx, workflow.ActivityOptions{
+		StartToCloseTimeout: 30 * time.Minute, // 同步可能需要较长时间
+		RetryPolicy:         temporalUtil.DefaultRetryPolicy(),
+	})
+
+	err := workflow.ExecuteActivity(ctx, l.GameTypeNameSyncActivity).Get(ctx, nil)
+	if err != nil {
+		logger.Error("GameTypeNameSyncWorkflow failed", "error", err)
+		return err
+	}
+
+	logger.Info("GameTypeNameSyncWorkflow completed successfully")
 	return nil
 }
 
@@ -326,6 +371,34 @@ func (l *GamesWorkflowLogic) StartBalanceChangeTask() error {
 	return nil
 }
 
+// StartGameTypeNameSyncTask 启动游戏类型名称同步任务（每小时执行一次）
+func (l *GamesWorkflowLogic) StartGameTypeNameSyncTask() error {
+	scheduleID := "game-type-name-sync-schedule"
+	options := client.ScheduleOptions{
+		ID: scheduleID,
+		Spec: client.ScheduleSpec{
+			CronExpressions: []string{l.svcCtx.Config.CronjobInterval.GameTypeNameSyncInterval},
+		},
+		Action: &client.ScheduleWorkflowAction{
+			TaskQueue:                GameTypeNameSyncWorkflowQueue,
+			Workflow:                 l.GameTypeNameSyncWorkflow,
+			WorkflowExecutionTimeout: 1 * time.Hour,
+			WorkflowRunTimeout:       1 * time.Hour,
+			WorkflowTaskTimeout:      time.Minute,
+			RetryPolicy:              temporalUtil.DefaultRetryPolicy(),
+		},
+	}
+
+	handle, err := l.svcCtx.TemporalCli.ScheduleClient().Create(l.ctx, options)
+	if err != nil {
+		logx.Errorf("Failed to create GameTypeNameSyncTask schedule: %v", err)
+		return err
+	}
+
+	logx.Infof("GameTypeNameSyncTask schedule created successfully: %s", handle.GetID())
+	return nil
+}
+
 // StartGamesTemporalTasks 启动所有Games相关的Temporal定时任务
 func StartGamesTemporalTasks(ctx *svc.ServiceContext) {
 	logic := NewGamesWorkflowLogic(ctx)
@@ -356,6 +429,13 @@ func StartGamesTemporalTasks(ctx *svc.ServiceContext) {
 		logx.Errorf("Failed to start BalanceChangeTask: %v", err)
 	} else {
 		logx.Infof("BalanceChangeTask started with schedule: %s", ctx.Config.CronjobInterval.BalanceChangeInterval)
+	}
+
+	// 启动游戏类型名称同步任务
+	if err := logic.StartGameTypeNameSyncTask(); err != nil {
+		logx.Errorf("Failed to start GameTypeNameSyncTask: %v", err)
+	} else {
+		logx.Infof("GameTypeNameSyncTask started with schedule: %s", ctx.Config.CronjobInterval.GameTypeNameSyncInterval)
 	}
 
 	logx.Info("All Games Temporal tasks initialization completed")
