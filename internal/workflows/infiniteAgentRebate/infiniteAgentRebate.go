@@ -79,6 +79,7 @@ func (l *InfiniteAgentRebateLogic) InfiniteAgentRebate(ctx workflow.Context) err
 
 	// 获取公司列表
 	companyInfoList, err := l.svcCtx.RpcCli.UserRpcClient().GetCompanyList(l.ctx, &users.GetCompanyListRequest{})
+	logger.Info("InfiniteAgentRebate GetCompanyList", "response", companyInfoList, "error", err)
 	if err != nil {
 		logger.Error("InfiniteAgentRebate GetCompanyList error", "error", err.Error())
 		return err
@@ -98,7 +99,7 @@ func (l *InfiniteAgentRebateLogic) InfiniteAgentRebate(ctx workflow.Context) err
 		}
 		companyId := companyInfo.Company.User.CompanyId
 		companyTimeZone := companyInfo.Company.CompanyExtra.Timezone
-
+		logger.Info("InfiniteAgentRebate InfiniteAgentRebateHandler", "companyTimeZone", companyTimeZone, "companyId", companyId)
 		err := workflow.ExecuteChildWorkflow(ctx, l.InfiniteAgentRebateHandler, companyTimeZone, companyId).Get(ctx, nil)
 		if err != nil {
 			logger.Error("InfiniteAgentRebateHandler error",
@@ -114,6 +115,8 @@ func (l *InfiniteAgentRebateLogic) InfiniteAgentRebate(ctx workflow.Context) err
 
 func (l *InfiniteAgentRebateLogic) InfiniteAgentRebateHandler(ctx workflow.Context, companyTimezone string, companyId int64) error {
 	logger := workflow.GetLogger(ctx)
+
+	logger.Info("InfiniteAgentRebateHandler start", "companyTimezone", companyTimezone, "companyId", companyId)
 	// ctx = workflow.WithActivityOptions(ctx, temporal.DefaultActivityOptions())
 	logger.Info("InfiniteAgentRebateHandler",
 		"companyTimezone", companyTimezone,
@@ -133,10 +136,13 @@ func (l *InfiniteAgentRebateLogic) InfiniteAgentRebateHandler(ctx workflow.Conte
 	// 获取当前日期
 	currentDate := now.Format(base.YearMonthDayFormat)
 
+	logger.Info("InfiniteAgentRebateHandler currentDate", "currentDate", currentDate)
+
 	// 获取公司配置的无限代发放时间，对比任务执行时间是不是大于等于发放时间
 	dispatchTime, companyOtherInfo, err := l.getCompanyInfiniteAgentDispatchConfig(companyId)
 	logger.Info("InfiniteAgentRebateHandler getCompanyInfiniteAgentDispatchConfig", "dispatchTime", dispatchTime, "companyOtherInfo", companyOtherInfo, "error", err)
 	if err != nil || dispatchTime == 0 || companyOtherInfo == nil {
+		logger.Error("InfiniteAgentRebateHandler getCompanyInfiniteAgentDispatchConfig error", "error", err.Error())
 		return errors.New("getCompanyInfiniteAgentDispatchConfig error")
 	}
 	// 判断当前时间是否大于等于发放时间
