@@ -151,11 +151,11 @@ func (l *InfiniteAgentRebateLogic) InfiniteAgentRebateHandler(ctx workflow.Conte
 	// 判断当前时间是否大于等于发放时间
 	if now.UnixMilli() < dispatchTime {
 		// 未到达发放时间，直接返回
-		logger.Info("InfiniteAgentRebateHandler now < dispatchTime", "currentDate", currentDate, "dispatchTime", dispatchTime, "now", now, "now.UnixMilli()", now.UnixMilli(), "dispatchTime", dispatchTime)
+		logger.Info("InfiniteAgentRebateHandler 未到达发放时间，直接返回 now < dispatchTime", "currentDate", currentDate, "dispatchTime", dispatchTime, "now", now, "now.UnixMilli()", now.UnixMilli(), "dispatchTime", dispatchTime, "companyId", companyId)
 		return nil
 	}
 	// 到达发放时间，开始发放无限代返利
-	logger.Info("InfiniteAgentRebateHandler now >= dispatchTime", "currentDate", currentDate, "dispatchTime", dispatchTime, "now", now, "now.UnixMilli()", now.UnixMilli(), "dispatchTime", dispatchTime)
+	logger.Info("InfiniteAgentRebateHandler 到达发放时间，开始发放无限代返利 now >= dispatchTime", "currentDate", currentDate, "dispatchTime", dispatchTime, "now", now, "now.UnixMilli()", now.UnixMilli(), "dispatchTime", dispatchTime, "companyId", companyId)
 
 	// 获取 待派发明细(分页获取)
 
