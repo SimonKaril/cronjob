@@ -13,6 +13,7 @@ import (
 	"git.168tzi.com/cash/cronjob/internal/workflows/memberVip"
 	"git.168tzi.com/cash/cronjob/internal/workflows/usersRebate"
 	"git.168tzi.com/cash/cronjob/internal/workflows/vnCreditBalanceReset"
+	"git.168tzi.com/cash/cronjob/internal/workflows/infiniteAgentRebate"
 	"github.com/zeromicro/go-zero/core/logx"
 )
 
@@ -146,4 +147,12 @@ func CreateCurrencyRealTimeExchangeRateTask(ctx *svc.ServiceContext) {
 func GamesTemporalTask(ctx *svc.ServiceContext) {
 	// 启动所有游戏相关的Temporal定时任务
 	games.StartGamesTemporalTasks(ctx)
+}
+
+func InfiniteAgentRebateTask(ctx *svc.ServiceContext) {
+	l := infiniteAgentRebate.NewInfiniteAgentRebateLogic(ctx)
+	if err := l.StartInfiniteAgentRebateWorkflow(ctx); err != nil {
+		logx.Severef("InfiniteAgentRebateTask occur error: %v", err)
+		panic(err)
+	}
 }

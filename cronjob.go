@@ -63,6 +63,8 @@ func start(ctx *svc.ServiceContext) {
 		workflows.AgentProfileDailyTask(ctx)
 		//
 		workflows.CreateCurrencyRealTimeExchangeRateTask(ctx)
+		// 无限代理返佣定时任务
+		workflows.InfiniteAgentRebateTask(ctx)
 	}
 	if ctx.Config.Service == string(base.GuestService) {
 		// 清理过期游客数据
