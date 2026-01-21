@@ -12,6 +12,7 @@ import (
 	"git.168tzi.com/cash/cronjob/internal/workflows/bankType"
 	"git.168tzi.com/cash/cronjob/internal/workflows/clearGuest"
 	"git.168tzi.com/cash/cronjob/internal/workflows/games"
+	"git.168tzi.com/cash/cronjob/internal/workflows/infiniteAgentRebate"
 	"git.168tzi.com/cash/cronjob/internal/workflows/memberVip"
 	"git.168tzi.com/cash/cronjob/internal/workflows/usersRebate"
 	"git.168tzi.com/cash/cronjob/internal/workflows/vnCreditBalanceReset"
@@ -126,6 +127,12 @@ func NewWorkers(ctx *svc.ServiceContext) {
 	agentProfileDailyWorker.RegisterWorkflow(agentProfileDailyLogic.AgentProfileDaily)
 	agentProfileDailyWorker.RegisterWorkflow(agentProfileDailyLogic.AgentProfileDailyProductHandler)
 
+	// 无限代返利
+	infiniteAgentRebateLogic := infiniteAgentRebate.NewInfiniteAgentRebateLogic(ctx)
+	infiniteAgentRebateWorker := worker.New(ctx.TemporalCli, infiniteAgentRebate.InfiniteAgentRebateWorkflowQueue, worker.Options{})
+	infiniteAgentRebateWorker.RegisterWorkflow(infiniteAgentRebateLogic.InfiniteAgentRebate)
+	infiniteAgentRebateWorker.RegisterActivity(infiniteAgentRebateLogic.InfiniteAgentRebateHandler)
+
 	bankTypeLogic := bankType.NewLogic(ctx)
 	bankTypeWorker := worker.New(ctx.TemporalCli, bankType.AutoClassifyWorkflowQueue, worker.Options{})
 
@@ -188,6 +195,7 @@ func NewWorkers(ctx *svc.ServiceContext) {
 		workers = append(workers, bankTypeTransferJobWorker)
 		workers = append(workers, bankTypeTransferExcuteWorker)
 		workers = append(workers, agentProfileDailyWorker)
+		workers = append(workers, infiniteAgentRebateWorker)
 	}
 	if ctx.Config.Service == string(base.GuestService) {
 		workers = append(workers, clearGuestWorker)
