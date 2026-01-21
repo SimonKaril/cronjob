@@ -143,42 +143,85 @@ func (l *InfiniteAgentRebateLogic) InfiniteAgentRebateHandler(ctx workflow.Conte
 	// 判断当前时间是否大于等于发放时间
 	if now.UnixMilli() < dispatchTime {
 		// 未到达发放时间，直接返回
-		logger.Info("InfiniteAgentRebateHandler now < dispatchTime", "currentDate", currentDate, "dispatchTime", dispatchTime, "now", now, "now.UnixMilli()", now.UnixMilli(), "dispatchTime", dispatchTime, "dispatchTime.UnixMilli()", dispatchTime.UnixMilli())
+		logger.Info("InfiniteAgentRebateHandler now < dispatchTime", "currentDate", currentDate, "dispatchTime", dispatchTime, "now", now, "now.UnixMilli()", now.UnixMilli(), "dispatchTime", dispatchTime)
 		return nil
 	}
 	// 到达发放时间，开始发放无限代返利
-	logger.Info("InfiniteAgentRebateHandler now >= dispatchTime", "currentDate", currentDate, "dispatchTime", dispatchTime, "now", now, "now.UnixMilli()", now.UnixMilli(), "dispatchTime", dispatchTime, "dispatchTime.UnixMilli()", dispatchTime.UnixMilli())
+	logger.Info("InfiniteAgentRebateHandler now >= dispatchTime", "currentDate", currentDate, "dispatchTime", dispatchTime, "now", now, "now.UnixMilli()", now.UnixMilli(), "dispatchTime", dispatchTime)
 
 	// 获取 待派发明细(分页获取)
-	resp, err := l.svcCtx.RpcCli.CashFlowRpcClient().ListInfiniteAgentRebateDetail(l.ctx, &cashFlow.ListInfiniteAgentRebateDetailRequest{
+	page := 1
+	pageSize := 100
+	resp, err := l.svcCtx.RpcCli.CashFlowRpcClient().PageInfiniteAgentRebateSummary(l.ctx, &cashFlow.PageInfiniteAgentRebateSummaryRequest{
 		CompanyId: companyId,
-		Page: &cashFlow.Page{
-			PageNo:   1,
-			PageSize: 100,
+		BatchNo:   currentDate,
+		Pagination: &cashFlow.Pagination{
+			Page:     int64(page),
+			PageSize: int64(pageSize),
 		},
 	})
 
-	logger.Info("InfiniteAgentRebateHandler ListInfiniteAgentRebateDetail:", "response", resp, "error", err)
+	logger.Info("InfiniteAgentRebateHandler PageInfiniteAgentRebateSummary:", "response", resp, "error", err)
 	if err != nil {
-		logger.Error("InfiniteAgentRebateHandler ListInfiniteAgentRebateDetail error", "error", err.Error())
+		logger.Error("InfiniteAgentRebateHandler PageInfiniteAgentRebateSummary error", "error", err.Error())
 		return err
 	}
 	if resp.BaseResp.Code != svcErr.Success {
-		logger.Error("InfiniteAgentRebateHandler ListInfiniteAgentRebateDetail error", "error", resp.BaseResp.Message)
+		logger.Error("InfiniteAgentRebateHandler PageInfiniteAgentRebateSummary error", "error", resp.BaseResp.Message)
 		return errors.New(resp.BaseResp.Message)
 	}
 
 	// 遍历待派发明细，发放返佣
 	for _, detail := range resp.List {
-		logger.Info("InfiniteAgentRebateHandler ListInfiniteAgentRebateDetail detail", "detail", detail)
+		logger.Info("InfiniteAgentRebateHandler PageInfiniteAgentRebateSummary detail", "detail", detail)
 		// 组装 幂等key companyId_agentId_currency_batchNo
-		uniqueKey := fmt.Sprintf("%d_%d_%s_%s", companyId, detail.AgentId, detail.Currency, detail.BatchNo)
-		// 调用 发放rpc接口
+		uniqueKey := fmt.Sprintf("%d_%d_%d_%s_%s", companyId, detail.AgentId, detail.LinkMemberId, detail.Currency, detail.DispatchBatchNo)
+		// 调用 发放rpc接口 BatchCreateInfiniteRebateOrder
 
+		list := []*cashFlow.InfiniteRebateOrderRequest{
+			{
+				CompanyId:             companyId,
+				AgentId:               detail.AgentId,
+				MemberId:              detail.LinkMemberId,
+				Currency:              detail.Currency,
+				Amount:                detail.Amount,
+				MerchantUniqueOrderId: uniqueKey,
+				AgentWalletType:       cashFlow.WalletType_WalletTypeBonus,
+				MemberWalletType:      cashFlow.WalletType_WalletTypeCash,
+			},
+		}
+
+		resp, err := l.svcCtx.RpcCli.CashFlowRpcClient().BatchCreateInfiniteRebateOrder(l.ctx, &cashFlow.BatchCreateInfiniteRebateOrderRequest{
+			List: list,
+		})
+		logger.Info("InfiniteAgentRebateHandler BatchCreateInfiniteRebateOrder:", "response", resp, "error", err)
+		if err != nil {
+			logger.Error("InfiniteAgentRebateHandler BatchCreateInfiniteRebateOrder error", "error", err.Error())
+			return err
+		}
+		if resp.BaseResp.Code != svcErr.Success {
+			logger.Error("InfiniteAgentRebateHandler BatchCreateInfiniteRebateOrder error", "error", resp.BaseResp.Message)
+			return errors.New(resp.BaseResp.Message)
+		}
 		// 这一批发发放完成后，修改待派发明细状态为已派发
-
+		updResp, updErr := l.svcCtx.RpcCli.CashFlowRpcClient().UpdateInfiniteAgentRebateDispatchStatus(l.ctx, &cashFlow.UpdateInfiniteAgentRebateDispatchStatusRequest{
+			CompanyId:      companyId,
+			AgentId:        detail.AgentId,
+			Currency:       detail.Currency,
+			BatchNo:        detail.DispatchBatchNo,
+			DispatchStatus: 1,
+		})
+		logger.Info("InfiniteAgentRebateHandler UpdateInfiniteAgentRebateDispatchStatus:", "response", updResp, "error", updErr)
+		if updErr != nil {
+			logger.Error("InfiniteAgentRebateHandler UpdateInfiniteAgentRebateDispatchStatus error", "error", updErr.Error(), "companyId", companyId, "agentId", detail.AgentId, "memberId", detail.LinkMemberId, "currency", detail.Currency, "batchNo", detail.DispatchBatchNo, "dispatchStatus", 1)
+			return updErr
+		}
+		if updResp.BaseResp.Code != svcErr.Success {
+			logger.Error("InfiniteAgentRebateHandler UpdateInfiniteAgentRebateDispatchStatus error", "error", updResp.BaseResp.Message)
+			return errors.New(updResp.BaseResp.Message)
+		}
 	}
-
+	workflow.Sleep(ctx, time.Duration(rand.Int32N(100))*time.Millisecond)
 	return nil
 }
 
