@@ -79,7 +79,7 @@ func (l *InfiniteAgentRebateLogic) InfiniteAgentRebate(ctx workflow.Context) err
 
 	// 获取公司列表
 	companyInfoList, err := l.svcCtx.RpcCli.UserRpcClient().GetCompanyList(l.ctx, &users.GetCompanyListRequest{})
-	logger.Info("InfiniteAgentRebate GetCompanyList", "response", companyInfoList, "error", err)
+	logger.Info("InfiniteAgentRebate GetCompanyList", "len(companyInfoList.ElementList):", len(companyInfoList.ElementList), "error", err)
 	if err != nil {
 		logger.Error("InfiniteAgentRebate GetCompanyList error", "error", err.Error())
 		return err
@@ -100,7 +100,10 @@ func (l *InfiniteAgentRebateLogic) InfiniteAgentRebate(ctx workflow.Context) err
 		companyId := companyInfo.Company.User.CompanyId
 		companyTimeZone := companyInfo.Company.CompanyExtra.Timezone
 		logger.Info("InfiniteAgentRebate InfiniteAgentRebateHandler", "companyTimeZone", companyTimeZone, "companyId", companyId)
-		err := workflow.ExecuteChildWorkflow(ctx, l.InfiniteAgentRebateHandler, companyTimeZone, companyId).Get(ctx, nil)
+		cctx := workflow.WithChildOptions(ctx, workflow.ChildWorkflowOptions{
+			WorkflowID: fmt.Sprintf("%s-%d-%d", "infiniteAgentRebate", companyId, time.Now().UnixMilli()),
+		})
+		err := workflow.ExecuteChildWorkflow(cctx, l.InfiniteAgentRebateHandler, companyTimeZone, companyId).Get(ctx, nil)
 		if err != nil {
 			logger.Error("InfiniteAgentRebateHandler error",
 				"error", err,
