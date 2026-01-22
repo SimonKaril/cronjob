@@ -167,7 +167,7 @@ func (l *InfiniteAgentRebateLogic) InfiniteAgentRebateHandler(ctx workflow.Conte
 	pageSize = 1
 	// 需要 获取全部 根据 total 判断是否需要分页
 	for {
-		resp, err := l.svcCtx.RpcCli.CashFlowRpcClient().PageInfiniteAgentRebateSummary(l.ctx, &cashFlow.PageInfiniteAgentRebateSummaryRequest{
+		pageResp, err := l.svcCtx.RpcCli.CashFlowRpcClient().PageInfiniteAgentRebateSummary(l.ctx, &cashFlow.PageInfiniteAgentRebateSummaryRequest{
 			CompanyId: companyId,
 			BatchNo:   currentDate,
 			Pagination: &cashFlow.Pagination{
@@ -176,70 +176,135 @@ func (l *InfiniteAgentRebateLogic) InfiniteAgentRebateHandler(ctx workflow.Conte
 			},
 		})
 
-		logger.Info("InfiniteAgentRebateHandler PageInfiniteAgentRebateSummary:", "response", resp, "error", err)
 		if err != nil {
 			logger.Error("InfiniteAgentRebateHandler PageInfiniteAgentRebateSummary error", "error", err.Error())
 			return err
 		}
-		if resp.BaseResp.Code != svcErr.Success {
-			logger.Error("InfiniteAgentRebateHandler PageInfiniteAgentRebateSummary error", "error", resp.BaseResp.Message)
-			return errors.New(resp.BaseResp.Message)
+		if pageResp.BaseResp.Code != svcErr.Success {
+			logger.Error("InfiniteAgentRebateHandler PageInfiniteAgentRebateSummary error", "error", pageResp.BaseResp.Message)
+			return errors.New(pageResp.BaseResp.Message)
+		}
+		logger.Info("InfiniteAgentRebateHandler PageInfiniteAgentRebateSummary",
+			"page", page,
+			"pageSize", pageSize,
+			"total", pageResp.Pagination.Total,
+			"listLen", len(pageResp.List),
+			"error", err)
+
+		total = pageResp.Pagination.Total
+		page = pageResp.Pagination.Page
+		pageSize = pageResp.Pagination.PageSize
+
+		// 如果没有数据，退出循环
+		if len(pageResp.List) == 0 {
+			logger.Info("InfiniteAgentRebateHandler no more data to process")
+			break
 		}
 
-		total = resp.Pagination.Total
-		page = resp.Pagination.Page
-		pageSize = resp.Pagination.PageSize
+		// 发放返佣 - 批量处理当前页的所有明细
+		rebateOrders := make([]*cashFlow.InfiniteRebateOrderRequest, 0, len(pageResp.List))
+		detailMap := make(map[int]*cashFlow.InfiniteAgentRebateSummary, len(pageResp.List))
 
-		// 发放返佣
-		for _, detail := range resp.List {
-			logger.Info("InfiniteAgentRebateHandler PageInfiniteAgentRebateSummary detail", "detail", detail)
+		for i, detail := range pageResp.List {
+			logger.Info("InfiniteAgentRebateHandler preparing rebate order",
+				"agentId", detail.AgentId,
+				"memberId", detail.LinkMemberId,
+				"currency", detail.Currency,
+				"amount", detail.Amount)
+
 			// 组装 幂等key companyId_agentId_memberId_currency_batchNo
-			uniqueKey := fmt.Sprintf("%d_%d_%d_%s_%s", companyId, detail.AgentId, detail.LinkMemberId, detail.Currency, detail.DispatchBatchNo)
-			// 调用 发放rpc接口 BatchCreateInfiniteRebateOrder
+			uniqueKey := fmt.Sprintf("%d_%d_%d_%s_%s",
+				companyId, detail.AgentId, detail.LinkMemberId, detail.Currency, detail.DispatchBatchNo)
 
-			list := []*cashFlow.InfiniteRebateOrderRequest{
-				{
-					CompanyId:             companyId,
-					AgentId:               detail.AgentId,
-					MemberId:              detail.LinkMemberId,
-					Currency:              detail.Currency,
-					Amount:                detail.Amount,
-					MerchantUniqueOrderId: uniqueKey,
-					AgentWalletType:       cashFlow.WalletType_WalletTypeBonus,
-					MemberWalletType:      cashFlow.WalletType_WalletTypeCash,
-				},
-			}
-
-			resp, err := l.svcCtx.RpcCli.CashFlowRpcClient().BatchCreateInfiniteRebateOrder(l.ctx, &cashFlow.BatchCreateInfiniteRebateOrderRequest{
-				List: list,
+			rebateOrders = append(rebateOrders, &cashFlow.InfiniteRebateOrderRequest{
+				CompanyId:             companyId,
+				AgentId:               detail.AgentId,
+				MemberId:              detail.LinkMemberId,
+				Currency:              detail.Currency,
+				Amount:                detail.Amount,
+				MerchantUniqueOrderId: uniqueKey,
+				AgentWalletType:       cashFlow.WalletType_WalletTypeBonus,
+				MemberWalletType:      cashFlow.WalletType_WalletTypeCash,
 			})
-			logger.Info("InfiniteAgentRebateHandler BatchCreateInfiniteRebateOrder:", "response", resp, "error", err)
-			if err != nil {
-				logger.Error("InfiniteAgentRebateHandler BatchCreateInfiniteRebateOrder error", "error", err.Error())
-				return err
-			}
-			if resp.BaseResp.Code != svcErr.Success || len(resp.List) == 0 {
-				logger.Error("InfiniteAgentRebateHandler BatchCreateInfiniteRebateOrder error", "error", resp.BaseResp.Message)
-				return errors.New(resp.BaseResp.Message)
+
+			// 保存明细信息，用于后续更新状态
+			detailMap[i] = detail
+		}
+
+		// 批量创建返佣订单
+		createResp, err := l.svcCtx.RpcCli.CashFlowRpcClient().BatchCreateInfiniteRebateOrder(l.ctx, &cashFlow.BatchCreateInfiniteRebateOrderRequest{
+			List: rebateOrders,
+		})
+
+		if err != nil {
+			logger.Error("InfiniteAgentRebateHandler BatchCreateInfiniteRebateOrder error",
+				"error", err.Error(),
+				"requestCount", len(rebateOrders))
+			return fmt.Errorf("BatchCreateInfiniteRebateOrder failed: %w", err)
+		}
+
+		if createResp.BaseResp.Code != svcErr.Success {
+			logger.Error("InfiniteAgentRebateHandler BatchCreateInfiniteRebateOrder error",
+				"error", createResp.BaseResp.Message,
+				"code", createResp.BaseResp.Code)
+			return errors.New(createResp.BaseResp.Message)
+		}
+		logger.Info("InfiniteAgentRebateHandler BatchCreateInfiniteRebateOrder",
+			"requestCount", len(rebateOrders),
+			"responseCount", len(createResp.List))
+
+		if len(createResp.List) == 0 {
+			logger.Error("InfiniteAgentRebateHandler BatchCreateInfiniteRebateOrder returned empty list",
+				"requestCount", len(rebateOrders))
+			return errors.New("BatchCreateInfiniteRebateOrder returned empty list")
+		}
+
+		// 批量更新派发状态
+		for i, createResult := range createResp.List {
+			logger.Info("InfiniteAgentRebateHandler UpdateInfiniteAgentRebateDispatchStatus",
+				"createResult", createResult)
+			detail, exists := detailMap[i]
+			if !exists {
+				logger.Error("InfiniteAgentRebateHandler detail not found in map",
+					"index", i,
+					"transactionId", createResult.TransactionId)
+				continue
 			}
 
-			// 这一批发发放完成后，修改待派发明细状态为已派发
 			updResp, updErr := l.svcCtx.RpcCli.CashFlowRpcClient().UpdateInfiniteAgentRebateDispatchStatus(l.ctx, &cashFlow.UpdateInfiniteAgentRebateDispatchStatusRequest{
 				CompanyId:       companyId,
 				AgentId:         detail.AgentId,
 				Currency:        detail.Currency,
 				BatchNo:         detail.DispatchBatchNo,
-				DispatchStatus:  1,                          //已派发
+				DispatchStatus:  1,                          // 已派发
 				TransactionTime: now.UnixMilli(),            // 交易时间
-				TransactionId:   resp.List[0].TransactionId, // 交易id
+				TransactionId:   createResult.TransactionId, // 交易id
 			})
-			logger.Info("InfiniteAgentRebateHandler UpdateInfiniteAgentRebateDispatchStatus:", "response", updResp, "error", updErr)
+
+			logger.Info("InfiniteAgentRebateHandler UpdateInfiniteAgentRebateDispatchStatus",
+				"agentId", detail.AgentId,
+				"memberId", detail.LinkMemberId,
+				"currency", detail.Currency,
+				"transactionId", createResult.TransactionId,
+				"error", updErr)
+
 			if updErr != nil {
-				logger.Error("InfiniteAgentRebateHandler UpdateInfiniteAgentRebateDispatchStatus error", "error", updErr.Error(), "companyId", companyId, "agentId", detail.AgentId, "memberId", detail.LinkMemberId, "currency", detail.Currency, "batchNo", detail.DispatchBatchNo, "dispatchStatus", 1)
-				return updErr
+				logger.Error("InfiniteAgentRebateHandler UpdateInfiniteAgentRebateDispatchStatus error",
+					"error", updErr.Error(),
+					"companyId", companyId,
+					"agentId", detail.AgentId,
+					"memberId", detail.LinkMemberId,
+					"currency", detail.Currency,
+					"batchNo", detail.DispatchBatchNo,
+					"transactionId", createResult.TransactionId)
+				return fmt.Errorf("UpdateInfiniteAgentRebateDispatchStatus failed: %w", updErr)
 			}
+
 			if updResp.BaseResp.Code != svcErr.Success {
-				logger.Error("InfiniteAgentRebateHandler UpdateInfiniteAgentRebateDispatchStatus error", "error", updResp.BaseResp.Message)
+				logger.Error("InfiniteAgentRebateHandler UpdateInfiniteAgentRebateDispatchStatus error",
+					"error", updResp.BaseResp.Message,
+					"code", updResp.BaseResp.Code,
+					"transactionId", createResult.TransactionId)
 				return errors.New(updResp.BaseResp.Message)
 			}
 		}
