@@ -144,7 +144,7 @@ func (l *InfiniteAgentRebateLogic) InfiniteAgentRebateHandler(ctx workflow.Conte
 	// 获取公司配置的无限代发放时间，对比任务执行时间是不是大于等于发放时间
 	dispatchTime, companyOtherInfo, err := l.getCompanyInfiniteAgentDispatchConfig(companyId)
 	logger.Info("InfiniteAgentRebateHandler getCompanyInfiniteAgentDispatchConfig", "dispatchTime", dispatchTime, "companyOtherInfo", companyOtherInfo, "error", err)
-	if err != nil || dispatchTime == 0 || companyOtherInfo == nil {
+	if err != nil || dispatchTime == 0 {
 		logger.Error("InfiniteAgentRebateHandler getCompanyInfiniteAgentDispatchConfig error", "error", err)
 		return errors.New("getCompanyInfiniteAgentDispatchConfig error")
 	}
@@ -326,7 +326,6 @@ func (l *InfiniteAgentRebateLogic) InfiniteAgentRebateHandler(ctx workflow.Conte
 
 // 获取无限代 发放配置
 func (l *InfiniteAgentRebateLogic) getCompanyInfiniteAgentDispatchConfig(companyId int64) (dispatchTime int64, config *system.CompanyOtherInfo, err error) {
-
 	resp, err := l.svcCtx.RpcCli.SystemRpcClient().GetCompanyOtherInfo(l.ctx, &system.GetCompanyOtherInfoRequest{
 		UserId: companyId,
 	})
@@ -365,13 +364,9 @@ func (l *InfiniteAgentRebateLogic) CalcDispatchTime(tz, offset string) (int64, e
 
 	// 当前本地时区时间
 	now := time.Now().In(loc)
-
-	// 取第二天日期
-	tomorrow := now.AddDate(0, 0, 1)
-
-	// 构造“第二天的 offset 时刻”
+	// 构造“今天的 offset 时刻”
 	target := time.Date(
-		tomorrow.Year(), tomorrow.Month(), tomorrow.Day(),
+		now.Year(), now.Month(), now.Day(),
 		h, m, 0, 0,
 		loc,
 	)
