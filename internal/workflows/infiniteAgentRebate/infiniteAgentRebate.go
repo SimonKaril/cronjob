@@ -347,7 +347,7 @@ func (l *InfiniteAgentRebateLogic) getCompanyInfiniteAgentDispatchConfig(company
 		}
 	}
 
-	return 0, nil, err
+	return 0, nil, nil
 }
 
 func (l *InfiniteAgentRebateLogic) CalcDispatchTime(tz, offset string) (int64, error) {
