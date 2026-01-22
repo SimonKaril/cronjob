@@ -61,6 +61,10 @@ CronjobInterval:
   # 无限代理返佣
   InfiniteAgentRebateInterval: "*/30 * * * *" # 每间隔30分时执行检查
 
+  # 爆奖功能定时任务
+  PrizeExplosionGenerationInterval: "*/10 * * * * *"  # 爆奖生成任务（每10秒）
+  PrizeExplosionCleanupInterval: "0 * * * *"         # 爆奖清理任务（每小时整点）
+
 Temporal:
   Host: "localhost:7233"
   Namespace: "default"

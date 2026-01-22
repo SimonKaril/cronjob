@@ -50,6 +50,10 @@ type CronjobInterval struct {
 
 	// 无限代理返佣
 	InfiniteAgentRebateInterval string
+
+	// 爆奖功能定时任务
+	PrizeExplosionGenerationInterval string // 爆奖生成任务间隔
+	PrizeExplosionCleanupInterval    string // 爆奖清理任务间隔
 }
 
 type Config struct {

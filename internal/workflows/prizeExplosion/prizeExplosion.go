@@ -20,6 +20,11 @@ import (
 	"go.temporal.io/sdk/workflow"
 )
 
+// init 初始化随机数种子
+func init() {
+	rand.Seed(time.Now().UnixNano())
+}
+
 const (
 	// Workflow队列名称
 	PrizeExplosionGenerationWorkflowQueue = "prize-explosion-generation-workflow-queue"
@@ -73,9 +78,18 @@ func (l *PrizeExplosionLogic) PrizeExplosionGenerationActivity(ctx context.Conte
 		return fmt.Errorf("get config list failed: %s", configListResp.BaseResp.Message)
 	}
 
+	// 检查响应数据
+	if configListResp == nil || configListResp.List == nil {
+		logger.Info("[PrizeExplosionGen] No configs returned, skip generation")
+		return nil
+	}
+
 	// 筛选出真正启用的配置
 	enabledConfigs := make([]*games.PrizeExplosionConfigData, 0)
 	for _, config := range configListResp.List {
+		if config == nil {
+			continue // 跳过nil元素
+		}
 		// 必须同时满足：is_enabled=1 且 至少一个端启用
 		if config.IsEnabled == 1 && (config.H5AppEnabled == 1 || config.PcEnabled == 1) {
 			enabledConfigs = append(enabledConfigs, config)
@@ -95,6 +109,10 @@ func (l *PrizeExplosionLogic) PrizeExplosionGenerationActivity(ctx context.Conte
 	failedCount := 0
 
 	for _, config := range enabledConfigs {
+		if config == nil {
+			continue // 跳过nil元素
+		}
+
 		// 2.1 判断是否到达生成时间
 		shouldGenerate, err := l.shouldGenerateNow(ctx, config)
 		if err != nil {
@@ -124,22 +142,24 @@ func (l *PrizeExplosionLogic) PrizeExplosionGenerationActivity(ctx context.Conte
 			continue
 		}
 
-		// 确保释放锁
-		defer l.releaseLock(ctx, lockKey, lockValue)
+		// 使用匿名函数确保锁立即释放（避免defer在for循环内累积）
+		func() {
+			defer l.releaseLock(ctx, lockKey, lockValue)
 
-		// 2.3 执行生成逻辑
-		if err := l.generateSingleLog(ctx, config); err != nil {
-			logger.Errorf("[PrizeExplosionGen] ✗ Failed to generate for company %d: %v", config.CompanyId, err)
-			failedCount++
-			continue
-		}
+			// 2.3 执行生成逻辑
+			if err := l.generateSingleLog(ctx, config); err != nil {
+				logger.Errorf("[PrizeExplosionGen] ✗ Failed to generate for company %d: %v", config.CompanyId, err)
+				failedCount++
+				return
+			}
 
-		// 2.4 更新Redis中的上次生成时间
-		if err := l.updateLastGenerationTime(ctx, config.CompanyId); err != nil {
-			logger.Errorf("[PrizeExplosionGen] Failed to update last generation time for company %d: %v", config.CompanyId, err)
-		}
+			// 2.4 更新Redis中的上次生成时间
+			if err := l.updateLastGenerationTime(ctx, config.CompanyId); err != nil {
+				logger.Errorf("[PrizeExplosionGen] Failed to update last generation time for company %d: %v", config.CompanyId, err)
+			}
 
-		generatedCount++
+			generatedCount++
+		}()
 	}
 
 	duration := time.Since(startTime)
@@ -229,7 +249,7 @@ func (l *PrizeExplosionLogic) updateLastGenerationTime(ctx context.Context, comp
 
 // updateRedisCache 更新Redis缓存（最新10条数据）
 func (l *PrizeExplosionLogic) updateRedisCache(ctx context.Context, companyID int64, logData *games.PrizeExplosionLogData) error {
-	cacheKey := fmt.Sprintf("explosion:latest:%d", companyID)
+	cacheKey := fmt.Sprintf("explosion:list:%d", companyID) // 与C端接口保持一致
 	
 	// 将日志数据转换为JSON
 	logJSON, err := json.Marshal(logData)
@@ -261,6 +281,11 @@ func (l *PrizeExplosionLogic) updateRedisCache(ctx context.Context, companyID in
 // generateSingleLog 为单个配置生成一条爆奖日志
 func (l *PrizeExplosionLogic) generateSingleLog(ctx context.Context, config *games.PrizeExplosionConfigData) error {
 	logger := logx.WithContext(ctx)
+
+	// 检查config
+	if config == nil {
+		return fmt.Errorf("config is nil")
+	}
 
 	// 1. 随机选择币种
 	if len(config.CurrencyTypes) == 0 {
@@ -341,6 +366,12 @@ func (l *PrizeExplosionLogic) generateSingleLog(ctx context.Context, config *gam
 		return fmt.Errorf("save log failed: %s", saveResp.BaseResp.Message)
 	}
 
+	// 检查saveResp和LogData
+	if saveResp == nil || saveResp.LogData == nil {
+		logger.Errorf("[PrizeExplosionGen] ✗ SaveResp or LogData is nil for company %d", config.CompanyId)
+		return fmt.Errorf("invalid save response")
+	}
+
 	logID := saveResp.LogId
 
 	// 9. 更新Redis缓存（提升查询性能）
@@ -378,11 +409,16 @@ func (l *PrizeExplosionLogic) selectRandomGame(ctx context.Context, config *game
 
 	var lastGameTypeKey string
 	if err == nil && lastLogResp.BaseResp.Code == svcErr.Success && len(lastLogResp.List) > 0 {
-		lastGameTypeKey = lastLogResp.List[0].GameTypeKey
+		if lastLogResp.List[0] != nil {
+			lastGameTypeKey = lastLogResp.List[0].GameTypeKey
+		}
 	}
 
 	// 如果只有一个游戏，直接返回
 	if len(gameTypes) == 1 {
+		if gameTypes[0] == nil {
+			return nil, fmt.Errorf("game type is nil")
+		}
 		return gameTypes[0], nil
 	}
 
@@ -394,10 +430,20 @@ func (l *PrizeExplosionLogic) selectRandomGame(ctx context.Context, config *game
 		randomIndex := rand.Intn(len(gameTypes))
 		selectedGame = gameTypes[randomIndex]
 
+		// 检查nil
+		if selectedGame == nil {
+			continue
+		}
+
 		if selectedGame.GameTypeKey != lastGameTypeKey {
 			logger.Infof("[PrizeExplosionGen] Selected game: %s (attempt %d)", selectedGame.GameTypeKey, i+1)
 			return selectedGame, nil
 		}
+	}
+
+	// 如果10次都重复，检查selectedGame
+	if selectedGame == nil {
+		return nil, fmt.Errorf("no valid game found after %d attempts", maxAttempts)
 	}
 
 	// 如果10次都重复，使用最后一次随机的
@@ -431,6 +477,11 @@ func (l *PrizeExplosionLogic) queryGameInfo(ctx context.Context, companyID int64
 	
 	if len(resp.List) > 0 {
 		gameManage := resp.List[0]
+		// 检查nil
+		if gameManage == nil {
+			return result, nil
+		}
+
 		result.GameCategoryName = gameManage.GameCategoryName
 		result.GameTypeName = gameManage.GameTypeName
 		
@@ -669,17 +720,14 @@ func (l *PrizeExplosionLogic) PrizeExplosionCleanupWorkflow(ctx workflow.Context
 
 // ========== 启动调度任务 ==========
 
-// StartPrizeExplosionGenerationTask 启动爆奖生成定时任务（每10秒执行一次）
+// StartPrizeExplosionGenerationTask 启动爆奖生成定时任务
 func (l *PrizeExplosionLogic) StartPrizeExplosionGenerationTask() error {
 	scheduleID := "prize-explosion-generation-schedule"
-
-	// 每10秒执行一次
-	cronExpression := "*/10 * * * * *"
 
 	options := client.ScheduleOptions{
 		ID: scheduleID,
 		Spec: client.ScheduleSpec{
-			CronExpressions: []string{cronExpression},
+			CronExpressions: []string{l.svcCtx.Config.CronjobInterval.PrizeExplosionGenerationInterval},
 		},
 		Action: &client.ScheduleWorkflowAction{
 			TaskQueue:                PrizeExplosionGenerationWorkflowQueue,
@@ -697,21 +745,18 @@ func (l *PrizeExplosionLogic) StartPrizeExplosionGenerationTask() error {
 		return err
 	}
 
-	logx.Infof("✓ PrizeExplosionGenerationTask schedule created: %s (every 10 seconds)", handle.GetID())
+	logx.Infof("PrizeExplosionGenerationTask schedule created successfully: %s", handle.GetID())
 	return nil
 }
 
-// StartPrizeExplosionCleanupTask 启动爆奖清理定时任务（每小时执行一次）
+// StartPrizeExplosionCleanupTask 启动爆奖清理定时任务
 func (l *PrizeExplosionLogic) StartPrizeExplosionCleanupTask() error {
 	scheduleID := "prize-explosion-cleanup-schedule"
-
-	// 每小时的第0分钟执行
-	cronExpression := "0 * * * *"
 
 	options := client.ScheduleOptions{
 		ID: scheduleID,
 		Spec: client.ScheduleSpec{
-			CronExpressions: []string{cronExpression},
+			CronExpressions: []string{l.svcCtx.Config.CronjobInterval.PrizeExplosionCleanupInterval},
 		},
 		Action: &client.ScheduleWorkflowAction{
 			TaskQueue:                PrizeExplosionCleanupWorkflowQueue,
@@ -729,7 +774,7 @@ func (l *PrizeExplosionLogic) StartPrizeExplosionCleanupTask() error {
 		return err
 	}
 
-	logx.Infof("✓ PrizeExplosionCleanupTask schedule created: %s (every hour)", handle.GetID())
+	logx.Infof("PrizeExplosionCleanupTask schedule created successfully: %s", handle.GetID())
 	return nil
 }
 
@@ -737,18 +782,18 @@ func (l *PrizeExplosionLogic) StartPrizeExplosionCleanupTask() error {
 func StartPrizeExplosionTasks(ctx *svc.ServiceContext) {
 	logic := NewPrizeExplosionLogic(ctx)
 
-	// 启动爆奖生成任务（每10秒）
+	// 启动爆奖生成任务
 	if err := logic.StartPrizeExplosionGenerationTask(); err != nil {
 		logx.Errorf("Failed to start PrizeExplosionGenerationTask: %v", err)
 	} else {
-		logx.Info("✓ PrizeExplosionGenerationTask started (every 10 seconds)")
+		logx.Infof("PrizeExplosionGenerationTask started with schedule: %s", ctx.Config.CronjobInterval.PrizeExplosionGenerationInterval)
 	}
 
-	// 启动爆奖清理任务（每小时）
+	// 启动爆奖清理任务
 	if err := logic.StartPrizeExplosionCleanupTask(); err != nil {
 		logx.Errorf("Failed to start PrizeExplosionCleanupTask: %v", err)
 	} else {
-		logx.Info("✓ PrizeExplosionCleanupTask started (every hour)")
+		logx.Infof("PrizeExplosionCleanupTask started with schedule: %s", ctx.Config.CronjobInterval.PrizeExplosionCleanupInterval)
 	}
 
 	logx.Info("All PrizeExplosion Temporal tasks initialization completed")
