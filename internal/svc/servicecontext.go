@@ -11,6 +11,7 @@ import (
 	"git.168tzi.com/cash/cronjob/base"
 	"git.168tzi.com/cash/cronjob/internal/config"
 	"github.com/zeromicro/go-zero/core/logx"
+	"github.com/zeromicro/go-zero/core/stores/redis"
 	"go.temporal.io/sdk/client"
 )
 
@@ -18,6 +19,7 @@ type ServiceContext struct {
 	Config      config.Config
 	RpcCli      RpcClient
 	Kafka       broker.Broker
+	Redis       *redis.Redis
 	TemporalCli client.Client
 	Timezones   []string
 }
@@ -27,6 +29,19 @@ func NewServiceContext(c config.Config) *ServiceContext {
 	bk, err := kafka.NewKafkaBroker(c.Kafka.Address, kafka.PttRandom, kafka.CnmNewest)
 	if err != nil {
 		logx.Severef("init kafka broker err (%+v)", err)
+		panic(0)
+	}
+
+	// 初始化Redis客户端
+	redisCli, err := redis.NewRedis(c.RedisConf)
+	if err != nil {
+		logx.Severef("init redis client err (%+v)", err)
+		panic(0)
+	}
+
+	// 测试Redis连接
+	if !redisCli.Ping() {
+		logx.Severef("redis ping failed")
 		panic(0)
 	}
 
@@ -62,6 +77,7 @@ func NewServiceContext(c config.Config) *ServiceContext {
 	return &ServiceContext{
 		Config:      c,
 		Kafka:       bk,
+		Redis:       redisCli,
 		RpcCli:      rpcCli,
 		TemporalCli: temporalCli,
 		Timezones:   timezones,

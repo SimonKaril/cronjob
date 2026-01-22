@@ -6,6 +6,11 @@ Kafka:
   Address:
     - "localhost:9092"
 
+RedisConf:
+  Host: localhost:6379
+  Type: node
+  Pass: ""
+
 Mode: dev
 Service: formal   # guest 或 formal
 

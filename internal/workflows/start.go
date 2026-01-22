@@ -11,6 +11,7 @@ import (
 	"git.168tzi.com/cash/cronjob/internal/workflows/currencyCron"
 	"git.168tzi.com/cash/cronjob/internal/workflows/games"
 	"git.168tzi.com/cash/cronjob/internal/workflows/memberVip"
+	"git.168tzi.com/cash/cronjob/internal/workflows/prizeExplosion"
 	"git.168tzi.com/cash/cronjob/internal/workflows/usersRebate"
 	"git.168tzi.com/cash/cronjob/internal/workflows/vnCreditBalanceReset"
 	"git.168tzi.com/cash/cronjob/internal/workflows/infiniteAgentRebate"
@@ -155,4 +156,10 @@ func InfiniteAgentRebateTask(ctx *svc.ServiceContext) {
 		logx.Severef("InfiniteAgentRebateTask occur error: %v", err)
 		panic(err)
 	}
+}
+
+// PrizeExplosionTask 启动爆奖功能定时任务
+func PrizeExplosionTask(ctx *svc.ServiceContext) {
+	logx.Info("PrizeExplosionTask start")
+	prizeExplosion.StartPrizeExplosionTasks(ctx)
 }

@@ -1,6 +1,7 @@
 package config
 
 import (
+	"github.com/zeromicro/go-zero/core/stores/redis"
 	"github.com/zeromicro/go-zero/zrpc"
 )
 
@@ -58,6 +59,7 @@ type Config struct {
 	Kafka           struct {
 		Address []string
 	}
+	RedisConf    redis.RedisConf
 	UsersRpc     zrpc.RpcClientConf
 	GamesRpc     zrpc.RpcClientConf
 	SystemRpc    zrpc.RpcClientConf
