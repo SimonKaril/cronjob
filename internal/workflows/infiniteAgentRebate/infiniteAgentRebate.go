@@ -146,7 +146,7 @@ func (l *InfiniteAgentRebateLogic) InfiniteAgentRebateHandler(ctx workflow.Conte
 	logger.Info("InfiniteAgentRebateHandler getCompanyInfiniteAgentDispatchConfig", "dispatchTime", dispatchTime, "companyOtherInfo", companyOtherInfo, "error", err)
 	if err != nil || dispatchTime == 0 || companyOtherInfo == nil {
 		logger.Error("InfiniteAgentRebateHandler getCompanyInfiniteAgentDispatchConfig error", "error", err)
-		return errors.New("getCompanyInfiniteAgentDispatchConfig error")
+		return nil
 	}
 	// 判断当前时间是否大于等于发放时间
 	if now.UnixMilli() < dispatchTime {
