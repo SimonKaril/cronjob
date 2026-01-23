@@ -1,6 +1,8 @@
 package workflows
 
 import (
+	"git.168tzi.com/cash/cronjob/internal/workflows/cashflowCron"
+	"git.168tzi.com/cash/cronjob/internal/workflows/currencyExchangeRateAuto"
 	"time"
 
 	"git.168tzi.com/cash/cronjob/internal/workflows/currencyCron"
@@ -226,6 +228,14 @@ func NewWorkers(ctx *svc.ServiceContext) {
 	balanceChangeWorker := worker.New(ctx.TemporalCli, games.BalanceChangeWorkflowQueue, worker.Options{})
 	balanceChangeWorker.RegisterWorkflow(gamesWorkflowLogic.BalanceChangeWorkflow)
 	balanceChangeWorker.RegisterActivity(gamesWorkflowLogic.BalanceChangeActivity)
+	// 币种定时任务
+	UpdateDepositOrders := cashflowCron.NewUpdateDepositOrdersLogic(ctx)
+	UpdateDepositOrdersWorker := worker.New(ctx.TemporalCli, cashflowCron.UpdateDepositOrdersWorkflowQueue, worker.Options{})
+	UpdateDepositOrdersWorker.RegisterWorkflow(UpdateDepositOrders.UpdateDepositOrdersWorkflow)
+
+	currencyExchangeRate := currencyExchangeRateAuto.NewCurrencyExchangeRateAutoLogic(ctx)
+	currencyExchangeRateAutoWorker := worker.New(ctx.TemporalCli, currencyExchangeRateAuto.CurrencyExchangeRateAutoWorkflowQueue, worker.Options{})
+	currencyExchangeRateAutoWorker.RegisterWorkflow(currencyExchangeRate.CurrencyExchangeRateAutoWorkflow)
 
 	if ctx.Config.Service == string(base.FormalService) {
 		workers = append(workers, levelChangeWorker)
@@ -252,6 +262,8 @@ func NewWorkers(ctx *svc.ServiceContext) {
 		workers = append(workers, gamesCompanyTaskWorker)
 		workers = append(workers, balanceChangeWorker)
 		workers = append(workers, infiniteAgentRebateWorker)
+		workers = append(workers, UpdateDepositOrdersWorker)
+		workers = append(workers, currencyExchangeRateAutoWorker)
 	}
 	if ctx.Config.Service == string(base.GuestService) {
 		workers = append(workers, clearGuestWorker)

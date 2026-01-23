@@ -49,6 +49,10 @@ type CronjobInterval struct {
 
 	// 无限代理返佣
 	InfiniteAgentRebateInterval string
+
+	UpdateDepositOrdersInterval string
+
+	CurrencyExchangeRateAutoInterval string
 }
 
 type Config struct {
