@@ -159,7 +159,6 @@ func (l *InfiniteAgentRebateLogic) InfiniteAgentRebateHandler(ctx workflow.Conte
 
 	// 获取 待派发明细(分页获取)
 
-	var total int64
 	var page int64
 	var pageSize int64
 
@@ -191,7 +190,6 @@ func (l *InfiniteAgentRebateLogic) InfiniteAgentRebateHandler(ctx workflow.Conte
 			"listLen", len(pageResp.List),
 			"error", err)
 
-		total = pageResp.Pagination.Total
 		page = pageResp.Pagination.Page
 		pageSize = pageResp.Pagination.PageSize
 
@@ -310,7 +308,8 @@ func (l *InfiniteAgentRebateLogic) InfiniteAgentRebateHandler(ctx workflow.Conte
 		}
 
 		// 数据获取已获取完
-		if page*pageSize >= total {
+		// 最后一页（datalist.length < pageSize）
+		if int64(len(pageResp.List)) < pageSize {
 			break
 		}
 		page++
