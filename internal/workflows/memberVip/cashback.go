@@ -165,7 +165,7 @@ func (l *vipLogic) SingleCompanyCashbackDistribution(ctx workflow.Context, compa
 	for _, bucket := range cashbackRecordBuckets { // 分桶去处理
 		cashbackToDistribute := make(map[int64]*UnionCashbackRecord, len(bucket.UserIds)) // 聚合同用户的返现记录
 		if bucket.Total > BatchSize {                                                     // 当用户当日拥有的返水数量超过了桶大小，还是会装在一个桶里，但获取数据详情时会按照桶大小分批获取再聚合到UnionCashbackRecord中
-			currTotal, page := BatchSize, 1
+			currTotal, page := 0, 1
 			for currTotal < int(bucket.Total) {
 				var listCashbackRecordResp userGroup.ListCashbackRecordResponse
 				err = workflow.ExecuteActivity(ctx, l.ListCashbackRecord, company.Company.User.Id, bucket.UserIds, page, BatchSize).Get(ctx, &listCashbackRecordResp)
