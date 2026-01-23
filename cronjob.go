@@ -65,6 +65,10 @@ func start(ctx *svc.ServiceContext) {
 		workflows.CreateCurrencyRealTimeExchangeRateTask(ctx)
 		// 无限代理返佣定时任务
 		workflows.InfiniteAgentRebateTask(ctx)
+		// 存款订单状态更新
+		workflows.UpdateDepositOrdersTask(ctx)
+		//汇率
+		workflows.GetCurrencyExchangeRateAutoTask(ctx)
 	}
 	if ctx.Config.Service == string(base.GuestService) {
 		// 清理过期游客数据

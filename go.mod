@@ -5,12 +5,10 @@ go 1.23.0
 // toolchain go1.23.6
 
 require (
-	git.168tzi.com/cash/common v1.1.177-0.20260121101541-05139f449d78
-	github.com/bytedance/gopkg v0.1.3
+	git.168tzi.com/cash/common v1.1.177-0.20260123065953-9e187a695719
 	github.com/google/uuid v1.6.0
 	github.com/jinzhu/now v1.1.5
 	github.com/pkg/errors v0.9.1
-	github.com/robfig/cron/v3 v3.0.1
 	github.com/samber/lo v1.50.0
 	github.com/shopspring/decimal v1.4.0
 	github.com/zeromicro/go-zero v1.7.2
