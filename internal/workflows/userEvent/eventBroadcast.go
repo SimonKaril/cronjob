@@ -203,12 +203,24 @@ func (l *UserEventLogic) BroadcastUserOnlineCountSingleCompany(ctx workflow.Cont
 }
 
 func (l *UserEventLogic) calculateMemberOnlineCountSummary(ctx context.Context, companyId int64, onlineUserInfoMap map[int64]*users.OnlineUserInfo, memberCountMap map[int64]int64, descendantIdMap map[int64][]int64, companyRealtimeOnlineUserCountMap map[int8]int64, agentRealtimeOnlineUserCountMap map[int64]map[int8]int64) (*MemberOnlineCountSummary, error) {
+	size := len(onlineUserInfoMap)
+	if size == 0 {
+		return nil, nil
+	}
+
 	var (
-		cmpUserMemberCountMap = make(map[int64]int64, 0)
-		agtUserMemberCountMap = make(map[int64]int64, 0)
-		plfCmpUserCountMap    = make(map[int64]map[int8]int64, 0)
-		plfAgtUserCountMap    = make(map[int64]map[int8]int64, 0)
+		cmpUserMemberCountMap = make(map[int64]int64, size)
+		agtUserMemberCountMap = make(map[int64]int64, size)
+		plfCmpUserCountMap    = make(map[int64]map[int8]int64, size)
+		plfAgtUserCountMap    = make(map[int64]map[int8]int64, size)
 	)
+	defer func() {
+		cmpUserMemberCountMap = nil
+		agtUserMemberCountMap = nil
+		plfCmpUserCountMap = nil
+		plfAgtUserCountMap = nil
+	}()
+
 	for userId, onlineUserInfo := range onlineUserInfoMap {
 		switch onlineUserInfo.UserType {
 		case int32(users.UserType_UserTypeCompany):
@@ -236,15 +248,16 @@ func (l *UserEventLogic) calculateMemberOnlineCountSummary(ctx context.Context, 
 	}
 
 	var (
-		totalOnlineCount            = make(map[int64]string, 0)
-		PCOnlineCount               = make(map[int64]string, 0)
-		AndriodOnlineCount          = make(map[int64]string, 0)
-		IOSOnlineCount              = make(map[int64]string, 0)
-		H5OnlineCount               = make(map[int64]string, 0)
-		directlyMemberOnlineCount   = make(map[int64]string, 0)
-		descendantMemberOnlineCount = make(map[int64]string, 0)
-		pageUserOnlineCount         = make(map[int64]map[int8]string, 0)
+		totalOnlineCount            = make(map[int64]string, size)
+		PCOnlineCount               = make(map[int64]string, size)
+		AndriodOnlineCount          = make(map[int64]string, size)
+		IOSOnlineCount              = make(map[int64]string, size)
+		H5OnlineCount               = make(map[int64]string, size)
+		directlyMemberOnlineCount   = make(map[int64]string, size)
+		descendantMemberOnlineCount = make(map[int64]string, size)
+		pageUserOnlineCount         = make(map[int64]map[int8]string, size)
 	)
+
 	for companyUserId, _ := range cmpUserMemberCountMap {
 		totalOnlineCount[companyUserId] = fmt.Sprintf("%d/%d", cmpUserMemberCountMap[companyId], memberCountMap[companyId])
 		PCOnlineCount[companyUserId] = fmt.Sprintf("%d/%d", plfCmpUserCountMap[companyId][int8(users.Platform_Web)], memberCountMap[companyId])
