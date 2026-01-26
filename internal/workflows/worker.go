@@ -21,6 +21,7 @@ import (
 	"git.168tzi.com/cash/cronjob/internal/workflows/games"
 	"git.168tzi.com/cash/cronjob/internal/workflows/infiniteAgentRebate"
 	"git.168tzi.com/cash/cronjob/internal/workflows/memberVip"
+	"git.168tzi.com/cash/cronjob/internal/workflows/prizeExplosion"
 	"git.168tzi.com/cash/cronjob/internal/workflows/usersRebate"
 	"git.168tzi.com/cash/cronjob/internal/workflows/vnCreditBalanceReset"
 	"github.com/zeromicro/go-zero/core/logx"
@@ -251,6 +252,19 @@ func NewWorkers(ctx *svc.ServiceContext) {
 	userEventWorker.RegisterActivity(userEventLogic.GetDescendantIdsActivity)
 	userEventWorker.RegisterActivity(userEventLogic.PublishDataToMqActivity)
 
+	// 爆奖功能Worker
+	prizeExplosionLogic := prizeExplosion.NewPrizeExplosionLogic(ctx)
+
+	// 爆奖生成Worker
+	prizeExplosionGenerationWorker := worker.New(ctx.TemporalCli, prizeExplosion.PrizeExplosionGenerationWorkflowQueue, worker.Options{})
+	prizeExplosionGenerationWorker.RegisterWorkflow(prizeExplosionLogic.PrizeExplosionGenerationWorkflow)
+	prizeExplosionGenerationWorker.RegisterActivity(prizeExplosionLogic.PrizeExplosionGenerationActivity)
+
+	// 爆奖清理Worker
+	prizeExplosionCleanupWorker := worker.New(ctx.TemporalCli, prizeExplosion.PrizeExplosionCleanupWorkflowQueue, worker.Options{})
+	prizeExplosionCleanupWorker.RegisterWorkflow(prizeExplosionLogic.PrizeExplosionCleanupWorkflow)
+	prizeExplosionCleanupWorker.RegisterActivity(prizeExplosionLogic.PrizeExplosionCleanupActivity)
+
 	if ctx.Config.Service == string(base.FormalService) {
 		workers = append(workers, levelChangeWorker)
 		workers = append(workers, promotionBonusWorker)
@@ -281,6 +295,9 @@ func NewWorkers(ctx *svc.ServiceContext) {
 		workers = append(workers, currencyExchangeRateAutoWorker)
 
 		workers = append(workers, userEventWorker)
+		// 爆奖功能Workers
+		workers = append(workers, prizeExplosionGenerationWorker)
+		workers = append(workers, prizeExplosionCleanupWorker)
 	}
 	if ctx.Config.Service == string(base.GuestService) {
 		workers = append(workers, clearGuestWorker)

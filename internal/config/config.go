@@ -1,6 +1,7 @@
 package config
 
 import (
+	"github.com/zeromicro/go-zero/core/stores/redis"
 	"github.com/zeromicro/go-zero/zrpc"
 )
 
@@ -51,6 +52,10 @@ type CronjobInterval struct {
 	// 无限代理返佣
 	InfiniteAgentRebateInterval string
 
+	// 爆奖功能定时任务
+	PrizeExplosionGenerationInterval string // 爆奖生成任务间隔
+	PrizeExplosionCleanupInterval    string // 爆奖清理任务间隔
+
 	UpdateDepositOrdersInterval string
 
 	CurrencyExchangeRateAutoInterval string
@@ -66,6 +71,7 @@ type Config struct {
 	Kafka           struct {
 		Address []string
 	}
+	RedisConf    redis.RedisConf
 	UsersRpc     zrpc.RpcClientConf
 	GamesRpc     zrpc.RpcClientConf
 	SystemRpc    zrpc.RpcClientConf

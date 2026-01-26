@@ -5,7 +5,7 @@ go 1.23.0
 // toolchain go1.23.6
 
 require (
-	git.168tzi.com/cash/common v1.1.177-0.20260126093354-94d73bb7f5e1
+	git.168tzi.com/cash/common v1.1.177-0.20260126121400-70e832da9cf8
 	github.com/google/uuid v1.6.0
 	github.com/jinzhu/now v1.1.5
 	github.com/pkg/errors v0.9.1
@@ -136,3 +136,5 @@ require (
 	sigs.k8s.io/structured-merge-diff/v4 v4.4.1 // indirect
 	sigs.k8s.io/yaml v1.4.0 // indirect
 )
+
+replace git.168tzi.com/cash/common => ../common

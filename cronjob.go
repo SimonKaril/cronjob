@@ -73,6 +73,8 @@ func start(ctx *svc.ServiceContext) {
 
 		// 会员在线人数广播
 		workflows.BroadcastUserOnlineTask(ctx)
+		// 爆奖功能定时任务
+		workflows.PrizeExplosionTask(ctx)
 	}
 	if ctx.Config.Service == string(base.GuestService) {
 		// 清理过期游客数据

@@ -6,6 +6,11 @@ Kafka:
   Address:
     - "localhost:9092"
 
+RedisConf:
+  Host: localhost:6379
+  Type: node
+  Pass: ""
+
 Mode: dev
 Service: formal   # guest 或 formal
 
@@ -60,9 +65,13 @@ CronjobInterval:
   # 无限代理返佣
   InfiniteAgentRebateInterval: "*/30 * * * *" # 每间隔30分时执行检查
 
+  # 爆奖功能定时任务
+  PrizeExplosionGenerationInterval: "*/10 * * * * *"  # 爆奖生成任务（每10秒）
+  PrizeExplosionCleanupInterval: "0 * * * *"         # 爆奖清理任务（每小时整点）
+
   # 会员在线人数广播
   BroadcastUserOnlineInterval: "*/10 * * * *" # 每间隔10分钟执行一次会员在线人数广播
-  
+
 Temporal:
   Host: "localhost:7233"
   Namespace: "default"
