@@ -42,6 +42,7 @@ func (l *UpdateDepositOrdersLogic) StartUpdateDepositOrdersTask(ctx *svc.Service
 	var checkInterval string
 	checkInterval = ctx.Config.CronjobInterval.UpdateDepositOrdersInterval
 	logx.WithContext(l.ctx).Infof("UpdateDepositOrdersTask StartUpdateDepositOrdersTask %+v", checkInterval)
+
 	options := client.StartWorkflowOptions{
 		ID:           fmt.Sprintf("update-deposit-orders-Workflow_model_%v", ctx.Config.Mode),
 		TaskQueue:    UpdateDepositOrdersWorkflowQueue,
