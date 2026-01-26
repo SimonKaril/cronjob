@@ -1,11 +1,13 @@
 package workflows
 
 import (
-	"git.168tzi.com/cash/cronjob/internal/workflows/cashflowCron"
-	"git.168tzi.com/cash/cronjob/internal/workflows/currencyExchangeRateAuto"
 	"time"
 
+	"git.168tzi.com/cash/cronjob/internal/workflows/cashflowCron"
+	"git.168tzi.com/cash/cronjob/internal/workflows/currencyExchangeRateAuto"
+
 	"git.168tzi.com/cash/cronjob/internal/workflows/currencyCron"
+	"git.168tzi.com/cash/cronjob/internal/workflows/userEvent"
 
 	"git.168tzi.com/cash/common/constant"
 	"git.168tzi.com/cash/cronjob/base"
@@ -237,6 +239,18 @@ func NewWorkers(ctx *svc.ServiceContext) {
 	currencyExchangeRateAutoWorker := worker.New(ctx.TemporalCli, currencyExchangeRateAuto.CurrencyExchangeRateAutoWorkflowQueue, worker.Options{})
 	currencyExchangeRateAutoWorker.RegisterWorkflow(currencyExchangeRate.CurrencyExchangeRateAutoWorkflow)
 
+	// 会员在线人数广播
+	userEventLogic := userEvent.NewUserEventLogic(ctx)
+	userEventWorker := worker.New(ctx.TemporalCli, userEvent.BroadcastUserOnlineWorkflowQueue, worker.Options{})
+	userEventWorker.RegisterWorkflow(userEventLogic.BroadcastUserOnlineWorkflow)
+	userEventWorker.RegisterWorkflow(userEventLogic.BroadcastUserOnlineCountSingleCompany)
+	userEventWorker.RegisterActivity(userEventLogic.ListCompaniesActivity)
+	userEventWorker.RegisterActivity(userEventLogic.GetUserOnlineUserActivity)
+	userEventWorker.RegisterActivity(userEventLogic.GetRealtimeOnlineUserCountActivity)
+	userEventWorker.RegisterActivity(userEventLogic.GetMemberCountActivity)
+	userEventWorker.RegisterActivity(userEventLogic.GetDescendantIdsActivity)
+	userEventWorker.RegisterActivity(userEventLogic.PublishDataToMqActivity)
+
 	if ctx.Config.Service == string(base.FormalService) {
 		workers = append(workers, levelChangeWorker)
 		workers = append(workers, promotionBonusWorker)
@@ -256,6 +270,7 @@ func NewWorkers(ctx *svc.ServiceContext) {
 
 		workers = append(workers, agentProfileDailyWorker)
 		workers = append(workers, createCurrencyWorker)
+
 		// 游戏定时任务Workers
 		workers = append(workers, gamesSyncWorker)
 		workers = append(workers, gamesBetWorker)
@@ -264,6 +279,8 @@ func NewWorkers(ctx *svc.ServiceContext) {
 		workers = append(workers, infiniteAgentRebateWorker)
 		workers = append(workers, UpdateDepositOrdersWorker)
 		workers = append(workers, currencyExchangeRateAutoWorker)
+
+		workers = append(workers, userEventWorker)
 	}
 	if ctx.Config.Service == string(base.GuestService) {
 		workers = append(workers, clearGuestWorker)
