@@ -40,6 +40,23 @@ type CronjobInterval struct {
 	BankTypeTransferMaxConcurrent int
 
 	CreateCurrencyRealTimeExchangeRateInterval string
+
+	// 游戏定时任务调度间隔
+	GamesSyncInterval        string // 游戏同步任务间隔
+	GamesBetInterval         string // 游戏投注任务间隔
+	GamesCompanyTaskInterval string // 游戏公司任务间隔
+	BalanceChangeInterval    string // 余额变更任务间隔
+	GameTypeNameSyncInterval string // 游戏类型名称同步任务间隔
+
+	// 无限代理返佣
+	InfiniteAgentRebateInterval string
+
+	UpdateDepositOrdersInterval string
+
+	CurrencyExchangeRateAutoInterval string
+
+	// 会员在线人数广播
+	BroadcastUserOnlineInterval string
 }
 
 type Config struct {

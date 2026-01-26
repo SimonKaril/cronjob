@@ -1,8 +1,13 @@
 package workflows
 
 import (
-	"git.168tzi.com/cash/cronjob/internal/workflows/currencyCron"
 	"time"
+
+	"git.168tzi.com/cash/cronjob/internal/workflows/cashflowCron"
+	"git.168tzi.com/cash/cronjob/internal/workflows/currencyExchangeRateAuto"
+
+	"git.168tzi.com/cash/cronjob/internal/workflows/currencyCron"
+	"git.168tzi.com/cash/cronjob/internal/workflows/userEvent"
 
 	"git.168tzi.com/cash/common/constant"
 	"git.168tzi.com/cash/cronjob/base"
@@ -14,6 +19,7 @@ import (
 	"git.168tzi.com/cash/cronjob/internal/workflows/bankType"
 	"git.168tzi.com/cash/cronjob/internal/workflows/clearGuest"
 	"git.168tzi.com/cash/cronjob/internal/workflows/games"
+	"git.168tzi.com/cash/cronjob/internal/workflows/infiniteAgentRebate"
 	"git.168tzi.com/cash/cronjob/internal/workflows/memberVip"
 	"git.168tzi.com/cash/cronjob/internal/workflows/usersRebate"
 	"git.168tzi.com/cash/cronjob/internal/workflows/vnCreditBalanceReset"
@@ -122,6 +128,18 @@ func NewWorkers(ctx *svc.ServiceContext) {
 
 	// 其他任务可继续添加
 
+	// 代理利润每日数据统计
+	agentProfileDailyLogic := agentProfile.NewAgentProfileLogic(ctx)
+	agentProfileDailyWorker := worker.New(ctx.TemporalCli, agentProfile.AgentProfileDailyWorkflowQueue, worker.Options{})
+	agentProfileDailyWorker.RegisterWorkflow(agentProfileDailyLogic.AgentProfileDaily)
+	agentProfileDailyWorker.RegisterWorkflow(agentProfileDailyLogic.AgentProfileDailyProductHandler)
+
+	// 无限代返利
+	infiniteAgentRebateLogic := infiniteAgentRebate.NewInfiniteAgentRebateLogic(ctx)
+	infiniteAgentRebateWorker := worker.New(ctx.TemporalCli, infiniteAgentRebate.InfiniteAgentRebateWorkflowQueue, worker.Options{})
+	infiniteAgentRebateWorker.RegisterWorkflow(infiniteAgentRebateLogic.InfiniteAgentRebate)
+	infiniteAgentRebateWorker.RegisterWorkflow(infiniteAgentRebateLogic.InfiniteAgentRebateHandler)
+
 	bankTypeLogic := bankType.NewLogic(ctx)
 	bankTypeWorker := worker.New(ctx.TemporalCli, bankType.AutoClassifyWorkflowQueue, worker.Options{})
 
@@ -185,16 +203,53 @@ func NewWorkers(ctx *svc.ServiceContext) {
 	gamesTranslationCrowdinWorker.RegisterWorkflow(gamesLogic.GamesCrowdinDownload)
 	gamesTranslationCrowdinWorker.RegisterActivity(gamesLogic.GamesCrowdinDownloadActivity)
 
-	// 代理利润每日数据统计
-	agentProfileDailyLogic := agentProfile.NewAgentProfileLogic(ctx)
-	agentProfileDailyWorker := worker.New(ctx.TemporalCli, agentProfile.AgentProfileDailyWorkflowQueue, worker.Options{})
-	agentProfileDailyWorker.RegisterWorkflow(agentProfileDailyLogic.AgentProfileDaily)
-	agentProfileDailyWorker.RegisterWorkflow(agentProfileDailyLogic.AgentProfileDailyProductHandler)
-
 	// 币种定时任务
 	createCurrency := currencyCron.NewCreateCurrencyRealTimeExchangeRateLogic(ctx)
 	createCurrencyWorker := worker.New(ctx.TemporalCli, currencyCron.CreateCurrencyRealTimeExchangeRateWorkflowQueue, worker.Options{})
 	createCurrencyWorker.RegisterWorkflow(createCurrency.CreateCurrencyRealTimeExchangeRateWorkflow)
+
+	// 游戏定时任务 Workflow/Activity
+	gamesWorkflowLogic := games.NewGamesWorkflowLogic(ctx)
+
+	// 游戏同步Worker
+	gamesSyncWorker := worker.New(ctx.TemporalCli, games.GamesSyncWorkflowQueue, worker.Options{})
+	gamesSyncWorker.RegisterWorkflow(gamesWorkflowLogic.GamesSyncWorkflow)
+	gamesSyncWorker.RegisterActivity(gamesWorkflowLogic.GamesSyncActivity)
+
+	// 游戏投注Worker
+	gamesBetWorker := worker.New(ctx.TemporalCli, games.GamesBetWorkflowQueue, worker.Options{})
+	gamesBetWorker.RegisterWorkflow(gamesWorkflowLogic.GamesBetWorkflow)
+	gamesBetWorker.RegisterActivity(gamesWorkflowLogic.GamesBetActivity)
+
+	// 游戏公司任务Worker
+	gamesCompanyTaskWorker := worker.New(ctx.TemporalCli, games.GamesCompanyTaskWorkflowQueue, worker.Options{})
+	gamesCompanyTaskWorker.RegisterWorkflow(gamesWorkflowLogic.GamesCompanyTaskWorkflow)
+	gamesCompanyTaskWorker.RegisterActivity(gamesWorkflowLogic.GamesCompanyTaskActivity)
+
+	// 余额变更Worker
+	balanceChangeWorker := worker.New(ctx.TemporalCli, games.BalanceChangeWorkflowQueue, worker.Options{})
+	balanceChangeWorker.RegisterWorkflow(gamesWorkflowLogic.BalanceChangeWorkflow)
+	balanceChangeWorker.RegisterActivity(gamesWorkflowLogic.BalanceChangeActivity)
+	// 币种定时任务
+	UpdateDepositOrders := cashflowCron.NewUpdateDepositOrdersLogic(ctx)
+	UpdateDepositOrdersWorker := worker.New(ctx.TemporalCli, cashflowCron.UpdateDepositOrdersWorkflowQueue, worker.Options{})
+	UpdateDepositOrdersWorker.RegisterWorkflow(UpdateDepositOrders.UpdateDepositOrdersWorkflow)
+
+	currencyExchangeRate := currencyExchangeRateAuto.NewCurrencyExchangeRateAutoLogic(ctx)
+	currencyExchangeRateAutoWorker := worker.New(ctx.TemporalCli, currencyExchangeRateAuto.CurrencyExchangeRateAutoWorkflowQueue, worker.Options{})
+	currencyExchangeRateAutoWorker.RegisterWorkflow(currencyExchangeRate.CurrencyExchangeRateAutoWorkflow)
+
+	// 会员在线人数广播
+	userEventLogic := userEvent.NewUserEventLogic(ctx)
+	userEventWorker := worker.New(ctx.TemporalCli, userEvent.BroadcastUserOnlineWorkflowQueue, worker.Options{})
+	userEventWorker.RegisterWorkflow(userEventLogic.BroadcastUserOnlineWorkflow)
+	userEventWorker.RegisterWorkflow(userEventLogic.BroadcastUserOnlineCountSingleCompany)
+	userEventWorker.RegisterActivity(userEventLogic.ListCompaniesActivity)
+	userEventWorker.RegisterActivity(userEventLogic.GetUserOnlineUserActivity)
+	userEventWorker.RegisterActivity(userEventLogic.GetRealtimeOnlineUserCountActivity)
+	userEventWorker.RegisterActivity(userEventLogic.GetMemberCountActivity)
+	userEventWorker.RegisterActivity(userEventLogic.GetDescendantIdsActivity)
+	userEventWorker.RegisterActivity(userEventLogic.PublishDataToMqActivity)
 
 	if ctx.Config.Service == string(base.FormalService) {
 		workers = append(workers, levelChangeWorker)
@@ -215,6 +270,17 @@ func NewWorkers(ctx *svc.ServiceContext) {
 
 		workers = append(workers, agentProfileDailyWorker)
 		workers = append(workers, createCurrencyWorker)
+
+		// 游戏定时任务Workers
+		workers = append(workers, gamesSyncWorker)
+		workers = append(workers, gamesBetWorker)
+		workers = append(workers, gamesCompanyTaskWorker)
+		workers = append(workers, balanceChangeWorker)
+		workers = append(workers, infiniteAgentRebateWorker)
+		workers = append(workers, UpdateDepositOrdersWorker)
+		workers = append(workers, currencyExchangeRateAutoWorker)
+
+		workers = append(workers, userEventWorker)
 	}
 	if ctx.Config.Service == string(base.GuestService) {
 		workers = append(workers, clearGuestWorker)

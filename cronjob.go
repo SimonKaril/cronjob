@@ -52,6 +52,8 @@ func start(ctx *svc.ServiceContext) {
 		workflows.BalanceSnapshotTask(ctx)
 		// 游戏投注额内容多语言翻译
 		workflows.GamesTranslationTask(ctx)
+		// 游戏任务（使用Temporal工作流）
+		workflows.GamesTemporalTask(ctx)
 		// 更新crowdin
 		workflows.GamesCrowdinDownloadTask(ctx)
 		// 根据公司时区重置越南信用模式会员余额
@@ -61,6 +63,16 @@ func start(ctx *svc.ServiceContext) {
 		workflows.AgentProfileDailyTask(ctx)
 		//
 		workflows.CreateCurrencyRealTimeExchangeRateTask(ctx)
+
+		// 无限代理返佣定时任务
+		workflows.InfiniteAgentRebateTask(ctx)
+		// 存款订单状态更新
+		workflows.UpdateDepositOrdersTask(ctx)
+		//汇率
+		workflows.GetCurrencyExchangeRateAutoTask(ctx)
+
+		// 会员在线人数广播
+		workflows.BroadcastUserOnlineTask(ctx)
 	}
 	if ctx.Config.Service == string(base.GuestService) {
 		// 清理过期游客数据

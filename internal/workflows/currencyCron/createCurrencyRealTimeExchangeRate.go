@@ -12,7 +12,7 @@ import (
 )
 
 const (
-	CreateCurrencyRealTimeExchangeRateWorkflowQueue = "createCurr-credit-balance-reset-workflows-queue"
+	CreateCurrencyRealTimeExchangeRateWorkflowQueue = "create-currency-realTime-exchangeRateWorkflow-queue"
 )
 
 type CreateCurrencyRealTimeExchangeRateLogic struct {
@@ -29,9 +29,10 @@ func NewCreateCurrencyRealTimeExchangeRateLogic(svcCtx *svc.ServiceContext) *Cre
 
 func (l *CreateCurrencyRealTimeExchangeRateLogic) CreateCurrencyRealTimeExchangeRateWorkflow(ctx workflow.Context) error {
 	logx.WithContext(l.ctx).Info("CreateCurrencyRealTimeExchangeRateTask CreateCurrencyRealTimeExchangeRateLogic.CreateCurrencyRealTimeExchangeWorkflow")
+	logx.WithContext(l.ctx).Info("CreateCurrencyRealTimeExchangeRateTask CreateCurrencyRealTimeExchangeRateLogic.CreateCurrencyRealTimeExchangeWorkflow 11")
 	res, err := l.svcCtx.RpcCli.CurrencyRpcClient().CreateCurrencyRealTimeExchangeRateByCoingecko(l.ctx, &currency.CreateCurrencyRealTimeExchangeRateByCoingeckoRequest{})
 	if err != nil {
-		logx.WithContext(l.ctx).Errorf("CreateCurrencyRealTimeExchangeRateWorkflow CreateCurrencyRealTimeExchangeRateByCoingecko %+v", err)
+		logx.WithContext(l.ctx).Errorf("CreateCurrencyRealTimeExchangeRateTask CreateCurrencyRealTimeExchangeRateByCoingecko %+v", err)
 		return err
 	}
 	logx.WithContext(l.ctx).Infof("CreateCurrencyRealTimeExchangeRateTask CreateCurrencyRealTimeExchangeRateWorkflow res:%+v", res)
@@ -43,7 +44,7 @@ func (l *CreateCurrencyRealTimeExchangeRateLogic) StartCreateCurrencyRealTimeExc
 	checkInterval = ctx.Config.CronjobInterval.CreateCurrencyRealTimeExchangeRateInterval
 	logx.WithContext(l.ctx).Infof("CreateCurrencyRealTimeExchangeRateTask StartCreateCurrencyRealTimeExchangeRateTask %+v", checkInterval)
 	options := client.StartWorkflowOptions{
-		ID:           fmt.Sprintf("vn_credit_balance_reset_parent_workflow_mode_%v", ctx.Config.Mode),
+		ID:           fmt.Sprintf("create_currency_realTime_exchangeRateWorkflow_model_%v", ctx.Config.Mode),
 		TaskQueue:    CreateCurrencyRealTimeExchangeRateWorkflowQueue,
 		CronSchedule: checkInterval,
 	}
