@@ -7,14 +7,17 @@ import (
 	"git.168tzi.com/cash/cronjob/internal/workflows/balanceReset"
 	"git.168tzi.com/cash/cronjob/internal/workflows/balanceSnapshot"
 	"git.168tzi.com/cash/cronjob/internal/workflows/bankType"
+	"git.168tzi.com/cash/cronjob/internal/workflows/cashflowCron"
 	"git.168tzi.com/cash/cronjob/internal/workflows/clearGuest"
 	"git.168tzi.com/cash/cronjob/internal/workflows/currencyCron"
+	"git.168tzi.com/cash/cronjob/internal/workflows/currencyExchangeRateAuto"
 	"git.168tzi.com/cash/cronjob/internal/workflows/games"
+	"git.168tzi.com/cash/cronjob/internal/workflows/infiniteAgentRebate"
 	"git.168tzi.com/cash/cronjob/internal/workflows/memberVip"
 	"git.168tzi.com/cash/cronjob/internal/workflows/prizeExplosion"
+	"git.168tzi.com/cash/cronjob/internal/workflows/userEvent"
 	"git.168tzi.com/cash/cronjob/internal/workflows/usersRebate"
 	"git.168tzi.com/cash/cronjob/internal/workflows/vnCreditBalanceReset"
-	"git.168tzi.com/cash/cronjob/internal/workflows/infiniteAgentRebate"
 	"github.com/zeromicro/go-zero/core/logx"
 )
 
@@ -162,4 +165,31 @@ func InfiniteAgentRebateTask(ctx *svc.ServiceContext) {
 func PrizeExplosionTask(ctx *svc.ServiceContext) {
 	logx.Info("PrizeExplosionTask start")
 	prizeExplosion.StartPrizeExplosionTasks(ctx)
+}
+
+func UpdateDepositOrdersTask(ctx *svc.ServiceContext) {
+	l := cashflowCron.NewUpdateDepositOrdersLogic(ctx)
+	if err := l.StartUpdateDepositOrdersTask(ctx); err != nil {
+		logx.Severef("updateDepositOrdersTask occur error: %v", err)
+		panic(err)
+	}
+}
+
+func GetCurrencyExchangeRateAutoTask(ctx *svc.ServiceContext) {
+	l := currencyExchangeRateAuto.NewCurrencyExchangeRateAutoLogic(ctx)
+	if err := l.StartCurrencyExchangeRateAutoTask(ctx); err != nil {
+		logx.Severef("GetCurrencyExchangeRateAutoTask occur error: %v", err)
+		panic(err)
+	}
+}
+
+func BroadcastUserOnlineTask(ctx *svc.ServiceContext) {
+	logx.Infof("BroadcastUserOnlineTask start")
+	l := userEvent.NewUserEventLogic(ctx)
+	if err := l.StartBroadcastUserOnlineWorkflow(ctx); err != nil {
+		logx.Severef("BroadcastUserOnlineTask occur error: %v", err)
+		panic(err)
+	}
+
+	logx.Infof("BroadcastUserOnlineTask end")
 }

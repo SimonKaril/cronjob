@@ -63,8 +63,16 @@ func start(ctx *svc.ServiceContext) {
 		workflows.AgentProfileDailyTask(ctx)
 		//
 		workflows.CreateCurrencyRealTimeExchangeRateTask(ctx)
+
 		// 无限代理返佣定时任务
 		workflows.InfiniteAgentRebateTask(ctx)
+		// 存款订单状态更新
+		workflows.UpdateDepositOrdersTask(ctx)
+		//汇率
+		workflows.GetCurrencyExchangeRateAutoTask(ctx)
+
+		// 会员在线人数广播
+		workflows.BroadcastUserOnlineTask(ctx)
 		// 爆奖功能定时任务
 		workflows.PrizeExplosionTask(ctx)
 	}

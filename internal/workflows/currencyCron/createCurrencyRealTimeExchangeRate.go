@@ -29,6 +29,7 @@ func NewCreateCurrencyRealTimeExchangeRateLogic(svcCtx *svc.ServiceContext) *Cre
 
 func (l *CreateCurrencyRealTimeExchangeRateLogic) CreateCurrencyRealTimeExchangeRateWorkflow(ctx workflow.Context) error {
 	logx.WithContext(l.ctx).Info("CreateCurrencyRealTimeExchangeRateTask CreateCurrencyRealTimeExchangeRateLogic.CreateCurrencyRealTimeExchangeWorkflow")
+	logx.WithContext(l.ctx).Info("CreateCurrencyRealTimeExchangeRateTask CreateCurrencyRealTimeExchangeRateLogic.CreateCurrencyRealTimeExchangeWorkflow 11")
 	res, err := l.svcCtx.RpcCli.CurrencyRpcClient().CreateCurrencyRealTimeExchangeRateByCoingecko(l.ctx, &currency.CreateCurrencyRealTimeExchangeRateByCoingeckoRequest{})
 	if err != nil {
 		logx.WithContext(l.ctx).Errorf("CreateCurrencyRealTimeExchangeRateTask CreateCurrencyRealTimeExchangeRateByCoingecko %+v", err)

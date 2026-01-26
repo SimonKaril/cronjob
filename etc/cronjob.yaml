@@ -46,6 +46,10 @@ CronjobInterval:
   VnCreditCompanyTimeZoneHourClock: 12
   # 每日代理利润
   AgentProfileDailyInterval: "*/30 * * * *" # 每间隔30分时执行检查
+  # 更新存款订单
+  UpdateDepositOrdersInterval: "*/1 * * * *" #每分钟一次
+  # 汇率每天12点
+  CurrencyExchangeRateAutoInterval: "0 12 * * *"
 
   # 银行分类调度最大并行工单数量限制
   BankTypeTransferMaxConcurrent: 10
@@ -64,6 +68,9 @@ CronjobInterval:
   # 爆奖功能定时任务
   PrizeExplosionGenerationInterval: "*/10 * * * * *"  # 爆奖生成任务（每10秒）
   PrizeExplosionCleanupInterval: "0 * * * *"         # 爆奖清理任务（每小时整点）
+
+  # 会员在线人数广播
+  BroadcastUserOnlineInterval: "*/10 * * * *" # 每间隔10分钟执行一次会员在线人数广播
 
 Temporal:
   Host: "localhost:7233"
