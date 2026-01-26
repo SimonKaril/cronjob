@@ -14,6 +14,7 @@ import (
 	"git.168tzi.com/cash/cronjob/internal/workflows/games"
 	"git.168tzi.com/cash/cronjob/internal/workflows/infiniteAgentRebate"
 	"git.168tzi.com/cash/cronjob/internal/workflows/memberVip"
+	"git.168tzi.com/cash/cronjob/internal/workflows/userEvent"
 	"git.168tzi.com/cash/cronjob/internal/workflows/usersRebate"
 	"git.168tzi.com/cash/cronjob/internal/workflows/vnCreditBalanceReset"
 	"github.com/zeromicro/go-zero/core/logx"
@@ -173,4 +174,15 @@ func GetCurrencyExchangeRateAutoTask(ctx *svc.ServiceContext) {
 		logx.Severef("GetCurrencyExchangeRateAutoTask occur error: %v", err)
 		panic(err)
 	}
+}
+
+func BroadcastUserOnlineTask(ctx *svc.ServiceContext) {
+	logx.Infof("BroadcastUserOnlineTask start")
+	l := userEvent.NewUserEventLogic(ctx)
+	if err := l.StartBroadcastUserOnlineWorkflow(ctx); err != nil {
+		logx.Severef("BroadcastUserOnlineTask occur error: %v", err)
+		panic(err)
+	}
+
+	logx.Infof("BroadcastUserOnlineTask end")
 }

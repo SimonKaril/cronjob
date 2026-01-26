@@ -60,6 +60,9 @@ CronjobInterval:
   # 无限代理返佣
   InfiniteAgentRebateInterval: "*/30 * * * *" # 每间隔30分时执行检查
 
+  # 会员在线人数广播
+  BroadcastUserOnlineInterval: "*/10 * * * *" # 每间隔10分钟执行一次会员在线人数广播
+  
 Temporal:
   Host: "localhost:7233"
   Namespace: "default"
