@@ -334,13 +334,10 @@ func (l *PrizeExplosionLogic) generateSingleLog(ctx context.Context, config *gam
 	// 5. 计算派奖金额
 	prizeAmount := l.calculatePrizeAmount(realMaxWin, config.PrizeAmountMin, config.PrizeAmountMax)
 
-	// 6. 生成脱敏账号
-	maskedAccount := l.generateMaskedAccount()
-
-	// 7. 随机生成间隔
+	// 6. 随机生成间隔
 	generationInterval := l.randomInt32(config.GenerationIntervalMin, config.GenerationIntervalMax)
 
-	// 8. 调用Games RPC保存日志
+	// 7. 调用Games RPC保存日志
 	saveResp, err := l.svcCtx.RpcCli.GamesRpcClient().SavePrizeExplosionLog(ctx, &games.SavePrizeExplosionLogRequest{
 		ConfigId:           config.Id,
 		CompanyId:          config.CompanyId,
@@ -352,7 +349,6 @@ func (l *PrizeExplosionLogic) generateSingleLog(ctx context.Context, config *gam
 		GameIcon:           gameIcon,
 		PrizeAmount:        prizeAmount,
 		GenerationInterval: generationInterval,
-		MaskedAccount:      maskedAccount,
 		Remark:             fmt.Sprintf("真实最大输赢: %.2f", realMaxWin),
 	})
 
@@ -374,13 +370,13 @@ func (l *PrizeExplosionLogic) generateSingleLog(ctx context.Context, config *gam
 
 	logID := saveResp.LogId
 
-	// 9. 更新Redis缓存（提升查询性能）
+	// 8. 更新Redis缓存（提升查询性能）
 	if err := l.updateRedisCache(ctx, config.CompanyId, saveResp.LogData); err != nil {
 		logger.Errorf("[PrizeExplosionGen] Failed to update redis cache: %v", err)
 		// 不影响主流程
 	}
 
-	// 10. 发送Kafka消息（用于WebSocket推送）
+	// 9. 发送Kafka消息（用于WebSocket推送）
 	if err := l.sendKafkaMessage(ctx, config.CompanyId, logID, saveResp.LogData); err != nil {
 		logger.Errorf("[PrizeExplosionGen] Failed to send kafka message: %v", err)
 		// 不影响主流程
@@ -569,19 +565,6 @@ func (l *PrizeExplosionLogic) calculatePrizeAmount(realMaxWin, minAmount, maxAmo
 	}
 }
 
-// generateMaskedAccount 生成脱敏账号
-// 格式：a*****8
-func (l *PrizeExplosionLogic) generateMaskedAccount() string {
-	letters := "abcdefghijklmnopqrstuvwxyz"
-	numbers := "0123456789"
-	allChars := letters + numbers
-
-	firstChar := string(letters[rand.Intn(len(letters))])
-	lastChar := string(allChars[rand.Intn(len(allChars))])
-
-	return firstChar + "*****" + lastChar
-}
-
 // randomInt32 生成指定范围内的随机int32
 func (l *PrizeExplosionLogic) randomInt32(min, max int32) int32 {
 	if min >= max {
@@ -613,11 +596,10 @@ func (l *PrizeExplosionLogic) sendKafkaMessage(ctx context.Context, companyID, l
 			"game_category":  logData.GameCategory,
 			"category_key":   logData.CategoryKey,
 			"game_type_key":  logData.GameTypeKey,
-			"product_name":   logData.ProductName,
-			"game_icon":      logData.GameIcon,
-			"prize_amount":   logData.PrizeAmount,
-			"masked_account": logData.MaskedAccount,
-			"created_at":     logData.CreatedAt,
+			"product_name": logData.ProductName,
+			"game_icon":    logData.GameIcon,
+			"prize_amount": logData.PrizeAmount,
+			"created_at":   logData.CreatedAt,
 		},
 	}
 
@@ -649,11 +631,11 @@ func (l *PrizeExplosionLogic) PrizeExplosionCleanupActivity(ctx context.Context)
 	logger := logx.WithContext(ctx)
 	logger.Info("[PrizeExplosionCleanup] === Cleanup activity started ===")
 
-	// 计算1小时前的时间点
+	// 计算1小时前的时间点（毫秒时间戳）
 	oneHourAgo := time.Now().Add(-1 * time.Hour)
-	beforeTime := oneHourAgo.Format("2006-01-02 15:04:05")
+	beforeTime := fmt.Sprintf("%d", oneHourAgo.UnixMilli())
 
-	logger.Infof("[PrizeExplosionCleanup] Target time: %s", beforeTime)
+	logger.Infof("[PrizeExplosionCleanup] Target time: %s (ms)", beforeTime)
 
 	// 调用Games RPC清理日志
 	cleanResp, err := l.svcCtx.RpcCli.GamesRpcClient().CleanExplosionLogs(ctx, &games.CleanExplosionLogsRequest{
