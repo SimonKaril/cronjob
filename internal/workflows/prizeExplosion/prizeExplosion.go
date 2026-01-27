@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math/rand"
+	"strings"
 	"time"
 
 	"git.168tzi.com/cash/common/mq/mqMsg"
@@ -59,13 +60,15 @@ func (l *PrizeExplosionLogic) PrizeExplosionGenerationActivity(ctx context.Conte
 
 	startTime := time.Now()
 
-	// 1. 查询所有启用的爆奖配置
+	// 1. 查询所有启用的爆奖配置（CompanyId=0表示查询所有公司）
+	isEnabled := int32(1) // 只查询已启用的配置
 	configListResp, err := l.svcCtx.RpcCli.GamesRpcClient().GetPrizeExplosionConfigList(ctx, &games.GetPrizeExplosionConfigListRequest{
 		Pagination: &games.Pagination{
 			Page:     1,
 			PageSize: 1000,
 		},
-		CompanyId: 0, // 查询所有公司
+		CompanyId: 0,         // 0 = 查询所有公司
+		IsEnabled: &isEnabled, // 只查询已启用的配置
 	})
 
 	if err != nil {
@@ -84,24 +87,24 @@ func (l *PrizeExplosionLogic) PrizeExplosionGenerationActivity(ctx context.Conte
 		return nil
 	}
 
-	// 筛选出真正启用的配置
+	// 筛选出至少有一个端启用的配置（RPC已过滤 is_enabled=1）
 	enabledConfigs := make([]*games.PrizeExplosionConfigData, 0)
 	for _, config := range configListResp.List {
 		if config == nil {
 			continue // 跳过nil元素
 		}
-		// 必须同时满足：is_enabled=1 且 至少一个端启用
-		if config.IsEnabled == 1 && (config.H5AppEnabled == 1 || config.PcEnabled == 1) {
+		// 至少一个端启用（H5/APP 或 PC）
+		if config.H5AppEnabled == 1 || config.PcEnabled == 1 {
 			enabledConfigs = append(enabledConfigs, config)
 		}
 	}
 
 	if len(enabledConfigs) == 0 {
-		logger.Info("[PrizeExplosionGen] No enabled configs found, skip generation")
+		logger.Info("[PrizeExplosionGen] No configs with enabled platforms found, skip generation")
 		return nil
 	}
 
-	logger.Infof("[PrizeExplosionGen] Found %d enabled configs", len(enabledConfigs))
+	logger.Infof("[PrizeExplosionGen] Found %d configs with enabled platforms", len(enabledConfigs))
 
 	// 2. 遍历每个配置，判断是否需要生成
 	generatedCount := 0
@@ -705,6 +708,31 @@ func (l *PrizeExplosionLogic) PrizeExplosionCleanupWorkflow(ctx workflow.Context
 func (l *PrizeExplosionLogic) StartPrizeExplosionGenerationTask() error {
 	scheduleID := "prize-explosion-generation-schedule"
 
+	// 先尝试获取已存在的 schedule（GetHandle 只返回 handle，不返回 error）
+	handle := l.svcCtx.TemporalCli.ScheduleClient().GetHandle(l.ctx, scheduleID)
+	
+	// 尝试更新已存在的 schedule
+	updateOptions := client.ScheduleUpdateOptions{
+		DoUpdate: func(input client.ScheduleUpdateInput) (*client.ScheduleUpdate, error) {
+			input.Description.Schedule.Spec = &client.ScheduleSpec{
+				CronExpressions: []string{l.svcCtx.Config.CronjobInterval.PrizeExplosionGenerationInterval},
+			}
+			return &client.ScheduleUpdate{
+				Schedule: &input.Description.Schedule,
+			}, nil
+		},
+	}
+	
+	err := handle.Update(l.ctx, updateOptions)
+	if err == nil {
+		// 更新成功，说明 schedule 已存在
+		logx.Infof("PrizeExplosionGenerationTask schedule already exists, updated successfully with cron: %s", l.svcCtx.Config.CronjobInterval.PrizeExplosionGenerationInterval)
+		return nil
+	}
+	
+	// 更新失败，说明 schedule 不存在，创建新的
+	logx.Infof("Schedule does not exist, creating new one...")
+	
 	options := client.ScheduleOptions{
 		ID: scheduleID,
 		Spec: client.ScheduleSpec{
@@ -720,8 +748,22 @@ func (l *PrizeExplosionLogic) StartPrizeExplosionGenerationTask() error {
 		},
 	}
 
-	handle, err := l.svcCtx.TemporalCli.ScheduleClient().Create(l.ctx, options)
+	handle, err = l.svcCtx.TemporalCli.ScheduleClient().Create(l.ctx, options)
 	if err != nil {
+		// 如果创建失败且是因为已存在（并发场景），再次尝试更新
+		if contains(err.Error(), "already exists") || contains(err.Error(), "already registered") {
+			logx.Infof("Schedule already exists during create (race condition), attempting to update...")
+			retryHandle := l.svcCtx.TemporalCli.ScheduleClient().GetHandle(l.ctx, scheduleID)
+			
+			if updateErr := retryHandle.Update(l.ctx, updateOptions); updateErr != nil {
+				logx.Errorf("Failed to update schedule after create conflict: %v", updateErr)
+				return updateErr
+			}
+			
+			logx.Infof("PrizeExplosionGenerationTask schedule updated (after create conflict) with cron: %s", l.svcCtx.Config.CronjobInterval.PrizeExplosionGenerationInterval)
+			return nil
+		}
+		
 		logx.Errorf("Failed to create PrizeExplosionGenerationTask schedule: %v", err)
 		return err
 	}
@@ -734,6 +776,31 @@ func (l *PrizeExplosionLogic) StartPrizeExplosionGenerationTask() error {
 func (l *PrizeExplosionLogic) StartPrizeExplosionCleanupTask() error {
 	scheduleID := "prize-explosion-cleanup-schedule"
 
+	// 先尝试获取已存在的 schedule（GetHandle 只返回 handle，不返回 error）
+	handle := l.svcCtx.TemporalCli.ScheduleClient().GetHandle(l.ctx, scheduleID)
+	
+	// 尝试更新已存在的 schedule
+	updateOptions := client.ScheduleUpdateOptions{
+		DoUpdate: func(input client.ScheduleUpdateInput) (*client.ScheduleUpdate, error) {
+			input.Description.Schedule.Spec = &client.ScheduleSpec{
+				CronExpressions: []string{l.svcCtx.Config.CronjobInterval.PrizeExplosionCleanupInterval},
+			}
+			return &client.ScheduleUpdate{
+				Schedule: &input.Description.Schedule,
+			}, nil
+		},
+	}
+	
+	err := handle.Update(l.ctx, updateOptions)
+	if err == nil {
+		// 更新成功，说明 schedule 已存在
+		logx.Infof("PrizeExplosionCleanupTask schedule already exists, updated successfully with cron: %s", l.svcCtx.Config.CronjobInterval.PrizeExplosionCleanupInterval)
+		return nil
+	}
+	
+	// 更新失败，说明 schedule 不存在，创建新的
+	logx.Infof("Schedule does not exist, creating new one...")
+	
 	options := client.ScheduleOptions{
 		ID: scheduleID,
 		Spec: client.ScheduleSpec{
@@ -749,14 +816,33 @@ func (l *PrizeExplosionLogic) StartPrizeExplosionCleanupTask() error {
 		},
 	}
 
-	handle, err := l.svcCtx.TemporalCli.ScheduleClient().Create(l.ctx, options)
+	handle, err = l.svcCtx.TemporalCli.ScheduleClient().Create(l.ctx, options)
 	if err != nil {
+		// 如果创建失败且是因为已存在（并发场景），再次尝试更新
+		if contains(err.Error(), "already exists") || contains(err.Error(), "already registered") {
+			logx.Infof("Schedule already exists during create (race condition), attempting to update...")
+			retryHandle := l.svcCtx.TemporalCli.ScheduleClient().GetHandle(l.ctx, scheduleID)
+			
+			if updateErr := retryHandle.Update(l.ctx, updateOptions); updateErr != nil {
+				logx.Errorf("Failed to update schedule after create conflict: %v", updateErr)
+				return updateErr
+			}
+			
+			logx.Infof("PrizeExplosionCleanupTask schedule updated (after create conflict) with cron: %s", l.svcCtx.Config.CronjobInterval.PrizeExplosionCleanupInterval)
+			return nil
+		}
+		
 		logx.Errorf("Failed to create PrizeExplosionCleanupTask schedule: %v", err)
 		return err
 	}
 
 	logx.Infof("PrizeExplosionCleanupTask schedule created successfully: %s", handle.GetID())
 	return nil
+}
+
+// contains 检查字符串是否包含子串（忽略大小写）
+func contains(s, substr string) bool {
+	return strings.Contains(strings.ToLower(s), strings.ToLower(substr))
 }
 
 // StartPrizeExplosionTasks 启动所有爆奖相关的定时任务
