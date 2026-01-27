@@ -87,7 +87,7 @@ func (l *UserEventLogic) BroadcastUserOnlineCountSingleCompany(ctx workflow.Cont
 	// 2 根据公司id或者查询下面的会员数量和代理ids列表
 	var (
 		companyAndAgentUserIds = []int64{companyId}
-		onlineAgentUserIds     = make([]int64, len(onlineUserInfoList))
+		onlineAgentUserIds     = make([]int64, 0, len(onlineUserInfoList))
 	)
 
 	for userId, onlineUserInfo := range onlineUserInfoList {
@@ -122,6 +122,9 @@ func (l *UserEventLogic) BroadcastUserOnlineCountSingleCompany(ctx workflow.Cont
 	// 3 根据代理id查询下面代理Ids列表
 	descendantIdMap := make(map[int64][]int64, 0)
 	for _, agentId := range onlineAgentUserIds {
+		if agentId == 0 {
+			continue
+		}
 		var descendantIds []int64
 		err = workflow.ExecuteActivity(ctx, l.GetDescendantIdsActivity, agentId).Get(ctx, &descendantIds)
 		if err != nil {
