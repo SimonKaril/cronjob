@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math/rand"
+	"runtime"
 	"strings"
 	"time"
 
@@ -54,16 +55,47 @@ func NewPrizeExplosionLogic(ctx *svc.ServiceContext) *PrizeExplosionLogic {
 // ========== Activity定义 ==========
 
 // PrizeExplosionGenerationActivity 爆奖生成Activity
-func (l *PrizeExplosionLogic) PrizeExplosionGenerationActivity(ctx context.Context) error {
+func (l *PrizeExplosionLogic) PrizeExplosionGenerationActivity(ctx context.Context) (err error) {
 	logger := logx.WithContext(ctx)
+	
+	// 添加 panic recovery 保护
+	defer func() {
+		if r := recover(); r != nil {
+			logger.Errorf("[PrizeExplosionGen] ✗✗✗ PANIC in PrizeExplosionGenerationActivity: %v", r)
+			// 打印堆栈信息
+			buf := make([]byte, 4096)
+			n := runtime.Stack(buf, false)
+			logger.Errorf("[PrizeExplosionGen] Stack trace:\n%s", string(buf[:n]))
+			err = fmt.Errorf("panic in activity: %v", r)
+		}
+	}()
+	
 	logger.Info("[PrizeExplosionGen] === Generation activity started ===")
+
+	// 检查关键依赖
+	if l.svcCtx == nil {
+		logger.Error("[PrizeExplosionGen] ✗ svcCtx is nil")
+		return fmt.Errorf("svcCtx is nil")
+	}
+	if l.svcCtx.RpcCli == nil {
+		logger.Error("[PrizeExplosionGen] ✗ RpcCli is nil")
+		return fmt.Errorf("RpcCli is nil")
+	}
+	logger.Info("[PrizeExplosionGen] Dependencies check passed")
 
 	startTime := time.Now()
 
 	// 1. 查询所有爆奖配置（CompanyId=0表示查询所有公司）
 	// 注意：IsEnabled字段已废弃，不再过滤，由后续代码根据H5AppEnabled/PcEnabled判断是否启用
 	logger.Info("[PrizeExplosionGen] Calling GetPrizeExplosionConfigList RPC (companyId=0, page=1, pageSize=1000)")
-	configListResp, err := l.svcCtx.RpcCli.GamesRpcClient().GetPrizeExplosionConfigList(ctx, &games.GetPrizeExplosionConfigListRequest{
+	
+	gamesRpcClient := l.svcCtx.RpcCli.GamesRpcClient()
+	if gamesRpcClient == nil {
+		logger.Error("[PrizeExplosionGen] ✗ GamesRpcClient is nil")
+		return fmt.Errorf("GamesRpcClient is nil")
+	}
+	
+	configListResp, err := gamesRpcClient.GetPrizeExplosionConfigList(ctx, &games.GetPrizeExplosionConfigListRequest{
 		Pagination: &games.Pagination{
 			Page:     1,
 			PageSize: 1000,
@@ -215,6 +247,12 @@ func (l *PrizeExplosionLogic) shouldGenerateNow(ctx context.Context, config *gam
 	logger := logx.WithContext(ctx)
 	lastGenTimeKey := fmt.Sprintf("explosion:last_gen_time:%d", config.CompanyId)
 
+	// 检查 Redis 客户端
+	if l.svcCtx == nil || l.svcCtx.Redis == nil {
+		logger.Errorf("[PrizeExplosionGen] Redis client is nil, allowing generation by default")
+		return true, nil // 如果 Redis 不可用，允许生成
+	}
+
 	// 从Redis获取上次生成时间（Unix时间戳）
 	lastGenTimeStr, err := l.svcCtx.Redis.Get(lastGenTimeKey)
 	if err != nil && err.Error() != "redis: nil" {
@@ -257,6 +295,11 @@ func (l *PrizeExplosionLogic) shouldGenerateNow(ctx context.Context, config *gam
 
 // acquireLock 获取Redis分布式锁
 func (l *PrizeExplosionLogic) acquireLock(ctx context.Context, key, value string, expireSeconds int) (bool, error) {
+	// 检查 Redis 客户端
+	if l.svcCtx == nil || l.svcCtx.Redis == nil {
+		return false, fmt.Errorf("redis client is nil")
+	}
+	
 	// 使用SetnxEx实现分布式锁
 	// SetnxEx: 只在键不存在时设置值并设置过期时间，返回true表示获取锁成功
 	locked, err := l.svcCtx.Redis.SetnxEx(key, value, expireSeconds)
@@ -269,6 +312,11 @@ func (l *PrizeExplosionLogic) acquireLock(ctx context.Context, key, value string
 
 // releaseLock 释放Redis分布式锁（使用Lua脚本保证安全）
 func (l *PrizeExplosionLogic) releaseLock(ctx context.Context, key, value string) error {
+	// 检查 Redis 客户端
+	if l.svcCtx == nil || l.svcCtx.Redis == nil {
+		return fmt.Errorf("redis client is nil")
+	}
+	
 	// 使用Lua脚本原子性地检查和删除锁
 	// 只有当锁的值匹配时才删除，防止误删其他实例的锁
 	luaScript := `
@@ -289,6 +337,11 @@ end
 
 // updateLastGenerationTime 更新上次生成时间到Redis
 func (l *PrizeExplosionLogic) updateLastGenerationTime(ctx context.Context, companyID int64) error {
+	// 检查 Redis 客户端
+	if l.svcCtx == nil || l.svcCtx.Redis == nil {
+		return fmt.Errorf("redis client is nil")
+	}
+	
 	key := fmt.Sprintf("explosion:last_gen_time:%d", companyID)
 	value := fmt.Sprintf("%d", time.Now().Unix())
 
@@ -303,6 +356,11 @@ func (l *PrizeExplosionLogic) updateLastGenerationTime(ctx context.Context, comp
 
 // updateRedisCache 更新Redis缓存（最新10条数据）
 func (l *PrizeExplosionLogic) updateRedisCache(ctx context.Context, companyID int64, logData *games.PrizeExplosionLogData) error {
+	// 检查 Redis 客户端
+	if l.svcCtx == nil || l.svcCtx.Redis == nil {
+		return fmt.Errorf("redis client is nil")
+	}
+	
 	cacheKey := fmt.Sprintf("explosion:list:%d", companyID) // 与C端接口保持一致
 
 	// 将日志数据转换为JSON
@@ -733,6 +791,14 @@ func roundFloat(val float64, precision int) float64 {
 // sendKafkaMessage 发送Kafka消息（用于WebSocket推送）
 func (l *PrizeExplosionLogic) sendKafkaMessage(ctx context.Context, companyID, logID int64, logData *games.PrizeExplosionLogData) error {
 	logger := logx.WithContext(ctx)
+
+	// 检查依赖
+	if l.svcCtx == nil || l.svcCtx.Kafka == nil {
+		return fmt.Errorf("kafka client is nil")
+	}
+	if logData == nil {
+		return fmt.Errorf("logData is nil")
+	}
 
 	// 构建消息体
 	message := map[string]interface{}{
