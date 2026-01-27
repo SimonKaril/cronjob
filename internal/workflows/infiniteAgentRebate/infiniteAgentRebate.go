@@ -309,9 +309,9 @@ func (l *InfiniteAgentRebateLogic) InfiniteAgentRebateHandler(ctx workflow.Conte
 
 		// 数据获取已获取完
 		// 最后一页（datalist.length < pageSize）
-		if int64(len(pageResp.List)) < pageSize {
-			break
-		}
+		//if int64(len(pageResp.List)) < pageSize {
+		//	break
+		//}
 		page++
 	}
 
