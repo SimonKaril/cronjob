@@ -172,32 +172,32 @@ func (l *PrizeExplosionLogic) PrizeExplosionGenerationActivity(ctx context.Conte
 // shouldGenerateNow 判断是否应该生成（根据上次生成时间和配置的间隔）
 func (l *PrizeExplosionLogic) shouldGenerateNow(ctx context.Context, config *games.PrizeExplosionConfigData) (bool, error) {
 	lastGenTimeKey := fmt.Sprintf("explosion:last_gen_time:%d", config.CompanyId)
-	
+
 	// 从Redis获取上次生成时间（Unix时间戳）
 	lastGenTimeStr, err := l.svcCtx.Redis.Get(lastGenTimeKey)
 	if err != nil && err.Error() != "redis: nil" {
 		// Redis错误（非key不存在）
 		return false, fmt.Errorf("failed to get last generation time from redis: %v", err)
 	}
-	
+
 	if lastGenTimeStr == "" {
 		// 第一次生成，应该生成
 		return true, nil
 	}
-	
+
 	// 解析上次生成时间
 	var lastGenTime int64
 	if _, err := fmt.Sscanf(lastGenTimeStr, "%d", &lastGenTime); err != nil {
 		// 解析失败，认为应该生成
 		return true, nil
 	}
-	
+
 	// 计算时间差
 	timeDiff := time.Now().Unix() - lastGenTime
-	
+
 	// 判断是否达到最小生成间隔
 	shouldGenerate := timeDiff >= int64(config.GenerationIntervalMin)
-	
+
 	return shouldGenerate, nil
 }
 
@@ -209,7 +209,7 @@ func (l *PrizeExplosionLogic) acquireLock(ctx context.Context, key, value string
 	if err != nil {
 		return false, fmt.Errorf("failed to acquire lock: %v", err)
 	}
-	
+
 	return locked, nil
 }
 
@@ -224,12 +224,12 @@ else
     return 0
 end
 `
-	
+
 	_, err := l.svcCtx.Redis.Eval(luaScript, []string{key}, []string{value})
 	if err != nil {
 		return fmt.Errorf("failed to release lock: %v", err)
 	}
-	
+
 	return nil
 }
 
@@ -237,44 +237,44 @@ end
 func (l *PrizeExplosionLogic) updateLastGenerationTime(ctx context.Context, companyID int64) error {
 	key := fmt.Sprintf("explosion:last_gen_time:%d", companyID)
 	value := fmt.Sprintf("%d", time.Now().Unix())
-	
+
 	// 设置永不过期（过期时间为0）
 	err := l.svcCtx.Redis.Set(key, value)
 	if err != nil {
 		return fmt.Errorf("failed to update last generation time: %v", err)
 	}
-	
+
 	return nil
 }
 
 // updateRedisCache 更新Redis缓存（最新10条数据）
 func (l *PrizeExplosionLogic) updateRedisCache(ctx context.Context, companyID int64, logData *games.PrizeExplosionLogData) error {
 	cacheKey := fmt.Sprintf("explosion:list:%d", companyID) // 与C端接口保持一致
-	
+
 	// 将日志数据转换为JSON
 	logJSON, err := json.Marshal(logData)
 	if err != nil {
 		return fmt.Errorf("failed to marshal log data: %v", err)
 	}
-	
+
 	// 添加到列表头部
 	_, err = l.svcCtx.Redis.Lpush(cacheKey, string(logJSON))
 	if err != nil {
 		return fmt.Errorf("failed to lpush: %v", err)
 	}
-	
+
 	// 只保留最新10条
 	err = l.svcCtx.Redis.Ltrim(cacheKey, 0, 9)
 	if err != nil {
 		return fmt.Errorf("failed to ltrim: %v", err)
 	}
-	
+
 	// 设置过期时间5分钟
 	err = l.svcCtx.Redis.Expire(cacheKey, 300)
 	if err != nil {
 		return fmt.Errorf("failed to set expire: %v", err)
 	}
-	
+
 	return nil
 }
 
@@ -308,7 +308,7 @@ func (l *PrizeExplosionLogic) generateSingleLog(ctx context.Context, config *gam
 	if err != nil {
 		logger.Errorf("[PrizeExplosionGen] Failed to query game info: %v, use defaults", err)
 	}
-	
+
 	// 使用查询到的信息或默认值
 	gameCategory := gameInfo.GameCategoryName
 	if gameCategory == "" {
@@ -404,7 +404,6 @@ func (l *PrizeExplosionLogic) selectRandomGame(ctx context.Context, config *game
 	// 查询上一条日志，避免重复
 	lastLogResp, err := l.svcCtx.RpcCli.GamesRpcClient().GetPrizeExplosionList(ctx, &games.GetPrizeExplosionListRequest{
 		CompanyId: config.CompanyId,
-		Limit:     1,
 	})
 
 	var lastGameTypeKey string
@@ -474,7 +473,7 @@ func (l *PrizeExplosionLogic) queryGameInfo(ctx context.Context, companyID int64
 
 	// 提取游戏信息
 	result := &GameInfoResult{}
-	
+
 	if len(resp.List) > 0 {
 		gameManage := resp.List[0]
 		// 检查nil
@@ -484,7 +483,7 @@ func (l *PrizeExplosionLogic) queryGameInfo(ctx context.Context, companyID int64
 
 		result.GameCategoryName = gameManage.GameCategoryName
 		result.GameTypeName = gameManage.GameTypeName
-		
+
 		// 优先使用多语言缩略图（中文），否则使用默认缩略图
 		if gameManage.MultiThumb != nil {
 			if zhThumb, ok := gameManage.MultiThumb["zh"]; ok && zhThumb != "" {
@@ -499,7 +498,7 @@ func (l *PrizeExplosionLogic) queryGameInfo(ctx context.Context, companyID int64
 				}
 			}
 		}
-		
+
 		// 如果多语言图没有，使用默认thumb
 		if result.GameIcon == "" && gameManage.Thumb != "" {
 			result.GameIcon = gameManage.Thumb
