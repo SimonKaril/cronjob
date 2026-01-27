@@ -106,6 +106,5 @@ func (l *UserEventLogic) GetRealtimeOnlineUserCountActivity(ctx context.Context,
 
 func (l *UserEventLogic) PublishDataToMqActivity(bytes []byte) error {
 	logx.WithContext(l.ctx).Infof("PublishDataToMqActivity msg(%s)", string(bytes))
-	// return PublishDataToMq(l.svcCtx.Kafka, bytes)
-	return nil
+	return PublishDataToMq(l.svcCtx.Kafka, bytes)
 }
