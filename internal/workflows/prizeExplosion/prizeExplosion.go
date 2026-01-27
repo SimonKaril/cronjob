@@ -57,7 +57,7 @@ func NewPrizeExplosionLogic(ctx *svc.ServiceContext) *PrizeExplosionLogic {
 // PrizeExplosionGenerationActivity 爆奖生成Activity
 func (l *PrizeExplosionLogic) PrizeExplosionGenerationActivity(ctx context.Context) (err error) {
 	logger := logx.WithContext(ctx)
-	
+
 	// 添加 panic recovery 保护
 	defer func() {
 		if r := recover(); r != nil {
@@ -69,17 +69,13 @@ func (l *PrizeExplosionLogic) PrizeExplosionGenerationActivity(ctx context.Conte
 			err = fmt.Errorf("panic in activity: %v", r)
 		}
 	}()
-	
+
 	logger.Info("[PrizeExplosionGen] === Generation activity started ===")
 
 	// 检查关键依赖
 	if l.svcCtx == nil {
 		logger.Error("[PrizeExplosionGen] ✗ svcCtx is nil")
 		return fmt.Errorf("svcCtx is nil")
-	}
-	if l.svcCtx.RpcCli == nil {
-		logger.Error("[PrizeExplosionGen] ✗ RpcCli is nil")
-		return fmt.Errorf("RpcCli is nil")
 	}
 	logger.Info("[PrizeExplosionGen] Dependencies check passed")
 
@@ -88,13 +84,13 @@ func (l *PrizeExplosionLogic) PrizeExplosionGenerationActivity(ctx context.Conte
 	// 1. 查询所有爆奖配置（CompanyId=0表示查询所有公司）
 	// 注意：IsEnabled字段已废弃，不再过滤，由后续代码根据H5AppEnabled/PcEnabled判断是否启用
 	logger.Info("[PrizeExplosionGen] Calling GetPrizeExplosionConfigList RPC (companyId=0, page=1, pageSize=1000)")
-	
+
 	gamesRpcClient := l.svcCtx.RpcCli.GamesRpcClient()
 	if gamesRpcClient == nil {
 		logger.Error("[PrizeExplosionGen] ✗ GamesRpcClient is nil")
 		return fmt.Errorf("GamesRpcClient is nil")
 	}
-	
+
 	configListResp, err := gamesRpcClient.GetPrizeExplosionConfigList(ctx, &games.GetPrizeExplosionConfigListRequest{
 		Pagination: &games.Pagination{
 			Page:     1,
@@ -299,7 +295,7 @@ func (l *PrizeExplosionLogic) acquireLock(ctx context.Context, key, value string
 	if l.svcCtx == nil || l.svcCtx.Redis == nil {
 		return false, fmt.Errorf("redis client is nil")
 	}
-	
+
 	// 使用SetnxEx实现分布式锁
 	// SetnxEx: 只在键不存在时设置值并设置过期时间，返回true表示获取锁成功
 	locked, err := l.svcCtx.Redis.SetnxEx(key, value, expireSeconds)
@@ -316,7 +312,7 @@ func (l *PrizeExplosionLogic) releaseLock(ctx context.Context, key, value string
 	if l.svcCtx == nil || l.svcCtx.Redis == nil {
 		return fmt.Errorf("redis client is nil")
 	}
-	
+
 	// 使用Lua脚本原子性地检查和删除锁
 	// 只有当锁的值匹配时才删除，防止误删其他实例的锁
 	luaScript := `
@@ -341,7 +337,7 @@ func (l *PrizeExplosionLogic) updateLastGenerationTime(ctx context.Context, comp
 	if l.svcCtx == nil || l.svcCtx.Redis == nil {
 		return fmt.Errorf("redis client is nil")
 	}
-	
+
 	key := fmt.Sprintf("explosion:last_gen_time:%d", companyID)
 	value := fmt.Sprintf("%d", time.Now().Unix())
 
@@ -360,7 +356,7 @@ func (l *PrizeExplosionLogic) updateRedisCache(ctx context.Context, companyID in
 	if l.svcCtx == nil || l.svcCtx.Redis == nil {
 		return fmt.Errorf("redis client is nil")
 	}
-	
+
 	cacheKey := fmt.Sprintf("explosion:list:%d", companyID) // 与C端接口保持一致
 
 	// 将日志数据转换为JSON
@@ -443,7 +439,7 @@ func (l *PrizeExplosionLogic) generateSingleLog(ctx context.Context, config *gam
 	gameCategory := ""
 	productName := ""
 	gameIcon := ""
-	
+
 	if gameInfo != nil {
 		gameCategory = gameInfo.GameCategoryName
 		productName = gameInfo.GameTypeName
@@ -452,7 +448,7 @@ func (l *PrizeExplosionLogic) generateSingleLog(ctx context.Context, config *gam
 	} else {
 		logger.Debugf("[PrizeExplosionGen] gameInfo is nil, using defaults")
 	}
-	
+
 	if gameCategory == "" {
 		gameCategory = l.getGameCategoryName(selectedGame.CategoryKey)
 		logger.Infof("[PrizeExplosionGen] Using default category: %s", gameCategory)
@@ -461,7 +457,7 @@ func (l *PrizeExplosionLogic) generateSingleLog(ctx context.Context, config *gam
 		productName = fmt.Sprintf("游戏-%s", selectedGame.GameTypeKey)
 		logger.Infof("[PrizeExplosionGen] Using default product name: %s", productName)
 	}
-	
+
 	logger.Infof("[PrizeExplosionGen] Game info resolved: category=%s, product=%s, hasIcon=%v", gameCategory, productName, gameIcon != "")
 
 	// 4. 查询真实最大输赢（调用Reports RPC）
@@ -610,9 +606,9 @@ func (l *PrizeExplosionLogic) selectRandomGame(ctx context.Context, config *game
 // queryGameInfo 查询游戏信息（调用Games RPC）
 func (l *PrizeExplosionLogic) queryGameInfo(ctx context.Context, companyID int64, selectedGame *games.GameTypeConfigMessage) (*GameInfoResult, error) {
 	logger := logx.WithContext(ctx)
-	logger.Infof("[PrizeExplosionGen] queryGameInfo: calling GetGameManageList RPC for category=%s, gameType=%s, company=%d", 
+	logger.Infof("[PrizeExplosionGen] queryGameInfo: calling GetGameManageList RPC for category=%s, gameType=%s, company=%d",
 		selectedGame.CategoryKey, selectedGame.GameTypeKey, companyID)
-	
+
 	// 调用Games RPC查询游戏管理信息
 	resp, err := l.svcCtx.RpcCli.GamesRpcClient().GetGameManageList(ctx, &games.GetGameManageListRequest{
 		CategoryKey: selectedGame.CategoryKey,
@@ -630,36 +626,32 @@ func (l *PrizeExplosionLogic) queryGameInfo(ctx context.Context, companyID int64
 	}
 
 	logger.Infof("[PrizeExplosionGen] queryGameInfo: RPC call succeeded, checking response")
-	
+
 	// 检查 resp 是否为 nil
 	if resp == nil {
 		logger.Errorf("[PrizeExplosionGen] queryGameInfo: response is nil")
 		return &GameInfoResult{}, nil // 返回空结果而不是 nil
 	}
-	
+
 	if resp.BaseResp != nil && resp.BaseResp.Code != 0 {
 		logger.Errorf("[PrizeExplosionGen] queryGameInfo: RPC returned error code %d: %s", resp.BaseResp.Code, resp.BaseResp.Message)
 		return &GameInfoResult{}, nil // 返回空结果而不是 nil
 	}
 
 	// 提取游戏信息
-	listLen := 0
-	if resp.List != nil {
-		listLen = len(resp.List)
-	}
-	logger.Infof("[PrizeExplosionGen] queryGameInfo: extracting game info from response (list is nil=%v, list length=%d)", resp.List == nil, listLen)
+	logger.Infof("[PrizeExplosionGen] queryGameInfo: extracting game info from response (list length=%d)", len(resp.List))
 	result := &GameInfoResult{}
 
-	if resp.List != nil && len(resp.List) > 0 {
+	if len(resp.List) > 0 {
 		logger.Infof("[PrizeExplosionGen] queryGameInfo: found game data in response")
 		gameManage := resp.List[0]
 		// 检查nil
 		if gameManage == nil {
-			logger.Warnf("[PrizeExplosionGen] queryGameInfo: gameManage is nil, returning empty result")
+			logger.Infof("[PrizeExplosionGen] queryGameInfo: gameManage is nil, returning empty result")
 			return result, nil
 		}
 
-		logger.Infof("[PrizeExplosionGen] queryGameInfo: extracting fields - category=%s, type=%s", 
+		logger.Infof("[PrizeExplosionGen] queryGameInfo: extracting fields - category=%s, type=%s",
 			gameManage.GameCategoryName, gameManage.GameTypeName)
 		result.GameCategoryName = gameManage.GameCategoryName
 		result.GameTypeName = gameManage.GameTypeName
@@ -687,13 +679,13 @@ func (l *PrizeExplosionLogic) queryGameInfo(ctx context.Context, companyID int64
 			result.GameIcon = gameManage.Thumb
 			logger.Infof("[PrizeExplosionGen] queryGameInfo: using default Thumb")
 		}
-		
+
 		logger.Infof("[PrizeExplosionGen] queryGameInfo: extraction complete - hasIcon=%v", result.GameIcon != "")
 	} else {
 		logger.Infof("[PrizeExplosionGen] queryGameInfo: no game data found in response, returning empty result")
 	}
 
-	logger.Infof("[PrizeExplosionGen] queryGameInfo: returning result - category=%s, type=%s, hasIcon=%v", 
+	logger.Infof("[PrizeExplosionGen] queryGameInfo: returning result - category=%s, type=%s, hasIcon=%v",
 		result.GameCategoryName, result.GameTypeName, result.GameIcon != "")
 	return result, nil
 }
@@ -701,7 +693,7 @@ func (l *PrizeExplosionLogic) queryGameInfo(ctx context.Context, companyID int64
 // queryRealMaxWin 查询真实最大输赢数据（调用Reports RPC）
 func (l *PrizeExplosionLogic) queryRealMaxWin(ctx context.Context, companyID int64, selectedGame *games.GameTypeConfigMessage, currency string) (*reports.GetMaxWinByCompanyResponse, error) {
 	logger := logx.WithContext(ctx)
-	
+
 	// 调用Reports RPC
 	resp, err := l.svcCtx.RpcCli.ReportRpcClient().GetMaxWinByCompany(ctx, &reports.GetMaxWinByCompanyRequest{
 		CompanyId:      companyID,
@@ -718,7 +710,7 @@ func (l *PrizeExplosionLogic) queryRealMaxWin(ctx context.Context, companyID int
 
 	// 检查 resp 是否为 nil
 	if resp == nil {
-		logger.Warnf("[PrizeExplosionGen] queryRealMaxWin: response is nil")
+		logger.Debugf("[PrizeExplosionGen] queryRealMaxWin: response is nil")
 		return nil, fmt.Errorf("response is nil")
 	}
 
