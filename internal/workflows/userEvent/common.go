@@ -50,12 +50,18 @@ func (m *MemberOnlineCountSummary) fillPageUserOnlineCount(pageUserOnlineCount m
 
 	for userId, pageUserOnlineCount := range pageUserOnlineCount {
 		m.fillOnlineCount(userId, constant.PageGameLobby, pageUserOnlineCount)
+		m.fillOnlineCount(userId, constant.PagePromotion, pageUserOnlineCount)
+		m.fillOnlineCount(userId, constant.PageAgencyCollaboration, pageUserOnlineCount)
+		m.fillOnlineCount(userId, constant.PageDownload, pageUserOnlineCount)
 	}
 
 }
 
 func (m *MemberOnlineCountSummary) fillOnlineCount(userId int64, activePage string, pageUserOnlineCount map[int8]string) {
 	defaultCount := "0/0"
+	if m.TotalOnlineCount != nil {
+		defaultCount = m.TotalOnlineCount[userId]
+	}
 	pageCode := constant.PageCodeMap[activePage]
 
 	switch activePage {
