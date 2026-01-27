@@ -62,6 +62,7 @@ func (l *PrizeExplosionLogic) PrizeExplosionGenerationActivity(ctx context.Conte
 
 	// 1. 查询所有爆奖配置（CompanyId=0表示查询所有公司）
 	// 注意：IsEnabled字段已废弃，不再过滤，由后续代码根据H5AppEnabled/PcEnabled判断是否启用
+	logger.Info("[PrizeExplosionGen] Calling GetPrizeExplosionConfigList RPC (companyId=0, page=1, pageSize=1000)")
 	configListResp, err := l.svcCtx.RpcCli.GamesRpcClient().GetPrizeExplosionConfigList(ctx, &games.GetPrizeExplosionConfigListRequest{
 		Pagination: &games.Pagination{
 			Page:     1,
@@ -71,98 +72,136 @@ func (l *PrizeExplosionLogic) PrizeExplosionGenerationActivity(ctx context.Conte
 	})
 
 	if err != nil {
-		logger.Errorf("[PrizeExplosionGen] Failed to get config list: %v", err)
+		logger.Errorf("[PrizeExplosionGen] ✗ RPC call failed: %v", err)
 		return err
 	}
 
+	logger.Infof("[PrizeExplosionGen] RPC call succeeded, response code: %d", configListResp.BaseResp.Code)
 	if configListResp.BaseResp.Code != svcErr.Success {
-		logger.Errorf("[PrizeExplosionGen] Get config list failed: %s", configListResp.BaseResp.Message)
+		logger.Errorf("[PrizeExplosionGen] ✗ Get config list failed with code %d: %s", configListResp.BaseResp.Code, configListResp.BaseResp.Message)
 		return fmt.Errorf("get config list failed: %s", configListResp.BaseResp.Message)
 	}
 
 	// 检查响应数据
 	if configListResp == nil || configListResp.List == nil {
-		logger.Info("[PrizeExplosionGen] No configs returned, skip generation")
+		logger.Warnf("[PrizeExplosionGen] ⚠ No configs returned (resp is nil or list is nil), skip generation")
 		return nil
 	}
 
+	logger.Infof("[PrizeExplosionGen] Received %d total configs from RPC, filtering by H5/PC enabled status", len(configListResp.List))
+
 	// 筛选出至少有一个端启用的配置（H5/APP 或 PC）
 	enabledConfigs := make([]*games.PrizeExplosionConfigData, 0)
-	for _, config := range configListResp.List {
+	disabledCount := 0
+	for idx, config := range configListResp.List {
 		if config == nil {
+			logger.Warnf("[PrizeExplosionGen] Config at index %d is nil in list", idx)
 			continue // 跳过nil元素
 		}
 		// 至少一个端启用（H5/APP 或 PC）
 		if config.H5AppEnabled == 1 || config.PcEnabled == 1 {
 			enabledConfigs = append(enabledConfigs, config)
+			logger.Infof("[PrizeExplosionGen] Config %d (company=%d) is ENABLED: h5=%d, pc=%d", 
+				config.Id, config.CompanyId, config.H5AppEnabled, config.PcEnabled)
+		} else {
+			disabledCount++
+			logger.Infof("[PrizeExplosionGen] Config %d (company=%d) is DISABLED: h5=%d, pc=%d", 
+				config.Id, config.CompanyId, config.H5AppEnabled, config.PcEnabled)
 		}
 	}
 
+	logger.Infof("[PrizeExplosionGen] Filter result: %d enabled, %d disabled out of %d total", 
+		len(enabledConfigs), disabledCount, len(configListResp.List))
+
 	if len(enabledConfigs) == 0 {
-		logger.Info("[PrizeExplosionGen] No configs with enabled platforms found, skip generation")
+		logger.Warnf("[PrizeExplosionGen] ⚠ No configs with enabled platforms found, skip generation")
 		return nil
 	}
 
-	logger.Infof("[PrizeExplosionGen] Found %d configs with enabled platforms", len(enabledConfigs))
+	logger.Infof("[PrizeExplosionGen] ✓ Found %d configs with enabled platforms, starting processing loop", len(enabledConfigs))
 
 	// 2. 遍历每个配置，判断是否需要生成
 	generatedCount := 0
 	skippedCount := 0
 	failedCount := 0
 
-	for _, config := range enabledConfigs {
+	for idx, config := range enabledConfigs {
 		if config == nil {
+			logger.Warnf("[PrizeExplosionGen] Config at index %d is nil, skipping", idx)
 			continue // 跳过nil元素
 		}
 
+		logger.Infof("[PrizeExplosionGen] Processing config %d/%d: company_id=%d, config_id=%d, h5_enabled=%d, pc_enabled=%d",
+			idx+1, len(enabledConfigs), config.CompanyId, config.Id, config.H5AppEnabled, config.PcEnabled)
+
 		// 2.1 判断是否到达生成时间
+		logger.Infof("[PrizeExplosionGen] Checking generation time for company %d (interval_min=%d, interval_max=%d)",
+			config.CompanyId, config.GenerationIntervalMin, config.GenerationIntervalMax)
+		
 		shouldGenerate, err := l.shouldGenerateNow(ctx, config)
 		if err != nil {
-			logger.Errorf("[PrizeExplosionGen] Failed to check generation time for company %d: %v", config.CompanyId, err)
+			logger.Errorf("[PrizeExplosionGen] ✗ Failed to check generation time for company %d: %v", config.CompanyId, err)
 			failedCount++
 			continue
 		}
 
 		if !shouldGenerate {
+			logger.Infof("[PrizeExplosionGen] ⊘ Skipping company %d: not enough time elapsed since last generation", config.CompanyId)
 			skippedCount++
 			continue
 		}
 
+		logger.Infof("[PrizeExplosionGen] ✓ Company %d passed time check, attempting to acquire lock", config.CompanyId)
+
 		// 2.2 尝试获取分布式锁
 		lockKey := fmt.Sprintf("explosion:lock:company_%d", config.CompanyId)
 		lockValue := fmt.Sprintf("cronjob_%d", time.Now().UnixNano())
+		
+		logger.Infof("[PrizeExplosionGen] Attempting to acquire lock for company %d (key=%s)", config.CompanyId, lockKey)
 		locked, err := l.acquireLock(ctx, lockKey, lockValue, 30)
 		if err != nil {
-			logger.Errorf("[PrizeExplosionGen] Failed to acquire lock for company %d: %v", config.CompanyId, err)
+			logger.Errorf("[PrizeExplosionGen] ✗ Failed to acquire lock for company %d: %v", config.CompanyId, err)
 			failedCount++
 			continue
 		}
 
 		if !locked {
-			logger.Infof("[PrizeExplosionGen] Failed to acquire lock for company %d, skip (another instance is generating)", config.CompanyId)
+			logger.Infof("[PrizeExplosionGen] ⊘ Failed to acquire lock for company %d, skip (another instance is generating)", config.CompanyId)
 			skippedCount++
 			continue
 		}
 
+		logger.Infof("[PrizeExplosionGen] ✓ Lock acquired for company %d, starting generation", config.CompanyId)
+
 		// 使用匿名函数确保锁立即释放（避免defer在for循环内累积）
 		func() {
-			defer l.releaseLock(ctx, lockKey, lockValue)
+			defer func() {
+				logger.Infof("[PrizeExplosionGen] Releasing lock for company %d", config.CompanyId)
+				l.releaseLock(ctx, lockKey, lockValue)
+			}()
 
 			// 2.3 执行生成逻辑
+			logger.Infof("[PrizeExplosionGen] Calling generateSingleLog for company %d", config.CompanyId)
 			if err := l.generateSingleLog(ctx, config); err != nil {
 				logger.Errorf("[PrizeExplosionGen] ✗ Failed to generate for company %d: %v", config.CompanyId, err)
 				failedCount++
 				return
 			}
 
+			logger.Infof("[PrizeExplosionGen] ✓ Successfully generated log for company %d", config.CompanyId)
+
 			// 2.4 更新Redis中的上次生成时间
 			if err := l.updateLastGenerationTime(ctx, config.CompanyId); err != nil {
-				logger.Errorf("[PrizeExplosionGen] Failed to update last generation time for company %d: %v", config.CompanyId, err)
+				logger.Errorf("[PrizeExplosionGen] ⚠ Failed to update last generation time for company %d: %v", config.CompanyId, err)
+			} else {
+				logger.Infof("[PrizeExplosionGen] ✓ Updated last generation time for company %d", config.CompanyId)
 			}
 
 			generatedCount++
 		}()
 	}
+
+	logger.Infof("[PrizeExplosionGen] Loop completed, preparing final summary")
 
 	duration := time.Since(startTime)
 	logger.Infof("[PrizeExplosionGen] === Task completed: generated=%d, skipped=%d, failed=%d, duration=%v ===",
@@ -173,17 +212,20 @@ func (l *PrizeExplosionLogic) PrizeExplosionGenerationActivity(ctx context.Conte
 
 // shouldGenerateNow 判断是否应该生成（根据上次生成时间和配置的间隔）
 func (l *PrizeExplosionLogic) shouldGenerateNow(ctx context.Context, config *games.PrizeExplosionConfigData) (bool, error) {
+	logger := logx.WithContext(ctx)
 	lastGenTimeKey := fmt.Sprintf("explosion:last_gen_time:%d", config.CompanyId)
 
 	// 从Redis获取上次生成时间（Unix时间戳）
 	lastGenTimeStr, err := l.svcCtx.Redis.Get(lastGenTimeKey)
 	if err != nil && err.Error() != "redis: nil" {
 		// Redis错误（非key不存在）
+		logger.Errorf("[PrizeExplosionGen] Redis error when getting last gen time for company %d: %v", config.CompanyId, err)
 		return false, fmt.Errorf("failed to get last generation time from redis: %v", err)
 	}
 
 	if lastGenTimeStr == "" {
 		// 第一次生成，应该生成
+		logger.Infof("[PrizeExplosionGen] No last generation time found for company %d, allowing generation (first time)", config.CompanyId)
 		return true, nil
 	}
 
@@ -191,14 +233,24 @@ func (l *PrizeExplosionLogic) shouldGenerateNow(ctx context.Context, config *gam
 	var lastGenTime int64
 	if _, err := fmt.Sscanf(lastGenTimeStr, "%d", &lastGenTime); err != nil {
 		// 解析失败，认为应该生成
+		logger.Warnf("[PrizeExplosionGen] Failed to parse last gen time for company %d (value=%s), allowing generation", config.CompanyId, lastGenTimeStr)
 		return true, nil
 	}
 
 	// 计算时间差
-	timeDiff := time.Now().Unix() - lastGenTime
+	now := time.Now().Unix()
+	timeDiff := now - lastGenTime
 
 	// 判断是否达到最小生成间隔
 	shouldGenerate := timeDiff >= int64(config.GenerationIntervalMin)
+
+	if shouldGenerate {
+		logger.Infof("[PrizeExplosionGen] Time check passed for company %d: timeDiff=%ds >= intervalMin=%ds (lastGenTime=%d, now=%d)",
+			config.CompanyId, timeDiff, config.GenerationIntervalMin, lastGenTime, now)
+	} else {
+		logger.Infof("[PrizeExplosionGen] Time check failed for company %d: timeDiff=%ds < intervalMin=%ds (need to wait %ds more)",
+			config.CompanyId, timeDiff, config.GenerationIntervalMin, int64(config.GenerationIntervalMin)-timeDiff)
+	}
 
 	return shouldGenerate, nil
 }
@@ -284,6 +336,8 @@ func (l *PrizeExplosionLogic) updateRedisCache(ctx context.Context, companyID in
 func (l *PrizeExplosionLogic) generateSingleLog(ctx context.Context, config *games.PrizeExplosionConfigData) error {
 	logger := logx.WithContext(ctx)
 
+	logger.Infof("[PrizeExplosionGen] Starting generateSingleLog for company %d, config %d", config.CompanyId, config.Id)
+
 	// 检查config
 	if config == nil {
 		return fmt.Errorf("config is nil")
@@ -291,21 +345,28 @@ func (l *PrizeExplosionLogic) generateSingleLog(ctx context.Context, config *gam
 
 	// 1. 随机选择币种
 	if len(config.CurrencyTypes) == 0 {
+		logger.Errorf("[PrizeExplosionGen] No currency types configured for company %d", config.CompanyId)
 		return fmt.Errorf("no currency types configured for company %d", config.CompanyId)
 	}
 	randomCurrency := config.CurrencyTypes[rand.Intn(len(config.CurrencyTypes))]
+	logger.Infof("[PrizeExplosionGen] Selected currency: %s (from %d options)", randomCurrency, len(config.CurrencyTypes))
 
 	// 2. 随机选择游戏（避免与上次重复）
 	if len(config.GameTypes) == 0 {
+		logger.Errorf("[PrizeExplosionGen] No game types configured for company %d", config.CompanyId)
 		return fmt.Errorf("no game types configured for company %d", config.CompanyId)
 	}
 
+	logger.Infof("[PrizeExplosionGen] Selecting random game from %d options", len(config.GameTypes))
 	selectedGame, err := l.selectRandomGame(ctx, config)
 	if err != nil {
+		logger.Errorf("[PrizeExplosionGen] Failed to select game: %v", err)
 		return fmt.Errorf("failed to select game: %v", err)
 	}
+	logger.Infof("[PrizeExplosionGen] Selected game: category=%s, gameType=%s", selectedGame.CategoryKey, selectedGame.GameTypeKey)
 
 	// 3. 根据 categoryKey 和 gameTypeKey 查询游戏完整信息
+	logger.Infof("[PrizeExplosionGen] Querying game info for category=%s, gameType=%s", selectedGame.CategoryKey, selectedGame.GameTypeKey)
 	gameInfo, err := l.queryGameInfo(ctx, config.CompanyId, selectedGame)
 	if err != nil {
 		logger.Errorf("[PrizeExplosionGen] Failed to query game info: %v, use defaults", err)
@@ -321,8 +382,11 @@ func (l *PrizeExplosionLogic) generateSingleLog(ctx context.Context, config *gam
 		productName = fmt.Sprintf("游戏-%s", selectedGame.GameTypeKey)
 	}
 	gameIcon := gameInfo.GameIcon
+	logger.Infof("[PrizeExplosionGen] Game info resolved: category=%s, product=%s, hasIcon=%v", gameCategory, productName, gameIcon != "")
 
 	// 4. 查询真实最大输赢（调用Reports RPC）
+	logger.Infof("[PrizeExplosionGen] Querying real max win for company=%d, game=%s/%s, currency=%s", 
+		config.CompanyId, selectedGame.CategoryKey, selectedGame.GameTypeKey, randomCurrency)
 	realMaxWin := 0.0
 	realMaxWinResp, err := l.queryRealMaxWin(ctx, config.CompanyId, selectedGame, randomCurrency)
 	if err != nil {
@@ -331,15 +395,22 @@ func (l *PrizeExplosionLogic) generateSingleLog(ctx context.Context, config *gam
 	} else if realMaxWinResp != nil && realMaxWinResp.MaxWinAmount > 0 {
 		realMaxWin = realMaxWinResp.MaxWinAmount
 		logger.Infof("[PrizeExplosionGen] Real max win from Reports: %.2f", realMaxWin)
+	} else {
+		logger.Infof("[PrizeExplosionGen] No real max win data, will use config range")
 	}
 
 	// 5. 计算派奖金额
 	prizeAmount := l.calculatePrizeAmount(realMaxWin, config.PrizeAmountMin, config.PrizeAmountMax)
+	logger.Infof("[PrizeExplosionGen] Calculated prize amount: %.2f (realMaxWin=%.2f, min=%.2f, max=%.2f)", 
+		prizeAmount, realMaxWin, config.PrizeAmountMin, config.PrizeAmountMax)
 
 	// 6. 随机生成间隔
 	generationInterval := l.randomInt32(config.GenerationIntervalMin, config.GenerationIntervalMax)
+	logger.Infof("[PrizeExplosionGen] Random generation interval: %ds (range: %d-%d)", 
+		generationInterval, config.GenerationIntervalMin, config.GenerationIntervalMax)
 
 	// 7. 调用Games RPC保存日志
+	logger.Infof("[PrizeExplosionGen] Calling SavePrizeExplosionLog RPC for company %d", config.CompanyId)
 	saveResp, err := l.svcCtx.RpcCli.GamesRpcClient().SavePrizeExplosionLog(ctx, &games.SavePrizeExplosionLogRequest{
 		ConfigId:           config.Id,
 		CompanyId:          config.CompanyId,
@@ -355,12 +426,13 @@ func (l *PrizeExplosionLogic) generateSingleLog(ctx context.Context, config *gam
 	})
 
 	if err != nil {
-		logger.Errorf("[PrizeExplosionGen] Failed to save log: %v", err)
+		logger.Errorf("[PrizeExplosionGen] ✗ RPC call failed: %v", err)
 		return err
 	}
 
+	logger.Infof("[PrizeExplosionGen] RPC call succeeded, checking response code")
 	if saveResp.BaseResp.Code != svcErr.Success {
-		logger.Errorf("[PrizeExplosionGen] Save log failed: %s", saveResp.BaseResp.Message)
+		logger.Errorf("[PrizeExplosionGen] ✗ Save log failed with code %d: %s", saveResp.BaseResp.Code, saveResp.BaseResp.Message)
 		return fmt.Errorf("save log failed: %s", saveResp.BaseResp.Message)
 	}
 
@@ -371,20 +443,27 @@ func (l *PrizeExplosionLogic) generateSingleLog(ctx context.Context, config *gam
 	}
 
 	logID := saveResp.LogId
+	logger.Infof("[PrizeExplosionGen] ✓ Log saved successfully with ID: %d", logID)
 
 	// 8. 更新Redis缓存（提升查询性能）
+	logger.Infof("[PrizeExplosionGen] Updating Redis cache for company %d", config.CompanyId)
 	if err := l.updateRedisCache(ctx, config.CompanyId, saveResp.LogData); err != nil {
-		logger.Errorf("[PrizeExplosionGen] Failed to update redis cache: %v", err)
+		logger.Errorf("[PrizeExplosionGen] ⚠ Failed to update redis cache: %v (non-critical)", err)
 		// 不影响主流程
+	} else {
+		logger.Infof("[PrizeExplosionGen] ✓ Redis cache updated")
 	}
 
 	// 9. 发送Kafka消息（用于WebSocket推送）
+	logger.Infof("[PrizeExplosionGen] Sending Kafka message for log %d", logID)
 	if err := l.sendKafkaMessage(ctx, config.CompanyId, logID, saveResp.LogData); err != nil {
-		logger.Errorf("[PrizeExplosionGen] Failed to send kafka message: %v", err)
+		logger.Errorf("[PrizeExplosionGen] ⚠ Failed to send kafka message: %v (non-critical)", err)
 		// 不影响主流程
+	} else {
+		logger.Infof("[PrizeExplosionGen] ✓ Kafka message sent")
 	}
 
-	logger.Infof("[PrizeExplosionGen] ✓ Generated log %d for company %d: %.2f %s @ %s",
+	logger.Infof("[PrizeExplosionGen] ✓✓✓ Successfully generated log %d for company %d: %.2f %s @ %s ✓✓✓",
 		logID, config.CompanyId, prizeAmount, randomCurrency, productName)
 
 	return nil
