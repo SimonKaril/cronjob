@@ -60,15 +60,14 @@ func (l *PrizeExplosionLogic) PrizeExplosionGenerationActivity(ctx context.Conte
 
 	startTime := time.Now()
 
-	// 1. 查询所有启用的爆奖配置（CompanyId=0表示查询所有公司）
-	isEnabled := int32(1) // 只查询已启用的配置
+	// 1. 查询所有爆奖配置（CompanyId=0表示查询所有公司）
+	// 注意：IsEnabled字段已废弃，不再过滤，由后续代码根据H5AppEnabled/PcEnabled判断是否启用
 	configListResp, err := l.svcCtx.RpcCli.GamesRpcClient().GetPrizeExplosionConfigList(ctx, &games.GetPrizeExplosionConfigListRequest{
 		Pagination: &games.Pagination{
 			Page:     1,
 			PageSize: 1000,
 		},
-		CompanyId: 0,          // 0 = 查询所有公司
-		IsEnabled: &isEnabled, // 只查询已启用的配置
+		CompanyId: 0, // 0 = 查询所有公司
 	})
 
 	if err != nil {
@@ -87,7 +86,7 @@ func (l *PrizeExplosionLogic) PrizeExplosionGenerationActivity(ctx context.Conte
 		return nil
 	}
 
-	// 筛选出至少有一个端启用的配置（RPC已过滤 is_enabled=1）
+	// 筛选出至少有一个端启用的配置（H5/APP 或 PC）
 	enabledConfigs := make([]*games.PrizeExplosionConfigData, 0)
 	for _, config := range configListResp.List {
 		if config == nil {
