@@ -5,7 +5,6 @@ import (
 	"errors"
 	"io"
 
-	"git.168tzi.com/cash/common/protocol/reports"
 	"git.168tzi.com/cash/common/protocol/users"
 	"git.168tzi.com/cash/common/svcErr"
 	"github.com/zeromicro/go-zero/core/logx"
@@ -87,21 +86,21 @@ func (l *UserEventLogic) GetDescendantIdsActivity(ctx context.Context, userId in
 	return resp.DescendantIds, nil
 }
 
-func (l *UserEventLogic) GetRealtimeOnlineUserCountActivity(ctx context.Context, companyId, agentId int64) ([]*reports.RealtimeOnlineUserCountInfo, error) {
-	logx.WithContext(l.ctx).Infof("GetRealtimeOnlineUserCount start for companyId(%d), agentId(%d)", companyId, agentId)
-	defer logx.WithContext(l.ctx).Infof("GetRealtimeOnlineUserCount end for companyId(%d), agentId(%d)", companyId, agentId)
+func (l *UserEventLogic) GetSubAccountIdsActivity(ctx context.Context, userId int64) ([]int64, error) {
+	logx.WithContext(l.ctx).Infof("GetSubAccountIds start for userId(%d)", userId)
+	defer logx.WithContext(l.ctx).Infof("GetSubAccountIds end for userId(%d)", userId)
 
-	resp, err := l.svcCtx.RpcCli.ReportRpcClient().GetRealtimeOnlineUserCount(ctx, &reports.GetRealtimeOnlineUserCountRequest{CompanyId: companyId, AgentId: agentId})
+	resp, err := l.svcCtx.RpcCli.UserRpcClient().GetDirectlySubAccountIds(ctx, &users.GetDirectlySubAccountIdsRequest{UserId: userId})
 	if err != nil {
-		logx.WithContext(l.ctx).Errorf("GetRealtimeOnlineUserCount failed: %v", err)
+		logx.WithContext(l.ctx).Errorf("GetSubAccountIds failed: %v", err)
 		return nil, err
 	}
 	if resp.BaseResp.Code != svcErr.Success {
-		logx.WithContext(l.ctx).Errorf("GetRealtimeOnlineUserCount failed: %v", resp.BaseResp.Message)
+		logx.WithContext(l.ctx).Errorf("GetSubAccountIds failed: %v", resp.BaseResp.Message)
 		return nil, errors.New(resp.BaseResp.Message)
 	}
 
-	return resp.List, nil
+	return resp.SubAccountIds, nil
 }
 
 func (l *UserEventLogic) PublishDataToMqActivity(bytes []byte) error {

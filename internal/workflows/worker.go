@@ -247,7 +247,7 @@ func NewWorkers(ctx *svc.ServiceContext) {
 	userEventWorker.RegisterWorkflow(userEventLogic.BroadcastUserOnlineCountSingleCompany)
 	userEventWorker.RegisterActivity(userEventLogic.ListCompaniesActivity)
 	userEventWorker.RegisterActivity(userEventLogic.GetUserOnlineUserActivity)
-	userEventWorker.RegisterActivity(userEventLogic.GetRealtimeOnlineUserCountActivity)
+	userEventWorker.RegisterActivity(userEventLogic.GetSubAccountIdsActivity)
 	userEventWorker.RegisterActivity(userEventLogic.GetMemberCountActivity)
 	userEventWorker.RegisterActivity(userEventLogic.GetDescendantIdsActivity)
 	userEventWorker.RegisterActivity(userEventLogic.PublishDataToMqActivity)
