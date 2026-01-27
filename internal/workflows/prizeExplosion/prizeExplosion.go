@@ -914,11 +914,15 @@ func (l *PrizeExplosionLogic) StartPrizeExplosionGenerationTask() error {
 	// 先尝试获取已存在的 schedule（GetHandle 只返回 handle，不返回 error）
 	handle := l.svcCtx.TemporalCli.ScheduleClient().GetHandle(l.ctx, scheduleID)
 
-	// 尝试更新已存在的 schedule
+	// 尝试更新已存在的 schedule（使用 Interval 支持秒级调度）
 	updateOptions := client.ScheduleUpdateOptions{
 		DoUpdate: func(input client.ScheduleUpdateInput) (*client.ScheduleUpdate, error) {
 			input.Description.Schedule.Spec = &client.ScheduleSpec{
-				CronExpressions: []string{l.svcCtx.Config.CronjobInterval.PrizeExplosionGenerationInterval},
+				Intervals: []client.ScheduleIntervalSpec{
+					{
+						Every: 3 * time.Second, // 每3秒执行一次
+					},
+				},
 			}
 			return &client.ScheduleUpdate{
 				Schedule: &input.Description.Schedule,
@@ -929,17 +933,22 @@ func (l *PrizeExplosionLogic) StartPrizeExplosionGenerationTask() error {
 	err := handle.Update(l.ctx, updateOptions)
 	if err == nil {
 		// 更新成功，说明 schedule 已存在
-		logx.Infof("PrizeExplosionGenerationTask schedule already exists, updated successfully with cron: %s", l.svcCtx.Config.CronjobInterval.PrizeExplosionGenerationInterval)
+		logx.Infof("PrizeExplosionGenerationTask schedule already exists, updated successfully with interval: 3 seconds")
 		return nil
 	}
 
 	// 更新失败，说明 schedule 不存在，创建新的
 	logx.Infof("Schedule does not exist, creating new one...")
 
+	// 使用 Interval 支持秒级调度（每3秒）
 	options := client.ScheduleOptions{
 		ID: scheduleID,
 		Spec: client.ScheduleSpec{
-			CronExpressions: []string{l.svcCtx.Config.CronjobInterval.PrizeExplosionGenerationInterval},
+			Intervals: []client.ScheduleIntervalSpec{
+				{
+					Every: 3 * time.Second, // 每3秒执行一次
+				},
+			},
 		},
 		Action: &client.ScheduleWorkflowAction{
 			TaskQueue:                PrizeExplosionGenerationWorkflowQueue,
@@ -963,7 +972,7 @@ func (l *PrizeExplosionLogic) StartPrizeExplosionGenerationTask() error {
 				return updateErr
 			}
 
-			logx.Infof("PrizeExplosionGenerationTask schedule updated (after create conflict) with cron: %s", l.svcCtx.Config.CronjobInterval.PrizeExplosionGenerationInterval)
+			logx.Infof("PrizeExplosionGenerationTask schedule updated (after create conflict) with interval: 3 seconds")
 			return nil
 		}
 
@@ -1056,7 +1065,7 @@ func StartPrizeExplosionTasks(ctx *svc.ServiceContext) {
 	if err := logic.StartPrizeExplosionGenerationTask(); err != nil {
 		logx.Errorf("Failed to start PrizeExplosionGenerationTask: %v", err)
 	} else {
-		logx.Infof("PrizeExplosionGenerationTask started with schedule: %s", ctx.Config.CronjobInterval.PrizeExplosionGenerationInterval)
+		logx.Infof("PrizeExplosionGenerationTask started with interval: 3 seconds")
 	}
 
 	// 启动爆奖清理任务
