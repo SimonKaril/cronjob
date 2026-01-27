@@ -218,12 +218,8 @@ func (l *PrizeExplosionLogic) PrizeExplosionGenerationActivity(ctx context.Conte
 
 			logger.Infof("[PrizeExplosionGen] ✓ Successfully generated log for company %d", config.CompanyId)
 
-			// 2.4 更新Redis中的上次生成时间
-			if err := l.updateLastGenerationTime(ctx, config.CompanyId); err != nil {
-				logger.Errorf("[PrizeExplosionGen] ⚠ Failed to update last generation time for company %d: %v", config.CompanyId, err)
-			} else {
-				logger.Infof("[PrizeExplosionGen] ✓ Updated last generation time for company %d", config.CompanyId)
-			}
+			// 2.4 更新Redis中的上次生成时间（注意：已经在 generateSingleLog 内部更新，这里保留作为兜底）
+			// updateLastGenerationTime 已经在 generateSingleLog 函数内部调用
 
 			generatedCount++
 		}()
@@ -274,19 +270,38 @@ func (l *PrizeExplosionLogic) shouldGenerateNow(ctx context.Context, config *gam
 		return true, nil
 	}
 
+	// 获取上次使用的间隔时间
+	lastIntervalKey := fmt.Sprintf("explosion:last_interval:%d", config.CompanyId)
+	lastIntervalStr, _ := l.svcCtx.Redis.Get(lastIntervalKey)
+	
+	var requiredInterval int64
+	if lastIntervalStr != "" {
+		if _, err := fmt.Sscanf(lastIntervalStr, "%d", &requiredInterval); err != nil {
+			// 解析失败，使用配置的最小间隔
+			requiredInterval = int64(config.GenerationIntervalMin)
+			logger.Infof("[PrizeExplosionGen] Failed to parse last interval, using min: %ds", requiredInterval)
+		} else {
+			logger.Infof("[PrizeExplosionGen] Using last saved interval: %ds", requiredInterval)
+		}
+	} else {
+		// 没有保存的间隔，使用配置的最小间隔
+		requiredInterval = int64(config.GenerationIntervalMin)
+		logger.Infof("[PrizeExplosionGen] No last interval found, using min: %ds", requiredInterval)
+	}
+
 	// 计算时间差
 	now := time.Now().Unix()
 	timeDiff := now - lastGenTime
 
-	// 判断是否达到最小生成间隔
-	shouldGenerate := timeDiff >= int64(config.GenerationIntervalMin)
+	// 判断是否达到上次设定的生成间隔
+	shouldGenerate := timeDiff >= requiredInterval
 
 	if shouldGenerate {
-		logger.Infof("[PrizeExplosionGen] Time check passed for company %d: timeDiff=%ds >= intervalMin=%ds (lastGenTime=%d, now=%d)",
-			config.CompanyId, timeDiff, config.GenerationIntervalMin, lastGenTime, now)
+		logger.Infof("[PrizeExplosionGen] ✓ Time check passed for company %d: timeDiff=%ds >= requiredInterval=%ds (lastGenTime=%d, now=%d)",
+			config.CompanyId, timeDiff, requiredInterval, lastGenTime, now)
 	} else {
-		logger.Infof("[PrizeExplosionGen] Time check failed for company %d: timeDiff=%ds < intervalMin=%ds (need to wait %ds more)",
-			config.CompanyId, timeDiff, config.GenerationIntervalMin, int64(config.GenerationIntervalMin)-timeDiff)
+		logger.Infof("[PrizeExplosionGen] ⊘ Time check failed for company %d: timeDiff=%ds < requiredInterval=%ds (need to wait %ds more)",
+			config.CompanyId, timeDiff, requiredInterval, requiredInterval-timeDiff)
 	}
 
 	return shouldGenerate, nil
@@ -334,29 +349,40 @@ end
 	return nil
 }
 
-// updateLastGenerationTime 更新上次生成时间到Redis
-func (l *PrizeExplosionLogic) updateLastGenerationTime(ctx context.Context, companyID int64) error {
+// updateLastGenerationTime 更新上次生成时间和间隔到Redis
+func (l *PrizeExplosionLogic) updateLastGenerationTime(ctx context.Context, companyID int64, intervalSeconds int32) error {
 	logger := logx.WithContext(ctx)
-	
+
 	// 检查 Redis 客户端
 	if l.svcCtx == nil || l.svcCtx.Redis == nil {
 		return fmt.Errorf("redis client is nil")
 	}
 
-	key := fmt.Sprintf("explosion:last_gen_time:%d", companyID)
 	nowUnix := time.Now().Unix()
-	value := fmt.Sprintf("%d", nowUnix)
+	
+	// 保存上次生成时间
+	timeKey := fmt.Sprintf("explosion:last_gen_time:%d", companyID)
+	timeValue := fmt.Sprintf("%d", nowUnix)
+	
+	// 保存上次使用的间隔（用于下次判断）
+	intervalKey := fmt.Sprintf("explosion:last_interval:%d", companyID)
+	intervalValue := fmt.Sprintf("%d", intervalSeconds)
 
-	logger.Infof("[PrizeExplosionGen] updateLastGenerationTime: setting Redis key=%s, value=%s (timestamp: %d)", key, value, nowUnix)
+	logger.Infof("[PrizeExplosionGen] updateLastGenerationTime: setting Redis keys for company %d: time=%d, interval=%ds", companyID, nowUnix, intervalSeconds)
 
-	// 设置永不过期（过期时间为0）
-	err := l.svcCtx.Redis.Set(key, value)
-	if err != nil {
-		logger.Errorf("[PrizeExplosionGen] updateLastGenerationTime: Redis.Set failed: %v", err)
+	// 设置生成时间（永不过期）
+	if err := l.svcCtx.Redis.Set(timeKey, timeValue); err != nil {
+		logger.Errorf("[PrizeExplosionGen] updateLastGenerationTime: Failed to set time key: %v", err)
 		return fmt.Errorf("failed to update last generation time: %v", err)
 	}
+	
+	// 设置间隔时间（永不过期）
+	if err := l.svcCtx.Redis.Set(intervalKey, intervalValue); err != nil {
+		logger.Errorf("[PrizeExplosionGen] updateLastGenerationTime: Failed to set interval key: %v", err)
+		return fmt.Errorf("failed to update last interval: %v", err)
+	}
 
-	logger.Infof("[PrizeExplosionGen] updateLastGenerationTime: Redis.Set succeeded for company %d", companyID)
+	logger.Infof("[PrizeExplosionGen] updateLastGenerationTime: Redis.Set succeeded for company %d (time=%d, interval=%ds)", companyID, nowUnix, intervalSeconds)
 	return nil
 }
 
@@ -420,14 +446,14 @@ func (l *PrizeExplosionLogic) generateSingleLog(ctx context.Context, config *gam
 		logger.Errorf("[PrizeExplosionGen] No currency types configured for company %d", config.CompanyId)
 		return fmt.Errorf("no currency types configured for company %d", config.CompanyId)
 	}
-	
+
 	// 从 Redis 获取上次使用的币种
 	lastCurrencyKey := fmt.Sprintf("explosion:last_currency:%d", config.CompanyId)
 	var lastCurrency string
 	if l.svcCtx != nil && l.svcCtx.Redis != nil {
 		lastCurrency, _ = l.svcCtx.Redis.Get(lastCurrencyKey)
 	}
-	
+
 	var randomCurrency string
 	if len(config.CurrencyTypes) > 1 && lastCurrency != "" {
 		// 如果有多个币种且知道上次的币种，尽量选择不同的
@@ -442,7 +468,7 @@ func (l *PrizeExplosionLogic) generateSingleLog(ctx context.Context, config *gam
 		// 只有一个币种或第一次，随机选择
 		randomCurrency = config.CurrencyTypes[rand.Intn(len(config.CurrencyTypes))]
 	}
-	
+
 	logger.Infof("[PrizeExplosionGen] Selected currency: %s (from %d options, last: %s)", randomCurrency, len(config.CurrencyTypes), lastCurrency)
 
 	// 2. 随机选择游戏（避免与上次重复）
@@ -581,7 +607,7 @@ func (l *PrizeExplosionLogic) generateSingleLog(ctx context.Context, config *gam
 		} else {
 			logger.Infof("[PrizeExplosionGen] ✓ Saved last game to Redis: %s=%s", lastGameKey, lastGameValue)
 		}
-		
+
 		// 保存币种
 		lastCurrencyKey := fmt.Sprintf("explosion:last_currency:%d", config.CompanyId)
 		if err := l.svcCtx.Redis.Setex(lastCurrencyKey, randomCurrency, 3600); err != nil {
@@ -591,14 +617,19 @@ func (l *PrizeExplosionLogic) generateSingleLog(ctx context.Context, config *gam
 		}
 	}
 
-	// 计算下次生成时间
-	nextGenTime := time.Now().Unix() + int64(config.GenerationIntervalMin)
+	// 11. 更新上次生成时间和本次使用的间隔到 Redis
+	if err := l.updateLastGenerationTime(ctx, config.CompanyId, generationInterval); err != nil {
+		logger.Errorf("[PrizeExplosionGen] ⚠ Failed to update last generation time: %v (non-critical)", err)
+	}
+
+	// 计算下次生成时间（使用本次随机的间隔）
+	nextGenTime := time.Now().Unix() + int64(generationInterval)
 	nextGenTimeStr := time.Unix(nextGenTime, 0).Format("2006-01-02 15:04:05")
-	
+
 	logger.Infof("[PrizeExplosionGen] ✓✓✓ Successfully generated log %d for company %d: %.2f %s @ %s/%s ✓✓✓",
 		logID, config.CompanyId, prizeAmount, randomCurrency, selectedGame.CategoryKey, selectedGame.GameTypeKey)
-	logger.Infof("[PrizeExplosionGen] 📅 Next generation for company %d will be allowed after: %s (interval: %ds)",
-		config.CompanyId, nextGenTimeStr, config.GenerationIntervalMin)
+	logger.Infof("[PrizeExplosionGen] 📅 Next generation for company %d will be allowed after: %s (THIS interval: %ds)",
+		config.CompanyId, nextGenTimeStr, generationInterval)
 
 	return nil
 }
@@ -615,7 +646,7 @@ func (l *PrizeExplosionLogic) selectRandomGame(ctx context.Context, config *game
 	// 从 Redis 获取上次选择的游戏（避免数据库查询延迟）
 	lastGameKey := fmt.Sprintf("explosion:last_game:%d", config.CompanyId)
 	var lastGameTypeKey string
-	
+
 	if l.svcCtx != nil && l.svcCtx.Redis != nil {
 		lastGameTypeKey, _ = l.svcCtx.Redis.Get(lastGameKey)
 		logger.Infof("[PrizeExplosionGen] Last game from Redis (key=%s): %s", lastGameKey, lastGameTypeKey)
@@ -648,7 +679,7 @@ func (l *PrizeExplosionLogic) selectRandomGame(ctx context.Context, config *game
 		lastGameKey := lastGameTypeKey // Redis 中存储的是 "category|gameType" 格式
 
 		if currentGameKey != lastGameKey {
-			logger.Infof("[PrizeExplosionGen] Selected game: %s/%s (attempt %d, different from last: %s)", 
+			logger.Infof("[PrizeExplosionGen] Selected game: %s/%s (attempt %d, different from last: %s)",
 				selectedGame.CategoryKey, selectedGame.GameTypeKey, i+1, lastGameTypeKey)
 			return selectedGame, nil
 		}
@@ -660,7 +691,7 @@ func (l *PrizeExplosionLogic) selectRandomGame(ctx context.Context, config *game
 	}
 
 	// 如果10次都重复，使用最后一次随机的
-	logger.Infof("[PrizeExplosionGen] ⚠ Could not avoid duplicate game after %d attempts, using: %s/%s", 
+	logger.Infof("[PrizeExplosionGen] ⚠ Could not avoid duplicate game after %d attempts, using: %s/%s",
 		maxAttempts, selectedGame.CategoryKey, selectedGame.GameTypeKey)
 	return selectedGame, nil
 }
