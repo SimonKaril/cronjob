@@ -932,9 +932,10 @@ func (l *PrizeExplosionLogic) PrizeExplosionCleanupActivity(ctx context.Context)
 
 	// 计算1小时前的时间点（毫秒时间戳）
 	oneHourAgo := time.Now().Add(-1 * time.Hour)
-	beforeTime := fmt.Sprintf("%d", oneHourAgo.UnixMilli())
+	beforeTimeMs := oneHourAgo.UnixMilli()
+	beforeTime := fmt.Sprintf("%d", beforeTimeMs)
 
-	logger.Infof("[PrizeExplosionCleanup] Target time: %s (ms)", beforeTime)
+	logger.Infof("[PrizeExplosionCleanup] Target time: %s (ms), which is %s", beforeTime, oneHourAgo.Format("2006-01-02 15:04:05"))
 
 	// 调用Games RPC清理日志
 	cleanResp, err := l.svcCtx.RpcCli.GamesRpcClient().CleanExplosionLogs(ctx, &games.CleanExplosionLogsRequest{
