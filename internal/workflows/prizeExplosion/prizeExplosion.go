@@ -497,11 +497,15 @@ func (l *PrizeExplosionLogic) generateSingleLog(ctx context.Context, config *gam
 		if realMaxWinResp.Account != "" {
 			maskedAccount = maskAccount(realMaxWinResp.Account)
 			logger.Infof("[PrizeExplosionGen] Real max win from Reports: %.2f, account: %s", realMaxWin, maskedAccount)
-		} else {
-			logger.Infof("[PrizeExplosionGen] Real max win from Reports: %.2f (no account)", realMaxWin)
 		}
 	} else {
 		logger.Infof("[PrizeExplosionGen] No real max win data, will use config range")
+	}
+	
+	// 如果没有真实账号，生成一个假的脱敏账号
+	if maskedAccount == "" {
+		maskedAccount = generateFakeMaskedAccount()
+		logger.Infof("[PrizeExplosionGen] Generated fake masked account: %s", maskedAccount)
 	}
 
 	// 5. 计算派奖金额
@@ -866,6 +870,22 @@ func maskAccount(account string) string {
 	
 	// 账号长度>5，显示前3后2，中间用*代替
 	return string(runes[:3]) + strings.Repeat("*", length-5) + string(runes[length-2:])
+}
+
+// generateFakeMaskedAccount 生成假的脱敏账号
+// 规则：首字符(a-z小写字母) + 5个星号 + 尾部(1个数字或小写字母)
+// 示例：a*****9, b*****x, c*****5, d*****2
+func generateFakeMaskedAccount() string {
+	// 首字符：a-z 随机小写字母
+	firstChar := string('a' + rune(rand.Intn(26)))
+	
+	// 尾部：数字(0-9)或小写字母(a-z)随机选择
+	// 36个字符：0-9(10个) + a-z(26个)
+	lastCharPool := "0123456789abcdefghijklmnopqrstuvwxyz"
+	lastChar := string(lastCharPool[rand.Intn(len(lastCharPool))])
+	
+	// 组合：首字符 + 5个星号 + 尾部字符
+	return firstChar + "*****" + lastChar
 }
 
 // updateRedisCache 更新Redis缓存（最新N条数据，N由配置的display_limit决定）
