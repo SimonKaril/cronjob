@@ -62,7 +62,7 @@ func (m *MemberOnlineCountSummary) fillPageUserOnlineCount(pageUserOnlineCount m
 }
 
 func (m *MemberOnlineCountSummary) fillOnlineCount(userId int64, activePage string, pageUserOnlineCount map[int8]string, total int64) {
-	defaultCount := fmt.Sprintf("0/%d", total)
+	defaultCount := "0"
 
 	pageCode := constant.PageCodeMap[activePage]
 
@@ -148,4 +148,8 @@ func getOnlineInfoToSend(receivers []int64, userId int64, memberOnlineCountSumma
 	}
 	bytes, _ = json.Marshal(msg)
 	return bytes
+}
+
+func int64ToStr(value int64) string {
+	return fmt.Sprintf("%d", value)
 }
