@@ -247,35 +247,35 @@ func (l *UserEventLogic) calculateMemberOnlineCountSummary(ctx context.Context, 
 			agentId = onlineUserInfoMap[agentId].MasterId
 		}
 
-		totalOnlineCount[agentUserId] = fmt.Sprintf("%d/%d", agtUserMemberCountMap[agentId], memberCountMap[agentId])
-		PCOnlineCount[agentUserId] = fmt.Sprintf("%d/%d", plfAgtUserCountMap[agentId][int8(users.Platform_Web)], memberCountMap[agentId])
-		AndriodOnlineCount[agentUserId] = fmt.Sprintf("%d/%d", plfAgtUserCountMap[agentId][int8(users.Platform_Android)], memberCountMap[agentId])
-		IOSOnlineCount[agentUserId] = fmt.Sprintf("%d/%d", plfAgtUserCountMap[agentId][int8(users.Platform_IOS)], memberCountMap[agentId])
-		H5OnlineCount[agentUserId] = fmt.Sprintf("%d/%d", plfAgtUserCountMap[agentId][int8(users.Platform_H5)], memberCountMap[agentId])
-		directlyMemberOnlineCount[agentUserId] = fmt.Sprintf("%d", agtUserMemberCountMap[agentId])
-		descendantMemberOnlineCount[agentUserId] = fmt.Sprintf("%d", l.calculateLowerOnlineCount(agentId, agtUserMemberCountMap, descendantIdMap[agentId]))
+		totalOnlineCount[agentUserId] = int64ToStr(agtUserMemberCountMap[agentId])
+		PCOnlineCount[agentUserId] = int64ToStr(plfAgtUserCountMap[agentId][int8(users.Platform_Web)])
+		AndriodOnlineCount[agentUserId] = int64ToStr(plfAgtUserCountMap[agentId][int8(users.Platform_Android)])
+		IOSOnlineCount[agentUserId] = int64ToStr(plfAgtUserCountMap[agentId][int8(users.Platform_IOS)])
+		H5OnlineCount[agentUserId] = int64ToStr(plfAgtUserCountMap[agentId][int8(users.Platform_H5)])
+		directlyMemberOnlineCount[agentUserId] = int64ToStr(agtUserMemberCountMap[agentId])
+		descendantMemberOnlineCount[agentUserId] = int64ToStr(l.calculateLowerOnlineCount(agentId, agtUserMemberCountMap, descendantIdMap[agentId]))
 
 		if _, ok := pageUserOnlineCount[agentUserId]; !ok {
 			pageUserOnlineCount[agentUserId] = make(map[int8]string, 0)
 		}
 		for pageCode, count := range pageAgtMemberCountMap[agentId] {
-			pageUserOnlineCount[agentUserId][int8(pageCode)] = fmt.Sprintf("%d/%d", count, memberCountMap[agentId])
+			pageUserOnlineCount[agentUserId][int8(pageCode)] = int64ToStr(count)
 		}
 	}
 
 	for companyUserId, _ := range cmpUserMemberCountMap {
-		totalOnlineCount[companyUserId] = fmt.Sprintf("%d/%d", cmpUserMemberCountMap[companyId], memberCountMap[companyId])
-		PCOnlineCount[companyUserId] = fmt.Sprintf("%d/%d", plfCmpUserCountMap[companyId][int8(users.Platform_Web)], memberCountMap[companyId])
-		AndriodOnlineCount[companyUserId] = fmt.Sprintf("%d/%d", plfCmpUserCountMap[companyId][int8(users.Platform_Android)], memberCountMap[companyId])
-		IOSOnlineCount[companyUserId] = fmt.Sprintf("%d/%d", plfCmpUserCountMap[companyId][int8(users.Platform_IOS)], memberCountMap[companyId])
-		H5OnlineCount[companyUserId] = fmt.Sprintf("%d/%d", plfCmpUserCountMap[companyId][int8(users.Platform_H5)], memberCountMap[companyId])
-		directlyMemberOnlineCount[companyUserId] = fmt.Sprintf("%d", agtUserMemberCountMap[companyId])
-		descendantMemberOnlineCount[companyUserId] = fmt.Sprintf("%d", l.calculateLowerOnlineCount(companyId, agtUserMemberCountMap, descendantIdMap[companyId]))
+		totalOnlineCount[companyUserId] = int64ToStr(cmpUserMemberCountMap[companyId])
+		PCOnlineCount[companyUserId] = int64ToStr(plfCmpUserCountMap[companyId][int8(users.Platform_Web)])
+		AndriodOnlineCount[companyUserId] = int64ToStr(plfCmpUserCountMap[companyId][int8(users.Platform_Android)])
+		IOSOnlineCount[companyUserId] = int64ToStr(plfCmpUserCountMap[companyId][int8(users.Platform_IOS)])
+		H5OnlineCount[companyUserId] = int64ToStr(plfCmpUserCountMap[companyId][int8(users.Platform_H5)])
+		directlyMemberOnlineCount[companyUserId] = int64ToStr(agtUserMemberCountMap[companyId])
+		descendantMemberOnlineCount[companyUserId] = int64ToStr(l.calculateLowerOnlineCount(companyId, agtUserMemberCountMap, descendantIdMap[companyId]))
 		if _, ok := pageUserOnlineCount[companyUserId]; !ok {
 			pageUserOnlineCount[companyUserId] = make(map[int8]string, 0)
 		}
 		for pageCode, count := range pageCmpMemberCountMap[companyId] {
-			pageUserOnlineCount[companyUserId][int8(pageCode)] = fmt.Sprintf("%d/%d", count, memberCountMap[companyId])
+			pageUserOnlineCount[companyUserId][int8(pageCode)] = int64ToStr(count)
 		}
 	}
 
