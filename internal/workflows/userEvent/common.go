@@ -2,6 +2,7 @@ package userEvent
 
 import (
 	"encoding/json"
+	"fmt"
 	"time"
 
 	"git.168tzi.com/cash/common/constant"
@@ -26,15 +27,18 @@ type MemberOnlineCountSummary struct {
 	AppDownloadOnlineCount         map[int64]string
 }
 
-func (l *UserEventLogic) calculateLowerOnlineCount(agtUserMemberCountMap map[int64]int64, descendantIds []int64) int64 {
+func (l *UserEventLogic) calculateLowerOnlineCount(userId int64, agtUserMemberCountMap map[int64]int64, descendantIds []int64) int64 {
 	descendantCount := int64(0)
 	for _, descendantId := range descendantIds {
+		if descendantId == userId {
+			continue
+		}
 		descendantCount += agtUserMemberCountMap[descendantId]
 	}
 	return descendantCount
 }
 
-func (m *MemberOnlineCountSummary) fillPageUserOnlineCount(pageUserOnlineCount map[int64]map[int8]string) {
+func (m *MemberOnlineCountSummary) fillPageUserOnlineCount(pageUserOnlineCount map[int64]map[int8]string, agtUserMemberCountMap map[int64]int64) {
 	if m.GameLobbyOnlineCount == nil {
 		m.GameLobbyOnlineCount = make(map[int64]string, 0)
 	}
@@ -49,19 +53,17 @@ func (m *MemberOnlineCountSummary) fillPageUserOnlineCount(pageUserOnlineCount m
 	}
 
 	for userId, pageUserOnlineCount := range pageUserOnlineCount {
-		m.fillOnlineCount(userId, constant.PageGameLobby, pageUserOnlineCount)
-		m.fillOnlineCount(userId, constant.PagePromotion, pageUserOnlineCount)
-		m.fillOnlineCount(userId, constant.PageAgencyCollaboration, pageUserOnlineCount)
-		m.fillOnlineCount(userId, constant.PageDownload, pageUserOnlineCount)
+		m.fillOnlineCount(userId, constant.PageGameLobby, pageUserOnlineCount, agtUserMemberCountMap[userId])
+		m.fillOnlineCount(userId, constant.PagePromotion, pageUserOnlineCount, agtUserMemberCountMap[userId])
+		m.fillOnlineCount(userId, constant.PageAgencyCollaboration, pageUserOnlineCount, agtUserMemberCountMap[userId])
+		m.fillOnlineCount(userId, constant.PageDownload, pageUserOnlineCount, agtUserMemberCountMap[userId])
 	}
 
 }
 
-func (m *MemberOnlineCountSummary) fillOnlineCount(userId int64, activePage string, pageUserOnlineCount map[int8]string) {
-	defaultCount := "0/0"
-	if m.TotalOnlineCount != nil {
-		defaultCount = m.TotalOnlineCount[userId]
-	}
+func (m *MemberOnlineCountSummary) fillOnlineCount(userId int64, activePage string, pageUserOnlineCount map[int8]string, total int64) {
+	defaultCount := fmt.Sprintf("0/%d", total)
+
 	pageCode := constant.PageCodeMap[activePage]
 
 	switch activePage {
