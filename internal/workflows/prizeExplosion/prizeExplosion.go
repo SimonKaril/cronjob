@@ -551,17 +551,25 @@ func (l *PrizeExplosionLogic) generateSingleLog(ctx context.Context, config *gam
 	logID := saveResp.LogId
 	logger.Infof("[PrizeExplosionGen] ✓ Log saved successfully with ID: %d", logID)
 
-	// 8. 发送Kafka消息（用于更新Redis缓存和WebSocket推送）
-	// Redis缓存更新和WebSocket通知由Subscriber统一处理，避免重复写入
+	// 8. 更新Redis缓存（提升查询性能）
+	logger.Infof("[PrizeExplosionGen] Updating Redis cache for company %d", config.CompanyId)
+	if err := l.updateRedisCache(ctx, config.CompanyId, int(config.DisplayLimit), saveResp.LogData); err != nil {
+		logger.Errorf("[PrizeExplosionGen] ⚠ Failed to update redis cache: %v (non-critical)", err)
+		// 不影响主流程
+	} else {
+		logger.Infof("[PrizeExplosionGen] ✓ Redis cache updated")
+	}
+
+	// 9. 发送Kafka消息（用于WebSocket推送）
 	logger.Infof("[PrizeExplosionGen] Sending Kafka message for log %d", logID)
 	if err := l.sendKafkaMessage(ctx, config.CompanyId, logID, saveResp.LogData); err != nil {
 		logger.Errorf("[PrizeExplosionGen] ⚠ Failed to send kafka message: %v (non-critical)", err)
 		// 不影响主流程
 	} else {
-		logger.Infof("[PrizeExplosionGen] ✓ Kafka message sent, will be handled by subscriber")
+		logger.Infof("[PrizeExplosionGen] ✓ Kafka message sent")
 	}
 
-	// 9. 保存本次选择的游戏和币种到 Redis，供下次避免重复使用
+	// 10. 保存本次选择的游戏和币种到 Redis，供下次避免重复使用
 	if l.svcCtx != nil && l.svcCtx.Redis != nil {
 		// 保存游戏
 		lastGameKey := fmt.Sprintf("explosion:last_game:%d", config.CompanyId)
@@ -858,6 +866,48 @@ func maskAccount(account string) string {
 	
 	// 账号长度>5，显示前3后2，中间用*代替
 	return string(runes[:3]) + strings.Repeat("*", length-5) + string(runes[length-2:])
+}
+
+// updateRedisCache 更新Redis缓存（最新N条数据，N由配置的display_limit决定）
+func (l *PrizeExplosionLogic) updateRedisCache(ctx context.Context, companyID int64, displayLimit int, logData *games.PrizeExplosionLogData) error {
+	// 检查 Redis 客户端
+	if l.svcCtx == nil || l.svcCtx.Redis == nil {
+		return fmt.Errorf("redis client is nil")
+	}
+
+	// 默认值校验
+	if displayLimit <= 0 {
+		displayLimit = 10
+	}
+
+	cacheKey := fmt.Sprintf("explosion:list:%d", companyID) // 与C端接口保持一致
+
+	// 将日志数据转换为JSON
+	logJSON, err := json.Marshal(logData)
+	if err != nil {
+		return fmt.Errorf("failed to marshal log data: %v", err)
+	}
+
+	// 添加到列表头部
+	_, err = l.svcCtx.Redis.Lpush(cacheKey, string(logJSON))
+	if err != nil {
+		return fmt.Errorf("failed to lpush: %v", err)
+	}
+
+	// 只保留最新N条（根据配置的display_limit）
+	err = l.svcCtx.Redis.Ltrim(cacheKey, 0, int64(displayLimit-1))
+	if err != nil {
+		return fmt.Errorf("failed to ltrim: %v", err)
+	}
+
+	// 设置过期时间5分钟
+	err = l.svcCtx.Redis.Expire(cacheKey, 300)
+	if err != nil {
+		return fmt.Errorf("failed to set expire: %v", err)
+	}
+
+	logx.WithContext(ctx).Infof("[PrizeExplosionGen] Redis cache updated, kept top %d records", displayLimit)
+	return nil
 }
 
 // sendKafkaMessage 发送Kafka消息（用于WebSocket推送）
