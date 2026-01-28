@@ -386,48 +386,6 @@ func (l *PrizeExplosionLogic) updateLastGenerationTime(ctx context.Context, comp
 	return nil
 }
 
-// updateRedisCache 更新Redis缓存（最新N条数据，N由配置的display_limit决定）
-func (l *PrizeExplosionLogic) updateRedisCache(ctx context.Context, companyID int64, displayLimit int, logData *games.PrizeExplosionLogData) error {
-	// 检查 Redis 客户端
-	if l.svcCtx == nil || l.svcCtx.Redis == nil {
-		return fmt.Errorf("redis client is nil")
-	}
-
-	// 默认值校验
-	if displayLimit <= 0 {
-		displayLimit = 10
-	}
-
-	cacheKey := fmt.Sprintf("explosion:list:%d", companyID) // 与C端接口保持一致
-
-	// 将日志数据转换为JSON
-	logJSON, err := json.Marshal(logData)
-	if err != nil {
-		return fmt.Errorf("failed to marshal log data: %v", err)
-	}
-
-	// 添加到列表头部
-	_, err = l.svcCtx.Redis.Lpush(cacheKey, string(logJSON))
-	if err != nil {
-		return fmt.Errorf("failed to lpush: %v", err)
-	}
-
-	// 只保留最新N条（根据配置的display_limit）
-	err = l.svcCtx.Redis.Ltrim(cacheKey, 0, int64(displayLimit-1))
-	if err != nil {
-		return fmt.Errorf("failed to ltrim: %v", err)
-	}
-
-	// 设置过期时间5分钟
-	err = l.svcCtx.Redis.Expire(cacheKey, 300)
-	if err != nil {
-		return fmt.Errorf("failed to set expire: %v", err)
-	}
-
-	logx.WithContext(ctx).Infof("[PrizeExplosionGen] Redis cache updated, kept top %d records", displayLimit)
-	return nil
-}
-
 // generateSingleLog 为单个配置生成一条爆奖日志
 func (l *PrizeExplosionLogic) generateSingleLog(ctx context.Context, config *games.PrizeExplosionConfigData) (err error) {
 	logger := logx.WithContext(ctx)
@@ -528,13 +486,20 @@ func (l *PrizeExplosionLogic) generateSingleLog(ctx context.Context, config *gam
 	logger.Infof("[PrizeExplosionGen] Querying real max win for company=%d, game=%s/%s, currency=%s",
 		config.CompanyId, selectedGame.CategoryKey, selectedGame.GameTypeKey, randomCurrency)
 	realMaxWin := 0.0
+	maskedAccount := "" // 玩家账号脱敏
 	realMaxWinResp, err := l.queryRealMaxWin(ctx, config.CompanyId, selectedGame, randomCurrency)
 	if err != nil {
 		logger.Errorf("[PrizeExplosionGen] Failed to query real max win: %v, use 0", err)
 		realMaxWin = 0.0
 	} else if realMaxWinResp != nil && realMaxWinResp.MaxWinAmount > 0 {
 		realMaxWin = realMaxWinResp.MaxWinAmount
-		logger.Infof("[PrizeExplosionGen] Real max win from Reports: %.2f", realMaxWin)
+		// 获取玩家账号并脱敏（显示前3后2，中间*）
+		if realMaxWinResp.Account != "" {
+			maskedAccount = maskAccount(realMaxWinResp.Account)
+			logger.Infof("[PrizeExplosionGen] Real max win from Reports: %.2f, account: %s", realMaxWin, maskedAccount)
+		} else {
+			logger.Infof("[PrizeExplosionGen] Real max win from Reports: %.2f (no account)", realMaxWin)
+		}
 	} else {
 		logger.Infof("[PrizeExplosionGen] No real max win data, will use config range")
 	}
@@ -562,6 +527,7 @@ func (l *PrizeExplosionLogic) generateSingleLog(ctx context.Context, config *gam
 		GameIcon:           gameIcon,
 		PrizeAmount:        prizeAmount,
 		GenerationInterval: generationInterval,
+		MaskedAccount:      maskedAccount, // 传递脱敏账号
 		Remark:             fmt.Sprintf("真实最大输赢: %.2f", realMaxWin),
 	})
 
@@ -585,25 +551,17 @@ func (l *PrizeExplosionLogic) generateSingleLog(ctx context.Context, config *gam
 	logID := saveResp.LogId
 	logger.Infof("[PrizeExplosionGen] ✓ Log saved successfully with ID: %d", logID)
 
-	// 8. 更新Redis缓存（提升查询性能）
-	logger.Infof("[PrizeExplosionGen] Updating Redis cache for company %d", config.CompanyId)
-	if err := l.updateRedisCache(ctx, config.CompanyId, int(config.DisplayLimit), saveResp.LogData); err != nil {
-		logger.Errorf("[PrizeExplosionGen] ⚠ Failed to update redis cache: %v (non-critical)", err)
-		// 不影响主流程
-	} else {
-		logger.Infof("[PrizeExplosionGen] ✓ Redis cache updated")
-	}
-
-	// 9. 发送Kafka消息（用于WebSocket推送）
+	// 8. 发送Kafka消息（用于更新Redis缓存和WebSocket推送）
+	// Redis缓存更新和WebSocket通知由Subscriber统一处理，避免重复写入
 	logger.Infof("[PrizeExplosionGen] Sending Kafka message for log %d", logID)
 	if err := l.sendKafkaMessage(ctx, config.CompanyId, logID, saveResp.LogData); err != nil {
 		logger.Errorf("[PrizeExplosionGen] ⚠ Failed to send kafka message: %v (non-critical)", err)
 		// 不影响主流程
 	} else {
-		logger.Infof("[PrizeExplosionGen] ✓ Kafka message sent")
+		logger.Infof("[PrizeExplosionGen] ✓ Kafka message sent, will be handled by subscriber")
 	}
 
-	// 10. 保存本次选择的游戏和币种到 Redis，供下次避免重复使用
+	// 9. 保存本次选择的游戏和币种到 Redis，供下次避免重复使用
 	if l.svcCtx != nil && l.svcCtx.Redis != nil {
 		// 保存游戏
 		lastGameKey := fmt.Sprintf("explosion:last_game:%d", config.CompanyId)
@@ -879,6 +837,29 @@ func roundFloat(val float64, precision int) float64 {
 	return float64(int(val*ratio+0.5)) / ratio
 }
 
+// maskAccount 账号脱敏处理（显示前3后2，中间用*代替）
+func maskAccount(account string) string {
+	if account == "" {
+		return ""
+	}
+	
+	// 将字符串转为rune数组以正确处理中文等多字节字符
+	runes := []rune(account)
+	length := len(runes)
+	
+	// 如果账号长度<=5，至少保留前后各1个字符
+	if length <= 5 {
+		if length <= 2 {
+			return account // 太短，不脱敏
+		}
+		// 显示第一个和最后一个，中间用*代替
+		return string(runes[0]) + strings.Repeat("*", length-2) + string(runes[length-1])
+	}
+	
+	// 账号长度>5，显示前3后2，中间用*代替
+	return string(runes[:3]) + strings.Repeat("*", length-5) + string(runes[length-2:])
+}
+
 // sendKafkaMessage 发送Kafka消息（用于WebSocket推送）
 func (l *PrizeExplosionLogic) sendKafkaMessage(ctx context.Context, companyID, logID int64, logData *games.PrizeExplosionLogData) error {
 	logger := logx.WithContext(ctx)
@@ -896,15 +877,16 @@ func (l *PrizeExplosionLogic) sendKafkaMessage(ctx context.Context, companyID, l
 		"company_id": companyID,
 		"log_id":     logID,
 		"data": map[string]interface{}{
-			"id":            logData.Id,
-			"currency":      logData.Currency,
-			"game_category": logData.GameCategory,
-			"category_key":  logData.CategoryKey,
-			"game_type_key": logData.GameTypeKey,
-			"product_name":  logData.ProductName,
-			"game_icon":     logData.GameIcon,
-			"prize_amount":  logData.PrizeAmount,
-			"created_at":    logData.CreatedAt,
+			"id":             logData.Id,
+			"currency":       logData.Currency,
+			"game_category":  logData.GameCategory,
+			"category_key":   logData.CategoryKey,
+			"game_type_key":  logData.GameTypeKey,
+			"product_name":   logData.ProductName,
+			"game_icon":      logData.GameIcon,
+			"prize_amount":   logData.PrizeAmount,
+			"masked_account": logData.MaskedAccount, // 添加脱敏账号
+			"created_at":     logData.CreatedAt,
 		},
 	}
 
