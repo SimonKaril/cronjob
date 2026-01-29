@@ -85,42 +85,33 @@ func (l *UserEventLogic) BroadcastUserOnlineCountSingleCompany(ctx workflow.Cont
 
 	// 2 根据公司id或者查询下面的会员数量和代理ids列表
 	var (
-		companyAndAgentUserIds = []int64{companyId}
-		onlineAgentUserIds     = make([]int64, 0, len(onlineUserInfoList))
+		onlineCmpAndAgtRcvUserIdsMap = make(map[int64][]int64, len(onlineUserInfoList))
+		onlineAgentMasterUserIds     = make([]int64, 0, len(onlineUserInfoList))
 	)
 
 	for userId, onlineUserInfo := range onlineUserInfoList {
 		if onlineUserInfo.MasterId > 0 {
 			userId = onlineUserInfo.MasterId
 		}
-
 		switch onlineUserInfo.UserType {
 		case int32(users.UserType_UserTypeAgent):
-			onlineAgentUserIds = append(onlineAgentUserIds, userId)
+			onlineCmpAndAgtRcvUserIdsMap[userId] = append(onlineCmpAndAgtRcvUserIdsMap[userId], onlineUserInfo.UserId)
+			onlineAgentMasterUserIds = append(onlineAgentMasterUserIds, userId)
 		case int32(users.UserType_UserTypeCompany):
-			companyAndAgentUserIds = append(companyAndAgentUserIds, userId)
+			onlineCmpAndAgtRcvUserIdsMap[userId] = append(onlineCmpAndAgtRcvUserIdsMap[userId], onlineUserInfo.UserId)
 		case int32(users.UserType_UserTypeMember):
-			onlineAgentUserIds = append(onlineAgentUserIds, onlineUserInfo.AgentId)
-			companyAndAgentUserIds = append(companyAndAgentUserIds, onlineUserInfo.AgentId)
+			onlineAgentMasterUserIds = append(onlineAgentMasterUserIds, onlineUserInfo.AgentId)
+
 		default:
 			continue
 		}
 	}
-	onlineAgentUserIds = lo.Uniq(onlineAgentUserIds)
-	companyAndAgentUserIds = append(companyAndAgentUserIds, onlineAgentUserIds...)
-	companyAndAgentUserIds = lo.Uniq(companyAndAgentUserIds)
-
-	var memberCountMap map[int64]int64
-	err = workflow.ExecuteActivity(ctx, l.GetMemberCountActivity, companyAndAgentUserIds).Get(ctx, &memberCountMap)
-	if err != nil {
-		logger.Error("ExecuteActivity GetMemberCount error(%+v)", err)
-		return err
-	}
-	logger.Info("BroadcastUserOnlineCountSingleCompany memberCountMap", "memberCountMap", memberCountMap, "userIds", companyAndAgentUserIds)
+	onlineAgentMasterUserIds = append(onlineAgentMasterUserIds, companyId)
+	onlineAgentMasterUserIds = lo.Uniq(onlineAgentMasterUserIds)
 
 	// 3 根据代理id查询下面代理Ids列表
 	descendantIdMap := make(map[int64][]int64, 0)
-	for _, agentId := range onlineAgentUserIds {
+	for _, agentId := range onlineAgentMasterUserIds {
 		if agentId == 0 {
 			continue
 		}
@@ -135,7 +126,7 @@ func (l *UserEventLogic) BroadcastUserOnlineCountSingleCompany(ctx workflow.Cont
 	}
 
 	// 4 计算公司和代理下面会员在线人数
-	onlineCountSummary, err := l.calculateMemberOnlineCountSummary(l.ctx, companyId, onlineUserInfoList, memberCountMap, descendantIdMap)
+	onlineCountSummary, err := l.calculateMemberOnlineCountSummary(l.ctx, companyId, onlineUserInfoList, descendantIdMap)
 	if err != nil {
 		logger.Error("calculateMemberOnlineCount error(%+v)", err)
 		return err
@@ -143,20 +134,8 @@ func (l *UserEventLogic) BroadcastUserOnlineCountSingleCompany(ctx workflow.Cont
 	logger.Info("BroadcastUserOnlineCountSingleCompany onlineCountSummary", "onlineCountSummary", onlineCountSummary)
 
 	// 5 广播在线人数
-	for _, userId := range companyAndAgentUserIds {
-		receiverUserIds := []int64{userId}
-		var subAccountIds []int64
-		err := workflow.ExecuteActivity(ctx, l.GetSubAccountIdsActivity, userId).Get(ctx, &subAccountIds)
-		if err != nil {
-			logger.Error("ExecuteActivity GetSubAccountIdsActivity error(%+v)", err)
-			return err
-		}
-		receiverUserIds = append(receiverUserIds, subAccountIds...)
-		if len(receiverUserIds) == 0 {
-			continue
-		}
-
-		bytes := getOnlineInfoToSend(receiverUserIds, userId, onlineCountSummary)
+	for userId, rcvUserIds := range onlineCmpAndAgtRcvUserIdsMap {
+		bytes := getOnlineInfoToSend(rcvUserIds, userId, onlineCountSummary)
 		if bytes == nil {
 			continue
 		}
@@ -170,7 +149,7 @@ func (l *UserEventLogic) BroadcastUserOnlineCountSingleCompany(ctx workflow.Cont
 	return nil
 }
 
-func (l *UserEventLogic) calculateMemberOnlineCountSummary(ctx context.Context, companyId int64, onlineUserInfoMap map[int64]*users.OnlineUserInfo, memberCountMap map[int64]int64, descendantIdMap map[int64][]int64) (*MemberOnlineCountSummary, error) {
+func (l *UserEventLogic) calculateMemberOnlineCountSummary(ctx context.Context, companyId int64, onlineUserInfoMap map[int64]*users.OnlineUserInfo, descendantIdMap map[int64][]int64) (*MemberOnlineCountSummary, error) {
 	size := len(onlineUserInfoMap)
 	if size == 0 {
 		return nil, nil
@@ -246,19 +225,19 @@ func (l *UserEventLogic) calculateMemberOnlineCountSummary(ctx context.Context, 
 			agentId = onlineUserInfoMap[agentId].MasterId
 		}
 
-		totalOnlineCount[agentUserId] = int64ToStr(agtUserMemberCountMap[agentId])
-		PCOnlineCount[agentUserId] = int64ToStr(plfAgtUserCountMap[agentId][int8(users.Platform_Web)])
-		AndriodOnlineCount[agentUserId] = int64ToStr(plfAgtUserCountMap[agentId][int8(users.Platform_Android)])
-		IOSOnlineCount[agentUserId] = int64ToStr(plfAgtUserCountMap[agentId][int8(users.Platform_IOS)])
-		H5OnlineCount[agentUserId] = int64ToStr(plfAgtUserCountMap[agentId][int8(users.Platform_H5)])
-		directlyMemberOnlineCount[agentUserId] = int64ToStr(agtUserMemberCountMap[agentId])
-		descendantMemberOnlineCount[agentUserId] = int64ToStr(l.calculateLowerOnlineCount(agentId, agtUserMemberCountMap, descendantIdMap[agentId]))
+		totalOnlineCount[agentId] = int64ToStr(agtUserMemberCountMap[agentId])
+		PCOnlineCount[agentId] = int64ToStr(plfAgtUserCountMap[agentId][int8(users.Platform_Web)])
+		AndriodOnlineCount[agentId] = int64ToStr(plfAgtUserCountMap[agentId][int8(users.Platform_Android)])
+		IOSOnlineCount[agentId] = int64ToStr(plfAgtUserCountMap[agentId][int8(users.Platform_IOS)])
+		H5OnlineCount[agentId] = int64ToStr(plfAgtUserCountMap[agentId][int8(users.Platform_H5)])
+		directlyMemberOnlineCount[agentId] = int64ToStr(agtUserMemberCountMap[agentId])
+		descendantMemberOnlineCount[agentId] = int64ToStr(l.calculateLowerOnlineCount(agentId, agtUserMemberCountMap, descendantIdMap[agentId]))
 
-		if _, ok := pageUserOnlineCount[agentUserId]; !ok {
-			pageUserOnlineCount[agentUserId] = make(map[int8]string, 0)
+		if _, ok := pageUserOnlineCount[agentId]; !ok {
+			pageUserOnlineCount[agentId] = make(map[int8]string, 0)
 		}
 		for pageCode, count := range pageAgtMemberCountMap[agentId] {
-			pageUserOnlineCount[agentUserId][int8(pageCode)] = int64ToStr(count)
+			pageUserOnlineCount[agentId][int8(pageCode)] = int64ToStr(count)
 		}
 	}
 
