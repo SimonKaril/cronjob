@@ -177,15 +177,15 @@ func (l *UserEventLogic) calculateMemberOnlineCountSummary(ctx context.Context, 
 	}
 
 	var (
-		cmpUserMemberCountMap = make(map[int64]int64, size)
-		agtUserMemberCountMap = make(map[int64]int64, size)
-		plfCmpUserCountMap    = make(map[int64]map[int8]int64, size)
-		plfAgtUserCountMap    = make(map[int64]map[int8]int64, size)
-		pageCmpMemberCountMap = make(map[int64]map[int8]int64, size)
-		pageAgtMemberCountMap = make(map[int64]map[int8]int64, size)
+		cmpMemberTotalCount    int64 = 0
+		cmpDirectlyMemberCount int64 = 0
+		agtUserMemberCountMap        = make(map[int64]int64, size)
+		plfCmpUserCountMap           = make(map[int64]map[int8]int64, size)
+		plfAgtUserCountMap           = make(map[int64]map[int8]int64, size)
+		pageCmpMemberCountMap        = make(map[int64]map[int8]int64, size)
+		pageAgtMemberCountMap        = make(map[int64]map[int8]int64, size)
 	)
 	defer func() {
-		cmpUserMemberCountMap = nil
 		agtUserMemberCountMap = nil
 		plfCmpUserCountMap = nil
 		plfAgtUserCountMap = nil
@@ -195,16 +195,15 @@ func (l *UserEventLogic) calculateMemberOnlineCountSummary(ctx context.Context, 
 
 	for userId, onlineUserInfo := range onlineUserInfoMap {
 		switch onlineUserInfo.UserType {
-		case int32(users.UserType_UserTypeCompany):
-			if _, ok := cmpUserMemberCountMap[userId]; !ok {
-				cmpUserMemberCountMap[userId] = 0
-			}
 		case int32(users.UserType_UserTypeAgent):
 			if _, ok := agtUserMemberCountMap[userId]; !ok {
 				agtUserMemberCountMap[userId] = 0
 			}
 		case int32(users.UserType_UserTypeMember):
-			cmpUserMemberCountMap[companyId]++
+			cmpMemberTotalCount++
+			if onlineUserInfo.AgentId == companyId {
+				cmpDirectlyMemberCount++
+			}
 			agtUserMemberCountMap[onlineUserInfo.AgentId]++
 			if _, ok := plfCmpUserCountMap[companyId]; !ok {
 				plfCmpUserCountMap[companyId] = make(map[int8]int64, 0)
@@ -263,20 +262,18 @@ func (l *UserEventLogic) calculateMemberOnlineCountSummary(ctx context.Context, 
 		}
 	}
 
-	for companyUserId, _ := range cmpUserMemberCountMap {
-		totalOnlineCount[companyUserId] = int64ToStr(cmpUserMemberCountMap[companyId])
-		PCOnlineCount[companyUserId] = int64ToStr(plfCmpUserCountMap[companyId][int8(users.Platform_Web)])
-		AndriodOnlineCount[companyUserId] = int64ToStr(plfCmpUserCountMap[companyId][int8(users.Platform_Android)])
-		IOSOnlineCount[companyUserId] = int64ToStr(plfCmpUserCountMap[companyId][int8(users.Platform_IOS)])
-		H5OnlineCount[companyUserId] = int64ToStr(plfCmpUserCountMap[companyId][int8(users.Platform_H5)])
-		directlyMemberOnlineCount[companyUserId] = int64ToStr(agtUserMemberCountMap[companyId])
-		descendantMemberOnlineCount[companyUserId] = int64ToStr(l.calculateLowerOnlineCount(companyId, agtUserMemberCountMap, descendantIdMap[companyId]))
-		if _, ok := pageUserOnlineCount[companyUserId]; !ok {
-			pageUserOnlineCount[companyUserId] = make(map[int8]string, 0)
-		}
-		for pageCode, count := range pageCmpMemberCountMap[companyId] {
-			pageUserOnlineCount[companyUserId][int8(pageCode)] = int64ToStr(count)
-		}
+	totalOnlineCount[companyId] = int64ToStr(cmpMemberTotalCount)
+	PCOnlineCount[companyId] = int64ToStr(plfCmpUserCountMap[companyId][int8(users.Platform_Web)])
+	AndriodOnlineCount[companyId] = int64ToStr(plfCmpUserCountMap[companyId][int8(users.Platform_Android)])
+	IOSOnlineCount[companyId] = int64ToStr(plfCmpUserCountMap[companyId][int8(users.Platform_IOS)])
+	H5OnlineCount[companyId] = int64ToStr(plfCmpUserCountMap[companyId][int8(users.Platform_H5)])
+	directlyMemberOnlineCount[companyId] = int64ToStr(cmpDirectlyMemberCount)
+	descendantMemberOnlineCount[companyId] = int64ToStr(l.calculateLowerOnlineCount(companyId, agtUserMemberCountMap, descendantIdMap[companyId]))
+	if _, ok := pageUserOnlineCount[companyId]; !ok {
+		pageUserOnlineCount[companyId] = make(map[int8]string, 0)
+	}
+	for pageCode, count := range pageCmpMemberCountMap[companyId] {
+		pageUserOnlineCount[companyId][int8(pageCode)] = int64ToStr(count)
 	}
 
 	result := &MemberOnlineCountSummary{
