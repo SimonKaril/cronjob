@@ -299,6 +299,7 @@ func NewWorkers(ctx *svc.ServiceContext) {
 		workers = append(workers, infiniteAgentRebateWorker)
 		workers = append(workers, UpdateDepositOrdersWorker)
 		workers = append(workers, currencyExchangeRateAutoWorker)
+		workers = append(workers, gamesTypeNameSyncWorker)
 
 		workers = append(workers, userEventWorker)
 		// 爆奖功能Workers
