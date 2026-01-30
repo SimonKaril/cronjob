@@ -389,13 +389,11 @@ func (l *GamesWorkflowLogic) StartGameTypeNameSyncTask() error {
 		},
 	}
 
-	handle, err := l.svcCtx.TemporalCli.ScheduleClient().Create(l.ctx, options)
+	err := l.Upsert(options, GamesTranslationCrowdinWorkflowQueue)
 	if err != nil {
-		logx.Errorf("Failed to create GameTypeNameSyncTask schedule: %v", err)
-		return err
+		logx.WithContext(l.ctx).Errorf("Unable to start StartGamesTranslationWorkflow err(%+v)", err)
 	}
 
-	logx.Infof("GameTypeNameSyncTask schedule created successfully: %s", handle.GetID())
 	return nil
 }
 
@@ -439,4 +437,23 @@ func StartGamesTemporalTasks(ctx *svc.ServiceContext) {
 	}
 
 	logx.Info("All Games Temporal tasks initialization completed")
+}
+
+func (l *GamesWorkflowLogic) Upsert(options client.ScheduleOptions, id string) error {
+	schedule := l.svcCtx.TemporalCli.ScheduleClient().GetHandle(l.ctx, id)
+	logx.WithContext(l.ctx).Infof("Update or Creating schedule: %+v\n", options)
+	updateOptions := client.ScheduleUpdateOptions{
+		DoUpdate: func(input client.ScheduleUpdateInput) (*client.ScheduleUpdate, error) {
+			input.Description.Schedule.Spec = &options.Spec
+			input.Description.Schedule.Action = options.Action
+			return &client.ScheduleUpdate{
+				Schedule: &input.Description.Schedule,
+			}, nil
+		},
+	}
+	if err := schedule.Update(l.ctx, updateOptions); err == nil {
+		return nil
+	}
+	_, err := l.svcCtx.TemporalCli.ScheduleClient().Create(l.ctx, options)
+	return err
 }
