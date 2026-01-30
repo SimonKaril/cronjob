@@ -231,6 +231,12 @@ func NewWorkers(ctx *svc.ServiceContext) {
 	balanceChangeWorker := worker.New(ctx.TemporalCli, games.BalanceChangeWorkflowQueue, worker.Options{})
 	balanceChangeWorker.RegisterWorkflow(gamesWorkflowLogic.BalanceChangeWorkflow)
 	balanceChangeWorker.RegisterActivity(gamesWorkflowLogic.BalanceChangeActivity)
+
+	// 游戏类型名称同步Worker
+	gamesTypeNameSyncWorker := worker.New(ctx.TemporalCli, games.GameTypeNameSyncWorkflowQueue, worker.Options{})
+	gamesTypeNameSyncWorker.RegisterWorkflow(gamesWorkflowLogic.GameTypeNameSyncWorkflow)
+	gamesTypeNameSyncWorker.RegisterActivity(gamesWorkflowLogic.GameTypeNameSyncActivity)
+
 	// 币种定时任务
 	UpdateDepositOrders := cashflowCron.NewUpdateDepositOrdersLogic(ctx)
 	UpdateDepositOrdersWorker := worker.New(ctx.TemporalCli, cashflowCron.UpdateDepositOrdersWorkflowQueue, worker.Options{})
