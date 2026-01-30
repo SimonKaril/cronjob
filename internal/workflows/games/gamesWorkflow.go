@@ -26,10 +26,10 @@ type GamesWorkflowLogic struct {
 	svcCtx *svc.ServiceContext
 }
 
-func NewGamesWorkflowLogic(ctx *svc.ServiceContext) *GamesWorkflowLogic {
+func NewGamesWorkflowLogic(svcCtx *svc.ServiceContext) *GamesWorkflowLogic {
 	return &GamesWorkflowLogic{
 		ctx:    context.Background(),
-		svcCtx: ctx,
+		svcCtx: svcCtx,
 	}
 }
 
@@ -373,23 +373,22 @@ func (l *GamesWorkflowLogic) StartBalanceChangeTask() error {
 
 // StartGameTypeNameSyncTask 启动游戏类型名称同步任务（每小时执行一次）
 func (l *GamesWorkflowLogic) StartGameTypeNameSyncTask() error {
-	scheduleID := "game-type-name-sync-schedule"
 	options := client.ScheduleOptions{
-		ID: scheduleID,
+		ID: GameTypeNameSyncWorkflowQueue,
 		Spec: client.ScheduleSpec{
 			CronExpressions: []string{l.svcCtx.Config.CronjobInterval.GameTypeNameSyncInterval},
 		},
 		Action: &client.ScheduleWorkflowAction{
 			TaskQueue:                GameTypeNameSyncWorkflowQueue,
 			Workflow:                 l.GameTypeNameSyncWorkflow,
-			WorkflowExecutionTimeout: 1 * time.Hour,
-			WorkflowRunTimeout:       1 * time.Hour,
+			WorkflowExecutionTimeout: 30 * time.Minute,
+			WorkflowRunTimeout:       30 * time.Minute,
 			WorkflowTaskTimeout:      time.Minute,
 			RetryPolicy:              temporalUtil.DefaultRetryPolicy(),
 		},
 	}
 
-	err := l.Upsert(options, GamesTranslationCrowdinWorkflowQueue)
+	err := l.Upsert(options, GameTypeNameSyncWorkflowQueue)
 	if err != nil {
 		logx.WithContext(l.ctx).Errorf("Unable to start StartGamesTranslationWorkflow err(%+v)", err)
 	}
