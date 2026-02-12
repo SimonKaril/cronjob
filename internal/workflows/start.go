@@ -153,6 +153,14 @@ func GamesTemporalTask(ctx *svc.ServiceContext) {
 	games.StartGamesTemporalTasks(ctx)
 }
 
+func GamesOutBoxTask(ctx *svc.ServiceContext) {
+	l := games.NewOutBoxLogic(ctx)
+	// 启动games kafka定时任务
+	if err := l.StartOutBoxWorkflow(); err != nil {
+		logx.Severef("StartSnapshotBalanceTask occur error: %v", err)
+	}
+}
+
 func InfiniteAgentRebateTask(ctx *svc.ServiceContext) {
 	l := infiniteAgentRebate.NewInfiniteAgentRebateLogic(ctx)
 	if err := l.StartInfiniteAgentRebateWorkflow(ctx); err != nil {

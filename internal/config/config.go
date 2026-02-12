@@ -48,6 +48,7 @@ type CronjobInterval struct {
 	GamesCompanyTaskInterval string // 游戏公司任务间隔
 	BalanceChangeInterval    string // 余额变更任务间隔
 	GameTypeNameSyncInterval string // 游戏类型名称同步任务间隔
+	GamesOurBoxWorkflowQueue string // games kafka同步任务间隔
 
 	// 无限代理返佣
 	InfiniteAgentRebateInterval string

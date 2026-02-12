@@ -237,6 +237,13 @@ func NewWorkers(ctx *svc.ServiceContext) {
 	gamesTypeNameSyncWorker.RegisterWorkflow(gamesWorkflowLogic.GameTypeNameSyncWorkflow)
 	gamesTypeNameSyncWorker.RegisterActivity(gamesWorkflowLogic.GameTypeNameSyncActivity)
 
+	// 游戏out box定时任务 Workflow/Activity
+	gamesOutBoxLogic := games.NewOutBoxLogic(ctx)
+	// games kafka 同步Worker
+	gamesOutBoxWorker := worker.New(ctx.TemporalCli, games.GamesOurBoxWorkflowQueue, worker.Options{})
+	gamesOutBoxWorker.RegisterWorkflow(gamesOutBoxLogic.GamesOutBox)
+	gamesOutBoxWorker.RegisterActivity(gamesOutBoxLogic.GamesOutBoxActivity)
+
 	// 币种定时任务
 	UpdateDepositOrders := cashflowCron.NewUpdateDepositOrdersLogic(ctx)
 	UpdateDepositOrdersWorker := worker.New(ctx.TemporalCli, cashflowCron.UpdateDepositOrdersWorkflowQueue, worker.Options{})
@@ -300,6 +307,7 @@ func NewWorkers(ctx *svc.ServiceContext) {
 		workers = append(workers, UpdateDepositOrdersWorker)
 		workers = append(workers, currencyExchangeRateAutoWorker)
 		workers = append(workers, gamesTypeNameSyncWorker)
+		workers = append(workers, gamesOutBoxWorker)
 
 		workers = append(workers, userEventWorker)
 		// 爆奖功能Workers
