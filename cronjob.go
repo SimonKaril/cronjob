@@ -56,6 +56,8 @@ func start(ctx *svc.ServiceContext) {
 		workflows.GamesTemporalTask(ctx)
 		// 更新crowdin
 		workflows.GamesCrowdinDownloadTask(ctx)
+		// 启用games kafka定时任务
+		workflows.GamesOutBoxTask(ctx)
 		// 根据公司时区重置越南信用模式会员余额
 		workflows.VnCreditBalanceResetTask(ctx)
 

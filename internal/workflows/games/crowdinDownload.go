@@ -36,7 +36,7 @@ func (l *gamesLogic) StartGamesCrowdinDownloadWorkflow() error {
 	return err
 }
 
-// GamesTranslation workflow
+// GamesCrowdinDownload workflow
 func (l *gamesLogic) GamesCrowdinDownload(ctx workflow.Context) error {
 	logger := workflow.GetLogger(ctx)
 	logger.Info("gamesTranslation start")
