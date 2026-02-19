@@ -30,8 +30,8 @@ func (l *vipLogic) StartVipLevelChangeWorkflow(timezone string) error {
 			Workflow:                 l.VipLevelChange,
 			Args:                     []interface{}{timezone},
 			RetryPolicy:              temporal.DefaultRetryPolicy(),
-			WorkflowExecutionTimeout: time.Minute * 10,
-			WorkflowRunTimeout:       time.Minute * 10,
+			WorkflowExecutionTimeout: time.Minute * 30,
+			WorkflowRunTimeout:       time.Minute * 20,
 			WorkflowTaskTimeout:      time.Minute,
 		},
 	}
