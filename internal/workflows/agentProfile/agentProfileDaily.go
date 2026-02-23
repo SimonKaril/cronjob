@@ -109,7 +109,13 @@ func (l *AgentProfileLogic) AgentProfileDaily(ctx workflow.Context) error {
 
 func (l *AgentProfileLogic) AgentProfileDailyProductHandler(ctx workflow.Context, companyTimezone string, companyId int64) error {
 	logger := workflow.GetLogger(ctx)
-	// ctx = workflow.WithActivityOptions(ctx, temporal.DefaultActivityOptions())
+	activityOptions := workflow.ActivityOptions{
+		ScheduleToCloseTimeout: 10 * time.Minute,
+		StartToCloseTimeout:    5 * time.Minute,
+		RetryPolicy:            temporal.DefaultRetryPolicy(),
+	}
+	ctx = workflow.WithActivityOptions(ctx, activityOptions)
+
 	logger.Info("AgentProfileDailyProductHandler",
 		"companyTimezone", companyTimezone,
 		"companyId", companyId,
@@ -122,30 +128,56 @@ func (l *AgentProfileLogic) AgentProfileDailyProductHandler(ctx workflow.Context
 		return nil
 	}
 
-	// 根据公司时区获取当前时间
-	now := time.Now().In(tz)
+	// 根据公司时区获取当前时间（workflow 中必须使用 workflow.Now 以确保确定性）
+	now := workflow.Now(ctx).In(tz)
 
 	// 获取统计日期
 	statDate := now.Format(base.YearMonthDayFormat)
 
 	logger.Info("AgentProfileDailyProductHandler statDate", "statDate", statDate)
 
-	// 执行rpc 生成代理利润每日数据
-	// 获取公司列表
-	resp, err := l.svcCtx.RpcCli.ReportRpcClient().GenDailyAgentProfileDetail(l.ctx, &reports.GenDailyAgentProfileDetailRequest{
-		CompanyId: companyId,
-		StatDate:  statDate,
-	})
+	// 通过 Activity 执行 RPC 调用生成代理利润每日数据
+	var resp *reports.GenDailyAgentProfileDetailResponse
+	err = workflow.ExecuteActivity(ctx, l.GenDailyAgentProfileDetailActivity, companyId, statDate).Get(ctx, &resp)
 
 	logger.Info("AgentProfileDailyProductHandler GenDailyAgentProfileDetail:", "response", resp, "error", err)
 	if err != nil {
 		logger.Error("AgentProfileDailyProductHandler GenDailyAgentProfileDetail error", "error", err.Error())
 		return err
 	}
-	if resp.BaseResp.Code != svcErr.Success {
+	if resp != nil && resp.BaseResp != nil && resp.BaseResp.Code != svcErr.Success {
 		logger.Error("AgentProfileDailyProductHandler GenDailyAgentProfileDetail error", "error", resp.BaseResp.Message)
 		return errors.New(resp.BaseResp.Message)
 	}
 
 	return nil
+}
+
+// GenDailyAgentProfileDetailActivity 执行 RPC 调用生成代理利润每日数据的 Activity
+func (l *AgentProfileLogic) GenDailyAgentProfileDetailActivity(ctx context.Context, companyId int64, statDate string) (*reports.GenDailyAgentProfileDetailResponse, error) {
+	logx.WithContext(ctx).Infof("GenDailyAgentProfileDetailActivity start companyId(%d) statDate(%s)", companyId, statDate)
+
+	resp, err := l.svcCtx.RpcCli.ReportRpcClient().GenDailyAgentProfileDetail(ctx, &reports.GenDailyAgentProfileDetailRequest{
+		CompanyId: companyId,
+		StatDate:  statDate,
+	})
+
+	if err != nil {
+		logx.WithContext(ctx).Errorf("GenDailyAgentProfileDetailActivity RPC error companyId(%d) statDate(%s) error(%+v)", companyId, statDate, err)
+		return nil, err
+	}
+
+	if resp == nil || resp.BaseResp == nil {
+		logx.WithContext(ctx).Errorf("GenDailyAgentProfileDetailActivity invalid response companyId(%d) statDate(%s)", companyId, statDate)
+		return nil, errors.New("invalid response")
+	}
+
+	if resp.BaseResp.Code != svcErr.Success {
+		logx.WithContext(ctx).Errorf("GenDailyAgentProfileDetailActivity code error companyId(%d) statDate(%s) code(%d) message(%s)",
+			companyId, statDate, resp.BaseResp.Code, resp.BaseResp.Message)
+		return resp, errors.New(resp.BaseResp.Message)
+	}
+
+	logx.WithContext(ctx).Infof("GenDailyAgentProfileDetailActivity success companyId(%d) statDate(%s)", companyId, statDate)
+	return resp, nil
 }

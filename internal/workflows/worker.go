@@ -134,6 +134,7 @@ func NewWorkers(ctx *svc.ServiceContext) {
 	agentProfileDailyWorker := worker.New(ctx.TemporalCli, agentProfile.AgentProfileDailyWorkflowQueue, worker.Options{})
 	agentProfileDailyWorker.RegisterWorkflow(agentProfileDailyLogic.AgentProfileDaily)
 	agentProfileDailyWorker.RegisterWorkflow(agentProfileDailyLogic.AgentProfileDailyProductHandler)
+	agentProfileDailyWorker.RegisterActivity(agentProfileDailyLogic.GenDailyAgentProfileDetailActivity)
 
 	// 无限代返利
 	infiniteAgentRebateLogic := infiniteAgentRebate.NewInfiniteAgentRebateLogic(ctx)
