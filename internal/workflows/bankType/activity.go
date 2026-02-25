@@ -1105,17 +1105,31 @@ func tryUpgrade(info *userInfo, upgrade map[ClassifyMapKey]ClassifyMapItem) bool
 	if info.isSkipClassification {
 		return false
 	}
-	key := ClassifyMapKey{SourceConfigId: info.currentConfigId, SourceType: info.currentConfigType}
-	item, ok := upgrade[key]
-	if !ok {
-		return false
+
+	var (
+		needUpgrade       = false
+		currentConfigId   = info.currentConfigId
+		currentConfigType = info.currentConfigType
+	)
+
+	lastThresholdAmount := decimal.Zero
+	for {
+		key := ClassifyMapKey{SourceConfigId: currentConfigId, SourceType: currentConfigType}
+		item, ok := upgrade[key]
+		if !ok {
+			break
+		}
+		if info.RollingDepositAmount.GreaterThanOrEqual(item.ThresholdAmount) && lastThresholdAmount.LessThan(item.ThresholdAmount) {
+			info.targetConfigId = item.TargetConfigId
+			info.targetConfigType = item.TargetType
+			needUpgrade = true
+			currentConfigId = item.TargetConfigId
+			currentConfigType = item.TargetType
+			lastThresholdAmount = item.ThresholdAmount
+		}
 	}
-	if info.RollingDepositAmount.GreaterThanOrEqual(item.ThresholdAmount) {
-		info.targetConfigId = item.TargetConfigId
-		info.targetConfigType = item.TargetType
-		return true
-	}
-	return false
+
+	return needUpgrade
 }
 
 // tryDowngrade 降级判断：未达标则写入目标并返回true
