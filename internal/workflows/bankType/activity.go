@@ -1126,6 +1126,7 @@ func tryUpgrade(info *userInfo, upgrade map[ClassifyMapKey]ClassifyMapItem) bool
 			currentConfigId = item.TargetConfigId
 			currentConfigType = item.TargetType
 			lastThresholdAmount = item.ThresholdAmount
+			break
 		}
 	}
 
