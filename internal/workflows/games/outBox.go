@@ -14,6 +14,7 @@ import (
 	"github.com/zeromicro/go-zero/core/logx"
 	"go.temporal.io/sdk/client"
 	"go.temporal.io/sdk/workflow"
+	"golang.org/x/sync/errgroup"
 )
 
 // temporal workflow workflows queue
@@ -47,7 +48,7 @@ func (l *outBoxLogic) StartOutBoxWorkflow() error {
 			RetryPolicy:              temporal.DefaultRetryPolicy(),
 			WorkflowExecutionTimeout: time.Minute * 20,
 			WorkflowRunTimeout:       time.Minute * 20,
-			WorkflowTaskTimeout:      time.Minute,
+			WorkflowTaskTimeout:      time.Minute * 20,
 		},
 	}
 	err := l.Upsert(options, GamesOurBoxWorkflowQueue)
@@ -88,18 +89,25 @@ func (l *outBoxLogic) GamesOutBoxActivity(ctx context.Context) error {
 		return errors.New(resCompanyList.BaseResp.Message)
 	}
 
+	eg, _ := errgroup.WithContext(l.ctx)
 	for _, item := range resCompanyList.ElementList {
-		resp, err := l.svcCtx.RpcCli.GamesRpcClient().TriggerGamesOutBoxSync(l.ctx, &games.TriggerGamesOutBoxSyncRequest{
-			CompanyId: item.Company.User.CompanyId,
+		eg.Go(func() error {
+			resp, err := l.svcCtx.RpcCli.GamesRpcClient().TriggerGamesOutBoxSync(l.ctx, &games.TriggerGamesOutBoxSyncRequest{
+				CompanyId: item.Company.User.CompanyId,
+			})
+			if err != nil {
+				logx.WithContext(l.ctx).Infof("GamesOutBoxActivity err(%v)", err)
+				return err
+			}
+			if resp.BaseResp.Code != svcErr.Success {
+				logx.WithContext(l.ctx).Infof("GamesOutBoxActivity err(%v)", resp.BaseResp.Message)
+				return errors.New(resp.BaseResp.Message)
+			}
+			return nil
 		})
-		if err != nil {
-			logx.WithContext(l.ctx).Infof("GamesOutBoxActivity err(%v)", err)
-			return err
-		}
-		if resp.BaseResp.Code != svcErr.Success {
-			logx.WithContext(l.ctx).Infof("GamesOutBoxActivity err(%v)", resp.BaseResp.Message)
-			return errors.New(resp.BaseResp.Message)
-		}
+	}
+	if err := eg.Wait(); err != nil {
+		return err
 	}
 
 	return nil
