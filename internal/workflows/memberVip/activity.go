@@ -14,6 +14,7 @@ import (
 	"github.com/shopspring/decimal"
 	"github.com/zeromicro/go-zero/core/logx"
 	"github.com/zeromicro/go-zero/core/service"
+	"go.temporal.io/sdk/log"
 )
 
 func (l *vipLogic) ListCompanyActivity(ctx context.Context) ([]*users.CompanyElementInfo, error) {
@@ -279,12 +280,12 @@ func (l *vipLogic) LevelRetentionActivity(ctx context.Context, vipConfigs []*use
 	return &LevelRetentionResp{Retent: true, ChangeIsVip: changeIsVip, VipMember: nil}, nil
 }
 
-func (l *vipLogic) LevelPromotionActivity(ctx context.Context, nextLevel *userGroup.VipLevelWithConfig, member *userGroup.VipMemberWithLevelAndConfig) (*LevelPromotionResp, error) {
-	logx.WithContext(l.ctx).Infof("LevelPromotionActivity start for member(%v)", member)
-	defer logx.WithContext(l.ctx).Infof("LevelPromotionActivity end for member(%v)", member)
+func (l *vipLogic) LevelPromotionActivity(logger log.Logger, nextLevel *userGroup.VipLevelWithConfig, member *userGroup.VipMemberWithLevelAndConfig) (*LevelPromotionResp, error) {
+	logger.Info("LevelPromotionActivity start for member", "member", member)
+	defer logger.Info("LevelPromotionActivity end for member", "member", member)
 	nextLevelRequirement, changeIsVip := nextLevel.VipLevelConfig, false
 
-	logx.WithContext(l.ctx).Infof("VipLevelChange member(%v) level(%v) deposit(%s) betAmount(%s)", member, nextLevel)
+	logger.Info("VipLevelChange member", "member", member, "level", nextLevel)
 	if decimal.RequireFromString(member.VipMember.TotalDeposit).LessThan(decimal.RequireFromString(nextLevelRequirement.TotalDeposit)) ||
 		decimal.RequireFromString(member.VipMember.TotalCashFlow).LessThan(decimal.RequireFromString(nextLevelRequirement.CashFlowRequired)) {
 		return &LevelPromotionResp{Promoted: false, ChangeIsVip: changeIsVip, VipMember: nil}, nil
