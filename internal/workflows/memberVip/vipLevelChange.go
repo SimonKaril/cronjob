@@ -17,6 +17,11 @@ import (
 	"go.temporal.io/sdk/workflow"
 )
 
+type VipLevelChangeParam struct {
+	Timezone  string
+	CompanyId int64
+}
+
 func (l *vipLogic) StartVipLevelChangeWorkflow(timezone string) error {
 	id := fmt.Sprintf("%s-%s", VipLevelChangeWorkflowQueue, timezone)
 	options := client.ScheduleOptions{
@@ -26,9 +31,14 @@ func (l *vipLogic) StartVipLevelChangeWorkflow(timezone string) error {
 			TimeZoneName:    timezone,
 		},
 		Action: &client.ScheduleWorkflowAction{
-			TaskQueue:                VipLevelChangeWorkflowQueue,
-			Workflow:                 l.VipLevelChange,
-			Args:                     []interface{}{timezone},
+			TaskQueue: VipLevelChangeWorkflowQueue,
+			Workflow:  l.VipLevelChange,
+			Args: []interface{}{
+				VipLevelChangeParam{
+					Timezone:  timezone,
+					CompanyId: 0,
+				},
+			},
 			RetryPolicy:              temporal.DefaultRetryPolicy(),
 			WorkflowExecutionTimeout: time.Minute * 30,
 			WorkflowRunTimeout:       time.Minute * 20,
@@ -42,11 +52,11 @@ func (l *vipLogic) StartVipLevelChangeWorkflow(timezone string) error {
 	return err
 }
 
-func (l *vipLogic) VipLevelChange(ctx workflow.Context, timezone string) error {
+func (l *vipLogic) VipLevelChange(ctx workflow.Context, param VipLevelChangeParam) error {
 	logger := workflow.GetLogger(ctx)
-	logger.Info("VipLevelChange start", "timezone", timezone)
-	defer logger.Info("VipLevelChange end", "timezone", timezone)
-	l.now = l.nowTime(timezone, workflow.Now(ctx), VipLevelChangeWorkflowQueue)
+	logger.Info("VipLevelChange start", "timezone", param.Timezone)
+	defer logger.Info("VipLevelChange end", "timezone", param.Timezone)
+	l.now = l.nowTime(param.Timezone, workflow.Now(ctx), VipLevelChangeWorkflowQueue)
 	ctx = workflow.WithActivityOptions(ctx, temporal.DefaultActivityOptions())
 	ctx = workflow.WithChildOptions(ctx, temporal.DefaultChildWorkflowOptions())
 	var companyList []*users.CompanyElementInfo
@@ -58,7 +68,10 @@ func (l *vipLogic) VipLevelChange(ctx workflow.Context, timezone string) error {
 	// 遍历公司
 	currCmpList, companyIds := make([]*users.CompanyElementInfo, 0), make([]int64, 0)
 	for _, company := range companyList {
-		if company.Company.CompanyExtra.Timezone == timezone {
+		if (company.Company.CompanyExtra.Timezone != param.Timezone) || (param.CompanyId != 0 && company.Company.User.Id != param.CompanyId) {
+			continue
+		}
+		if company.Company.CompanyExtra.Timezone == param.Timezone {
 			currCmpList = append(currCmpList, company)
 			companyIds = append(companyIds, company.Company.User.Id)
 		}
@@ -172,8 +185,9 @@ func (l *vipLogic) SingleCompanyVipLevelChange(ctx workflow.Context, company *us
 			for i := int(member.CurrentLevel.Level); i < len(vipConfig); i++ {
 				nextLevel := vipConfig[i]
 				// 检查晋级规则， 晋级规则不通过直接返回
-				var levelPromotionResp LevelPromotionResp
-				err = workflow.ExecuteActivity(ctx, l.LevelPromotionActivity, nextLevel, member).Get(ctx, &levelPromotionResp)
+				levelPromotionResp := &LevelPromotionResp{}
+				// err = workflow.ExecuteActivity(ctx, l.LevelPromotionActivity, nextLevel, member).Get(ctx, &levelPromotionResp)
+				levelPromotionResp, err = l.LevelPromotionActivity(logger, nextLevel, member)
 				if err != nil || !levelPromotionResp.Promoted {
 					break
 				}
