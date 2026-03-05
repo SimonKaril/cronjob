@@ -227,17 +227,19 @@ func (l *logic) ClassifyAndPersistMemberActivity(ctx context.Context, params Cla
 	if err := l.accumulateAmountsWithHeartbeat(ctx, params.Currency, amountAddMap, amountSubMap, userInfoMap); err != nil {
 		return err
 	}
-	upgradeMap := make(map[ClassifyMapKey]ClassifyMapItem, len(params.UpgradeRules))
+	// 会员支持跨级升级：对应多档目标，按金额取可达最高档
+
+	upgradeMapMulti := make(map[ClassifyMapKey][]ClassifyMapItem)
 	for _, r := range params.UpgradeRules {
-		upgradeMap[r.Key] = r.Item
+		upgradeMapMulti[r.Key] = append(upgradeMapMulti[r.Key], r.Item)
 	}
-	downgradeMap := make(map[ClassifyMapKey]ClassifyMapItem, len(params.DowngradeRules))
+	downgradeMapMulti := make(map[ClassifyMapKey][]ClassifyMapItem, len(params.DowngradeRules))
 	for _, r := range params.DowngradeRules {
-		downgradeMap[r.Key] = r.Item
+		downgradeMapMulti[r.Key] = append(downgradeMapMulti[r.Key], r.Item)
 	}
 	for _, info := range userInfoMap {
-		if !tryUpgrade(&info, upgradeMap) {
-			_ = tryDowngrade(&info, downgradeMap)
+		if !tryUpgradeMember(&info, upgradeMapMulti) {
+			_ = tryDowngradeMember(&info, downgradeMapMulti)
 		}
 		if err := persistRolling(context.TODO(), &l.svcCtx.RpcCli, &info); err != nil {
 			return err
@@ -1100,8 +1102,27 @@ func (l *logic) UpdateJobStatusActivity(jobID int64, status userGroup.TransferJo
 	return nil
 }
 
-// tryUpgrade 升级判断：达标则写入目标并返回true
+// tryUpgrade 升级判断：达标则写入目标并返回true（代理单级升级）
 func tryUpgrade(info *userInfo, upgrade map[ClassifyMapKey]ClassifyMapItem) bool {
+	if info.isSkipClassification {
+		return false
+	}
+
+	key := ClassifyMapKey{SourceConfigId: info.currentConfigId, SourceType: info.currentConfigType}
+	item, ok := upgrade[key]
+	if !ok {
+		return false
+	}
+	if info.RollingDepositAmount.GreaterThanOrEqual(item.ThresholdAmount) {
+		info.targetConfigId = item.TargetConfigId
+		info.targetConfigType = item.TargetType
+		return true
+	}
+
+	return false
+}
+
+func tryUpgradeMember(info *userInfo, upgrade map[ClassifyMapKey][]ClassifyMapItem) bool {
 	if info.isSkipClassification {
 		return false
 	}
@@ -1111,26 +1132,62 @@ func tryUpgrade(info *userInfo, upgrade map[ClassifyMapKey]ClassifyMapItem) bool
 		currentConfigId   = info.currentConfigId
 		currentConfigType = info.currentConfigType
 	)
-
-	lastThresholdAmount := decimal.Zero
 	for {
 		key := ClassifyMapKey{SourceConfigId: currentConfigId, SourceType: currentConfigType}
-		item, ok := upgrade[key]
-		if !ok {
+		items, ok := upgrade[key]
+		if !ok || len(items) == 0 {
 			break
 		}
-		if info.RollingDepositAmount.GreaterThanOrEqual(item.ThresholdAmount) && lastThresholdAmount.LessThan(item.ThresholdAmount) {
+
+		// 规则已按 ThresholdAmount 升序，取满足 amount >= threshold 的最大 threshold 对应目标
+		var best *ClassifyMapItem
+		for i := range items {
+			if info.RollingDepositAmount.GreaterThanOrEqual(items[i].ThresholdAmount) {
+				best = &items[i]
+			}
+		}
+		if best == nil || (currentConfigId == best.TargetConfigId && currentConfigType == best.TargetType) {
+			break
+		}
+
+		needUpgrade = true
+		info.targetConfigId = best.TargetConfigId
+		info.targetConfigType = best.TargetType
+		currentConfigId = best.TargetConfigId
+		currentConfigType = best.TargetType
+	}
+
+	return needUpgrade
+}
+
+func tryDowngradeMember(info *userInfo, downgrade map[ClassifyMapKey][]ClassifyMapItem) bool {
+	if info.isSkipClassification {
+		return false
+	}
+
+	var (
+		needDowngrade = false
+	)
+
+	list := []ClassifyMapItem{}
+	for _, items := range downgrade {
+		list = append(list, items...)
+	}
+
+	slices.SortFunc(list, func(a, b ClassifyMapItem) int {
+		return a.ThresholdAmount.Cmp(b.ThresholdAmount)
+	})
+
+	for _, item := range list {
+		if item.ThresholdAmount.GreaterThan(info.RollingDepositAmount) {
+			needDowngrade = true
 			info.targetConfigId = item.TargetConfigId
 			info.targetConfigType = item.TargetType
-			needUpgrade = true
-			currentConfigId = item.TargetConfigId
-			currentConfigType = item.TargetType
-			lastThresholdAmount = item.ThresholdAmount
 			break
 		}
 	}
 
-	return needUpgrade
+	return needDowngrade
 }
 
 // tryDowngrade 降级判断：未达标则写入目标并返回true

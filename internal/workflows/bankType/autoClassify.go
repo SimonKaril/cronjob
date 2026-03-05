@@ -2,6 +2,7 @@ package bankType
 
 import (
 	"fmt"
+	"slices"
 	"time"
 
 	"git.168tzi.com/cash/common/protocol/userGroup"
@@ -158,11 +159,11 @@ func (l *logic) MemberAutoClassifyChild(ctx workflow.Context, company *users.Com
 	if len(memberStrategies) == 0 {
 		return nil
 	}
-	// build member map
+	// build member map（升级支持跨级：每个 source 对应多档目标）
 	memberUpgradeMap := buildMemberUpgradeMap(memberAutoMaps)
 	memberDowngradeMap := buildMemberDowngradeMap(memberStrategies)
-	// build classify rule
-	upgradeRules, downgradeRules := buildClassifyRule(memberUpgradeMap, memberDowngradeMap)
+	// build classify rule（会员升级规则为多档，降级规则不变）
+	upgradeRules, downgradeRules := buildMemberClassifyRule(memberUpgradeMap, memberDowngradeMap)
 	// list member bank types
 	page := startPage
 	if page == 0 {
@@ -198,21 +199,25 @@ func (l *logic) MemberAutoClassifyChild(ctx workflow.Context, company *users.Com
 	return nil
 }
 
-// buildMemberUpgradeMap 基于 AutoMap 构造：source(key)->候选目标(取strategy_order最小者)
-func buildMemberUpgradeMap(items []*userGroup.MemberBankTypeAutoMap) map[ClassifyMapKey]ClassifyMapItem {
-	m := make(map[ClassifyMapKey]ClassifyMapItem)
+// buildMemberUpgradeMap 基于 AutoMap 构造：source(key)->所有可升级目标列表(按 ThresholdAmount 升序)，支持跨级升级
+func buildMemberUpgradeMap(items []*userGroup.MemberBankTypeAutoMap) map[ClassifyMapKey][]ClassifyMapItem {
+	m := make(map[ClassifyMapKey][]ClassifyMapItem)
 	for _, it := range items {
 		thresholdAmount := decimal.RequireFromString(it.ThresholdAmount)
 		key := ClassifyMapKey{SourceConfigId: it.SourceConfigId, SourceType: it.SourceType}
-		if old, ok := m[key]; !ok || thresholdAmount.LessThan(old.ThresholdAmount) {
-			newItem := ClassifyMapItem{
-				TargetConfigId:  it.TargetConfigId,
-				TargetType:      it.TargetType,
-				ThresholdAmount: thresholdAmount,
-				StrategyOrder:   it.StrategyOrder,
-			}
-			m[key] = newItem
+		newItem := ClassifyMapItem{
+			TargetConfigId:  it.TargetConfigId,
+			TargetType:      it.TargetType,
+			ThresholdAmount: thresholdAmount,
+			StrategyOrder:   it.StrategyOrder,
 		}
+		m[key] = append(m[key], newItem)
+	}
+	// 按 ThresholdAmount 升序，便于在 activity 中选取金额可达的最高档
+	for k := range m {
+		slices.SortFunc(m[k], func(a, b ClassifyMapItem) int {
+			return a.ThresholdAmount.Cmp(b.ThresholdAmount)
+		})
 	}
 	return m
 }
@@ -331,6 +336,21 @@ func buildClassifyRule(upgradeMap map[ClassifyMapKey]ClassifyMapItem, downgradeM
 	upgradeRules := make([]ClassifyRule, 0, len(upgradeMap))
 	for k, v := range upgradeMap {
 		upgradeRules = append(upgradeRules, ClassifyRule{Key: k, Item: v})
+	}
+	downgradeRules := make([]ClassifyRule, 0, len(downgradeMap))
+	for k, v := range downgradeMap {
+		downgradeRules = append(downgradeRules, ClassifyRule{Key: k, Item: v})
+	}
+	return upgradeRules, downgradeRules
+}
+
+// buildMemberClassifyRule 会员专用：升级为多档（同 key 多条规则），降级为单档
+func buildMemberClassifyRule(upgradeMap map[ClassifyMapKey][]ClassifyMapItem, downgradeMap map[ClassifyMapKey]ClassifyMapItem) ([]ClassifyRule, []ClassifyRule) {
+	upgradeRules := make([]ClassifyRule, 0)
+	for k, items := range upgradeMap {
+		for _, v := range items {
+			upgradeRules = append(upgradeRules, ClassifyRule{Key: k, Item: v})
+		}
 	}
 	downgradeRules := make([]ClassifyRule, 0, len(downgradeMap))
 	for k, v := range downgradeMap {
