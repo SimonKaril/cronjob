@@ -1155,6 +1155,7 @@ func tryUpgradeMember(info *userInfo, upgrade map[ClassifyMapKey][]ClassifyMapIt
 		info.targetConfigType = best.TargetType
 		currentConfigId = best.TargetConfigId
 		currentConfigType = best.TargetType
+		break
 	}
 
 	return needUpgrade
