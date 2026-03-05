@@ -1146,7 +1146,7 @@ func tryUpgradeMember(info *userInfo, upgrade map[ClassifyMapKey][]ClassifyMapIt
 				best = &items[i]
 			}
 		}
-		if best == nil || (currentConfigId == best.TargetConfigId && currentConfigType == best.TargetType) {
+		if best == nil || (currentConfigType == best.TargetType) {
 			break
 		}
 
