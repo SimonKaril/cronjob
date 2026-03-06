@@ -240,7 +240,36 @@ func (l *vipLogic) GetUserLastDepositCurrency(userIds []int64, startTimestamp, e
 	return userCurrencyMap, nil
 }
 
-func (l *vipLogic) LevelRetentionActivity(ctx context.Context, vipConfigs []*userGroup.VipLevelWithConfig, member *userGroup.VipMemberWithLevelAndConfig) (*LevelRetentionResp, error) {
+// convertAmountToTarget converts an amount from fromCurrency to toCurrency using the given rate map.
+// The rate map is keyed by target currency code; each rate is the multiplier from base currency to that target
+// (i.e. amount_in_target = amount_in_base * rate[target]). baseCurrency is the company default currency.
+// If a currency is missing from the map, it is treated as the base (rate 1) for backward compatibility.
+// If rates is nil, no conversion is applied (same-currency comparison assumed).
+func convertAmountToTarget(amount decimal.Decimal, fromCurrency, toCurrency, baseCurrency string, rates map[string]decimal.Decimal) decimal.Decimal {
+	if fromCurrency == toCurrency {
+		return amount
+	}
+	if rates == nil {
+		return amount
+	}
+	one := decimal.NewFromInt(1)
+	rateFrom := one
+	if fromCurrency != baseCurrency {
+		if r, ok := rates[fromCurrency]; ok && !r.IsZero() {
+			rateFrom = r
+		}
+	}
+	rateTo := one
+	if toCurrency != baseCurrency {
+		if r, ok := rates[toCurrency]; ok {
+			rateTo = r
+		}
+	}
+	amountInBase := amount.Div(rateFrom)
+	return amountInBase.Mul(rateTo)
+}
+
+func (l *vipLogic) LevelRetentionActivity(ctx context.Context, vipConfigs []*userGroup.VipLevelWithConfig, member *userGroup.VipMemberWithLevelAndConfig, exchangeRate map[string]decimal.Decimal, baseCurrency string) (*LevelRetentionResp, error) {
 	logx.WithContext(l.ctx).Infof("LevelRetentionActivity start for member(%v)", member)
 	defer logx.WithContext(l.ctx).Infof("LevelRetentionActivity end for member(%v)", member)
 	changeIsVip, vipLevelConfig, startTimeStamp := false, member.VipLevelConfig, member.VipMember.LevelMaintainAt
@@ -255,7 +284,22 @@ func (l *vipLogic) LevelRetentionActivity(ctx context.Context, vipConfigs []*use
 		vipMember := member.VipMember
 		vipMember.LevelMaintainAt = now
 		maintainCashflow, _ := decimal.NewFromString(vipMember.PeriodCashFlow)
-		if maintainCashflow.LessThan(decimal.RequireFromString(vipLevelConfig.MaintainCashFlow)) {
+		// Resolve currencies: vip_member.currency for period cashflow, vip_level_config.currency for threshold.
+		// Fallback to company base currency when not set (legacy or missing).
+		memberCurrency := vipMember.Currency
+		if memberCurrency == "" {
+			memberCurrency = baseCurrency
+		}
+		configCurrency := vipLevelConfig.Currency
+		if configCurrency == "" {
+			configCurrency = baseCurrency
+		}
+
+		// Compare in a single currency: convert member's PeriodCashFlow to config's currency so we can compare with MaintainCashFlow.
+		maintainCashflowInConfigCurrency := convertAmountToTarget(maintainCashflow, memberCurrency, configCurrency, baseCurrency, exchangeRate)
+		maintainThreshold := decimal.RequireFromString(vipLevelConfig.MaintainCashFlow)
+
+		if maintainCashflowInConfigCurrency.LessThan(maintainThreshold) {
 			logx.WithContext(l.ctx).Infof("Cronjob VipLevelChange member downgrade for member(%v)", member)
 			// 保级周期内流水不满足保级流水，降级
 			vipMember.LevelUpdatedAt = now
@@ -267,10 +311,20 @@ func (l *vipLogic) LevelRetentionActivity(ctx context.Context, vipConfigs []*use
 				vipMember.TotalCashFlow = decimal.Zero.String()
 				changeIsVip = true
 			} else {
-				vipMember.CurrentLevelId = vipConfigs[member.CurrentLevel.Level-2].VipLevel.Id
-				vipMember.TotalDeposit = vipConfigs[member.CurrentLevel.Level-2].VipLevelConfig.TotalDeposit
-				vipMember.TotalCashFlow = vipConfigs[member.CurrentLevel.Level-2].VipLevelConfig.CashFlowRequired
+				lowerLevelWithConfig := vipConfigs[member.CurrentLevel.Level-2]
+				lowerConfig := lowerLevelWithConfig.VipLevelConfig
+				vipMember.CurrentLevelId = lowerLevelWithConfig.VipLevel.Id
+				// Copy requirement values and currency from the lower level config (no conversion).
+				// Member’s stored amounts are then in the same currency as the level they’re on.
+				vipMember.TotalDeposit = lowerConfig.TotalDeposit
+				vipMember.TotalCashFlow = lowerConfig.CashFlowRequired
+				if lowerConfig.Currency != "" {
+					vipMember.Currency = lowerConfig.Currency
+				} else {
+					vipMember.Currency = baseCurrency
+				}
 			}
+			// PeriodCashFlow is reset to zero; retention comparison already used converted value above.
 			vipMember.PeriodCashFlow = decimal.Zero.String()
 			return &LevelRetentionResp{Retent: false, ChangeIsVip: changeIsVip, VipMember: vipMember}, nil
 		}
@@ -280,14 +334,30 @@ func (l *vipLogic) LevelRetentionActivity(ctx context.Context, vipConfigs []*use
 	return &LevelRetentionResp{Retent: true, ChangeIsVip: changeIsVip, VipMember: nil}, nil
 }
 
-func (l *vipLogic) LevelPromotionActivity(logger log.Logger, nextLevel *userGroup.VipLevelWithConfig, member *userGroup.VipMemberWithLevelAndConfig) (*LevelPromotionResp, error) {
+func (l *vipLogic) LevelPromotionActivity(logger log.Logger, nextLevel *userGroup.VipLevelWithConfig, member *userGroup.VipMemberWithLevelAndConfig, exchangeRate map[string]decimal.Decimal, baseCurrency string) (*LevelPromotionResp, error) {
 	logger.Info("LevelPromotionActivity start for member", "member", member)
 	defer logger.Info("LevelPromotionActivity end for member", "member", member)
 	nextLevelRequirement, changeIsVip := nextLevel.VipLevelConfig, false
 
 	logger.Info("VipLevelChange member", "member", member, "level", nextLevel)
-	if decimal.RequireFromString(member.VipMember.TotalDeposit).LessThan(decimal.RequireFromString(nextLevelRequirement.TotalDeposit)) ||
-		decimal.RequireFromString(member.VipMember.TotalCashFlow).LessThan(decimal.RequireFromString(nextLevelRequirement.CashFlowRequired)) {
+
+	// Compare in a single currency: member amounts are in vip_member.currency, requirements in vip_level_config.currency.
+	memberCurrency := member.VipMember.Currency
+	if memberCurrency == "" {
+		memberCurrency = baseCurrency
+	}
+	nextLevelCurrency := nextLevelRequirement.Currency
+	if nextLevelCurrency == "" {
+		nextLevelCurrency = baseCurrency
+	}
+	memberTotalDeposit := decimal.RequireFromString(member.VipMember.TotalDeposit)
+	memberTotalCashFlow := decimal.RequireFromString(member.VipMember.TotalCashFlow)
+	depositInNextCurrency := convertAmountToTarget(memberTotalDeposit, memberCurrency, nextLevelCurrency, baseCurrency, exchangeRate)
+	cashFlowInNextCurrency := convertAmountToTarget(memberTotalCashFlow, memberCurrency, nextLevelCurrency, baseCurrency, exchangeRate)
+	requiredDeposit := decimal.RequireFromString(nextLevelRequirement.TotalDeposit)
+	requiredCashFlow := decimal.RequireFromString(nextLevelRequirement.CashFlowRequired)
+
+	if depositInNextCurrency.LessThan(requiredDeposit) || cashFlowInNextCurrency.LessThan(requiredCashFlow) {
 		return &LevelPromotionResp{Promoted: false, ChangeIsVip: changeIsVip, VipMember: nil}, nil
 	}
 	// 晋级
@@ -295,6 +365,10 @@ func (l *vipLogic) LevelPromotionActivity(logger log.Logger, nextLevel *userGrou
 	vipMember.LevelUpdatedAt = l.now.UnixMilli()
 	vipMember.LevelMaintainAt = l.now.UnixMilli()
 	vipMember.PeriodCashFlow = decimal.Zero.String()
+	// Align member with new level's currency (same approach as downgrade: copy currency; store amounts in that currency).
+	vipMember.Currency = nextLevelCurrency
+	vipMember.TotalDeposit = depositInNextCurrency.String()
+	vipMember.TotalCashFlow = cashFlowInNextCurrency.String()
 	if vipMember.CurrentLevelId == 0 {
 		changeIsVip = true
 		vipMember.CompanyId = member.VipMember.CompanyId

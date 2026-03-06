@@ -321,7 +321,7 @@ func NewWorkers(ctx *svc.ServiceContext) {
 	// 启动worker
 	for _, w := range workers {
 		if err := w.Start(); err != nil {
-			logx.Severe("start worker error: %v", err)
+			logx.Severef("start worker error: %v", err)
 			panic(err)
 		}
 	}

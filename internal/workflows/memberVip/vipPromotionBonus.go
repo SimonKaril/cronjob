@@ -135,8 +135,17 @@ func (l *vipLogic) SingleCompanyPromotionBonus(ctx workflow.Context, company *us
 		if !slices.Contains(company.Company.User.OpenCurrency, userCurrency) { // 用户最近充值币种不在公司开放币种范围内, 需转成公司默认币种
 			userCurrency = company.Company.User.DefaultCurrency
 		}
+		// LevelBonus is in vip_level_config.currency; need rate from base to that currency for conversion to userCurrency.
+		configCurrency := reward.VipLevelConfig.Currency
+		if configCurrency == "" {
+			configCurrency = company.Company.User.DefaultCurrency
+		}
+		rateConfig := rate[configCurrency]
+		if rateConfig == "" {
+			rateConfig = "1"
+		}
 		var rollback bool
-		err := workflow.ExecuteActivity(ctx, l.BonusDistribution, reward, userCurrency, rate[userCurrency], company.Company.CompanyExtra.Timezone).Get(ctx, &rollback)
+		err := workflow.ExecuteActivity(ctx, l.BonusDistribution, reward, userCurrency, rate[userCurrency], rateConfig, company.Company.CompanyExtra.Timezone).Get(ctx, &rollback)
 		if err != nil && !rollback {
 			logger.Error("bonusDistribution failed for user", "userId", reward.UserId, "error", err)
 			return err
@@ -187,9 +196,10 @@ func (l *vipLogic) ListVipReward(company []int64) (map[int64][]*userGroup.VipRew
 }
 
 // 派发晋级彩金
-func (l *vipLogic) BonusDistribution(reward *userGroup.VipReward, userCurrency, rate, timezone string) (rollback bool, err error) {
+// userCurrency: currency to pay the bonus in; rateUser: exchange rate from company base to userCurrency; rateConfig: rate from company base to vip_level_config.currency (LevelBonus is in that currency).
+func (l *vipLogic) BonusDistribution(reward *userGroup.VipReward, userCurrency, rateUser, rateConfig, timezone string) (rollback bool, err error) {
 	logx.WithContext(l.ctx).Infof("VipPromotionBonus distributing vipReward(%v)", reward)
-	if rate == "" {
+	if rateUser == "" {
 		return false, nil
 	}
 
@@ -210,11 +220,18 @@ func (l *vipLogic) BonusDistribution(reward *userGroup.VipReward, userCurrency, 
 	}
 	logx.WithContext(l.ctx).Infof("VipPromotionBonus UpdateVipReward req(%v) resp(%v)", updateReq.Id, updateResp)
 
-	// 2. 派发晋级彩金
-	bonus := decimal.RequireFromString(reward.VipLevelConfig.LevelBonus)             // 晋级彩金
+	// 2. 派发晋级彩金: LevelBonus is in vip_level_config.currency; convert to userCurrency using rateUser/rateConfig.
+	bonus := decimal.RequireFromString(reward.VipLevelConfig.LevelBonus)             // 晋级彩金（等级配置币种）
 	multiplier := decimal.NewFromInt32(int32(reward.VipLevelConfig.BonusMultiplier)) // 彩金倍数
-	// 派发金额(转换为用户最近充值币种)
-	amount := bonus.Mul(decimal.RequireFromString(rate))
+	if rateConfig == "" {
+		rateConfig = "1"
+	}
+	rateConfigDec := decimal.RequireFromString(rateConfig)
+	if rateConfigDec.IsZero() {
+		rateConfigDec = decimal.NewFromInt(1)
+	}
+	// amount in userCurrency = bonus (in config currency) * rateUser / rateConfig
+	amount := bonus.Mul(decimal.RequireFromString(rateUser)).Div(rateConfigDec)
 	// 彩金流水要求
 	cashFlowRequire := amount.Mul(multiplier)
 
