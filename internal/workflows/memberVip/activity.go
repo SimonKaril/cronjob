@@ -240,11 +240,9 @@ func (l *vipLogic) GetUserLastDepositCurrency(userIds []int64, startTimestamp, e
 	return userCurrencyMap, nil
 }
 
-// convertAmountToTarget converts an amount from fromCurrency to toCurrency using the given rate map.
-// The rate map is keyed by target currency code; each rate is the multiplier from base currency to that target
-// (i.e. amount_in_target = amount_in_base * rate[target]). baseCurrency is the company default currency.
-// If a currency is missing from the map, it is treated as the base (rate 1) for backward compatibility.
-// If rates is nil, no conversion is applied (same-currency comparison assumed).
+// convertAmountToTarget 按给定汇率将金额从 fromCurrency 转换为 toCurrency。
+// rates 的 key 为目标币种代码，value 为从 base 到该币种的汇率（即 amount_in_target = amount_in_base * rate[target]）。
+// baseCurrency 为公司默认币种；某币种不在 map 中时视为 base（汇率为 1）；rates 为 nil 时不转换（视为同币种比较）。
 func convertAmountToTarget(amount decimal.Decimal, fromCurrency, toCurrency, baseCurrency string, rates map[string]decimal.Decimal) decimal.Decimal {
 	if fromCurrency == toCurrency {
 		return amount
@@ -284,8 +282,7 @@ func (l *vipLogic) LevelRetentionActivity(ctx context.Context, vipConfigs []*use
 		vipMember := member.VipMember
 		vipMember.LevelMaintainAt = now
 		maintainCashflow, _ := decimal.NewFromString(vipMember.PeriodCashFlow)
-		// Resolve currencies: vip_member.currency for period cashflow, vip_level_config.currency for threshold.
-		// Fallback to company base currency when not set (legacy or missing).
+		// 确定币种：周期流水用 vip_member.currency，保级阈值用 vip_level_config.currency；未设置时回退为公司默认币种。
 		memberCurrency := vipMember.Currency
 		if memberCurrency == "" {
 			memberCurrency = baseCurrency
@@ -295,7 +292,7 @@ func (l *vipLogic) LevelRetentionActivity(ctx context.Context, vipConfigs []*use
 			configCurrency = baseCurrency
 		}
 
-		// Compare in a single currency: convert member's PeriodCashFlow to config's currency so we can compare with MaintainCashFlow.
+		// 统一按等级配置币种比较：将会员 PeriodCashFlow 换算为等级配置币种后与 MaintainCashFlow 比较。
 		maintainCashflowInConfigCurrency := convertAmountToTarget(maintainCashflow, memberCurrency, configCurrency, baseCurrency, exchangeRate)
 		maintainThreshold := decimal.RequireFromString(vipLevelConfig.MaintainCashFlow)
 
@@ -314,8 +311,7 @@ func (l *vipLogic) LevelRetentionActivity(ctx context.Context, vipConfigs []*use
 				lowerLevelWithConfig := vipConfigs[member.CurrentLevel.Level-2]
 				lowerConfig := lowerLevelWithConfig.VipLevelConfig
 				vipMember.CurrentLevelId = lowerLevelWithConfig.VipLevel.Id
-				// Copy requirement values and currency from the lower level config (no conversion).
-				// Member’s stored amounts are then in the same currency as the level they’re on.
+				// 降级时直接复制下一档等级的要求与币种，不做换算；会员存储金额与当前等级币种一致。
 				vipMember.TotalDeposit = lowerConfig.TotalDeposit
 				vipMember.TotalCashFlow = lowerConfig.CashFlowRequired
 				if lowerConfig.Currency != "" {
@@ -324,7 +320,7 @@ func (l *vipLogic) LevelRetentionActivity(ctx context.Context, vipConfigs []*use
 					vipMember.Currency = baseCurrency
 				}
 			}
-			// PeriodCashFlow is reset to zero; retention comparison already used converted value above.
+			// 周期流水此处重置为 0；保级比较已在上面使用换算后的值。
 			vipMember.PeriodCashFlow = decimal.Zero.String()
 			return &LevelRetentionResp{Retent: false, ChangeIsVip: changeIsVip, VipMember: vipMember}, nil
 		}
@@ -341,7 +337,7 @@ func (l *vipLogic) LevelPromotionActivity(logger log.Logger, nextLevel *userGrou
 
 	logger.Info("VipLevelChange member", "member", member, "level", nextLevel)
 
-	// Compare in a single currency: member amounts are in vip_member.currency, requirements in vip_level_config.currency.
+	// 统一币种比较：会员金额为 vip_member.currency，下一档要求为 vip_level_config.currency。
 	memberCurrency := member.VipMember.Currency
 	if memberCurrency == "" {
 		memberCurrency = baseCurrency
@@ -365,7 +361,7 @@ func (l *vipLogic) LevelPromotionActivity(logger log.Logger, nextLevel *userGrou
 	vipMember.LevelUpdatedAt = l.now.UnixMilli()
 	vipMember.LevelMaintainAt = l.now.UnixMilli()
 	vipMember.PeriodCashFlow = decimal.Zero.String()
-	// Align member with new level's currency (same approach as downgrade: copy currency; store amounts in that currency).
+	// 与降级一致：采用新等级币种，并将金额以该币种存储。
 	vipMember.Currency = nextLevelCurrency
 	vipMember.TotalDeposit = depositInNextCurrency.String()
 	vipMember.TotalCashFlow = cashFlowInNextCurrency.String()

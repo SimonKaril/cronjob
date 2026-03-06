@@ -135,7 +135,7 @@ func (l *vipLogic) SingleCompanyPromotionBonus(ctx workflow.Context, company *us
 		if !slices.Contains(company.Company.User.OpenCurrency, userCurrency) { // 用户最近充值币种不在公司开放币种范围内, 需转成公司默认币种
 			userCurrency = company.Company.User.DefaultCurrency
 		}
-		// LevelBonus is in vip_level_config.currency; need rate from base to that currency for conversion to userCurrency.
+		// LevelBonus 为 vip_level_config.currency；需取得 base 到该币种的汇率以便换算到 userCurrency。
 		configCurrency := reward.VipLevelConfig.Currency
 		if configCurrency == "" {
 			configCurrency = company.Company.User.DefaultCurrency
@@ -196,7 +196,7 @@ func (l *vipLogic) ListVipReward(company []int64) (map[int64][]*userGroup.VipRew
 }
 
 // 派发晋级彩金
-// userCurrency: currency to pay the bonus in; rateUser: exchange rate from company base to userCurrency; rateConfig: rate from company base to vip_level_config.currency (LevelBonus is in that currency).
+// userCurrency: 派发彩金使用的币种；rateUser: 公司 base 到 userCurrency 的汇率；rateConfig: base 到 vip_level_config.currency 的汇率（LevelBonus 为该币种）。
 func (l *vipLogic) BonusDistribution(reward *userGroup.VipReward, userCurrency, rateUser, rateConfig, timezone string) (rollback bool, err error) {
 	logx.WithContext(l.ctx).Infof("VipPromotionBonus distributing vipReward(%v)", reward)
 	if rateUser == "" {
