@@ -1131,6 +1131,7 @@ func tryUpgradeMember(info *userInfo, upgrade map[ClassifyMapKey][]ClassifyMapIt
 		needUpgrade       = false
 		currentConfigId   = info.currentConfigId
 		currentConfigType = info.currentConfigType
+		upgradedMap       = make(map[ClassifyMapKey]bool)
 	)
 	for {
 		key := ClassifyMapKey{SourceConfigId: currentConfigId, SourceType: currentConfigType}
@@ -1146,7 +1147,7 @@ func tryUpgradeMember(info *userInfo, upgrade map[ClassifyMapKey][]ClassifyMapIt
 				best = &items[i]
 			}
 		}
-		if best == nil || (currentConfigType == best.TargetType) {
+		if best == nil || (currentConfigType == best.TargetType) || upgradedMap[ClassifyMapKey{SourceConfigId: best.TargetConfigId, SourceType: best.TargetType}] {
 			break
 		}
 
@@ -1155,7 +1156,7 @@ func tryUpgradeMember(info *userInfo, upgrade map[ClassifyMapKey][]ClassifyMapIt
 		info.targetConfigType = best.TargetType
 		currentConfigId = best.TargetConfigId
 		currentConfigType = best.TargetType
-		break
+		upgradedMap[ClassifyMapKey{SourceConfigId: currentConfigId, SourceType: currentConfigType}] = true
 	}
 
 	return needUpgrade
