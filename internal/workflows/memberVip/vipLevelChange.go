@@ -164,7 +164,7 @@ func (l *vipLogic) SingleCompanyVipLevelChange(ctx workflow.Context, company *us
 			if member.VipMember.CurrentLevelId != 0 {
 				// 检查保级规则（保级流水按 vip_member.currency 与 vip_level_config.currency 换算后比较）
 				var levelRetentionResp LevelRetentionResp
-				err = workflow.ExecuteActivity(ctx, l.LevelRetentionActivity, vipConfig, member, exchangeRate, company.User.DefaultCurrency).Get(ctx, &levelRetentionResp)
+				err = workflow.ExecuteActivity(ctx, l.LevelRetentionActivity, vipConfig, member, exchangeRate).Get(ctx, &levelRetentionResp)
 				if err != nil {
 					continue
 				}
@@ -194,7 +194,7 @@ func (l *vipLogic) SingleCompanyVipLevelChange(ctx workflow.Context, company *us
 				// 检查晋级规则， 晋级规则不通过直接返回
 				levelPromotionResp := &LevelPromotionResp{}
 				// err = workflow.ExecuteActivity(ctx, l.LevelPromotionActivity, nextLevel, member).Get(ctx, &levelPromotionResp)
-				levelPromotionResp, err = l.LevelPromotionActivity(logger, nextLevel, member, exchangeRate, company.User.DefaultCurrency)
+				levelPromotionResp, err = l.LevelPromotionActivity(logger, nextLevel, member, exchangeRate)
 				if err != nil || !levelPromotionResp.Promoted {
 					break
 				}

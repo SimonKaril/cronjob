@@ -240,7 +240,7 @@ func (l *vipLogic) GetUserLastDepositCurrency(userIds []int64, startTimestamp, e
 	return userCurrencyMap, nil
 }
 
-func (l *vipLogic) LevelRetentionActivity(ctx context.Context, vipConfigs []*userGroup.VipLevelWithConfig, member *userGroup.VipMemberWithLevelAndConfig, exchangeRate map[string]decimal.Decimal, baseCurrency string) (*LevelRetentionResp, error) {
+func (l *vipLogic) LevelRetentionActivity(ctx context.Context, vipConfigs []*userGroup.VipLevelWithConfig, member *userGroup.VipMemberWithLevelAndConfig, exchangeRate map[string]decimal.Decimal) (*LevelRetentionResp, error) {
 	logx.WithContext(l.ctx).Infof("LevelRetentionActivity start for member(%v)", member)
 	defer logx.WithContext(l.ctx).Infof("LevelRetentionActivity end for member(%v)", member)
 	changeIsVip, vipLevelConfig, startTimeStamp := false, member.VipLevelConfig, member.VipMember.LevelMaintainAt
@@ -260,7 +260,14 @@ func (l *vipLogic) LevelRetentionActivity(ctx context.Context, vipConfigs []*use
 			logx.WithContext(l.ctx).Errorf("configCurrency is empty")
 			return nil, errors.New("configCurrency is empty")
 		}
-		maintainCashflowInConfigCurrency := maintainCashflow.Mul(exchangeRate[configCurrency])
+
+		rate, ok := exchangeRate[configCurrency]
+		if !ok || rate.IsZero() {
+			logx.WithContext(l.ctx).Errorf("exchangeRate[configCurrency] is not found or is zero")
+			return nil, errors.New("exchangeRate[configCurrency] is not found or is zero")
+		}
+
+		maintainCashflowInConfigCurrency := maintainCashflow.Mul(rate)
 		maintainThreshold := decimal.RequireFromString(vipLevelConfig.MaintainCashFlow)
 
 		if maintainCashflowInConfigCurrency.LessThan(maintainThreshold) {
@@ -297,7 +304,7 @@ func (l *vipLogic) LevelRetentionActivity(ctx context.Context, vipConfigs []*use
 	return &LevelRetentionResp{Retent: true, ChangeIsVip: changeIsVip, VipMember: nil}, nil
 }
 
-func (l *vipLogic) LevelPromotionActivity(logger log.Logger, nextLevel *userGroup.VipLevelWithConfig, member *userGroup.VipMemberWithLevelAndConfig, exchangeRate map[string]decimal.Decimal, baseCurrency string) (*LevelPromotionResp, error) {
+func (l *vipLogic) LevelPromotionActivity(logger log.Logger, nextLevel *userGroup.VipLevelWithConfig, member *userGroup.VipMemberWithLevelAndConfig, exchangeRate map[string]decimal.Decimal) (*LevelPromotionResp, error) {
 	logger.Info("LevelPromotionActivity start for member", "member", member)
 	defer logger.Info("LevelPromotionActivity end for member", "member", member)
 	nextLevelRequirement, changeIsVip := nextLevel.VipLevelConfig, false
@@ -309,10 +316,18 @@ func (l *vipLogic) LevelPromotionActivity(logger log.Logger, nextLevel *userGrou
 		return nil, errors.New("nextLevelCurrency is empty")
 	}
 
+	rate, ok := exchangeRate[nextLevelCurrency]
+	if !ok || rate.IsZero() {
+		logx.WithContext(l.ctx).Errorf("exchangeRate[nextLevelCurrency] is not found or is zero")
+		return nil, errors.New("exchangeRate[nextLevelCurrency] is not found or is zero")
+	}
+
 	memberTotalDeposit := decimal.RequireFromString(member.VipMember.TotalDeposit)
-	depositInNextCurrency := memberTotalDeposit.Mul(exchangeRate[nextLevelCurrency])
+	depositInNextCurrency := memberTotalDeposit.Mul(rate)
+
 	memberTotalCashFlow := decimal.RequireFromString(member.VipMember.TotalCashFlow)
-	cashFlowInNextCurrency := memberTotalCashFlow.Mul(exchangeRate[nextLevelCurrency])
+	cashFlowInNextCurrency := memberTotalCashFlow.Mul(rate)
+
 	requiredDeposit := decimal.RequireFromString(nextLevelRequirement.TotalDeposit)
 	requiredCashFlow := decimal.RequireFromString(nextLevelRequirement.CashFlowRequired)
 

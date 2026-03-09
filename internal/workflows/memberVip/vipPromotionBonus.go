@@ -140,12 +140,19 @@ func (l *vipLogic) SingleCompanyPromotionBonus(ctx workflow.Context, company *us
 		if configCurrency == "" {
 			configCurrency = company.Company.User.DefaultCurrency
 		}
-		rateConfig := rate[configCurrency]
-		if rateConfig == "" {
-			rateConfig = "1"
+		rateConfig, ok := rate[configCurrency]
+		if !ok || rateConfig == "" {
+			logx.WithContext(l.ctx).Errorf("ListRate no rate for configCurrency(%v)", configCurrency)
+			return errors.New(fmt.Sprintf("ListRate no rate for configCurrency(%v)", configCurrency))
 		}
+		rateUser, ok := rate[userCurrency]
+		if !ok || rateUser == "" {
+			logx.WithContext(l.ctx).Errorf("ListRate no rate for userCurrency(%v)", userCurrency)
+			return errors.New(fmt.Sprintf("ListRate no rate for userCurrency(%v)", userCurrency))
+		}
+
 		var rollback bool
-		err := workflow.ExecuteActivity(ctx, l.BonusDistribution, reward, userCurrency, rate[userCurrency], rateConfig, company.Company.CompanyExtra.Timezone).Get(ctx, &rollback)
+		err := workflow.ExecuteActivity(ctx, l.BonusDistribution, reward, userCurrency, rateUser, rateConfig, company.Company.CompanyExtra.Timezone).Get(ctx, &rollback)
 		if err != nil && !rollback {
 			logger.Error("bonusDistribution failed for user", "userId", reward.UserId, "error", err)
 			return err
