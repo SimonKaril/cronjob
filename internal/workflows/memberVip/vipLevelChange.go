@@ -124,13 +124,6 @@ func (l *vipLogic) SingleCompanyVipLevelChange(ctx workflow.Context, company *us
 	logger := workflow.GetLogger(ctx)
 	logger.Info("processCompanyVipLevelChange", "company", company.User.Account)
 
-	var exchangeRate map[string]decimal.Decimal
-	err := workflow.ExecuteActivity(ctx, l.GetExchangeRateActivity, company).Get(ctx, &exchangeRate)
-	if err != nil {
-		logger.Error("ListManualExchangeRate error", "request", company, "error", err)
-		return err
-	}
-	logger.Info("ExchangeRate", "company", company.User.Account, "exchangeRate", exchangeRate)
 	req := &userGroup.StreamVipMemberRequest{CompanyId: company.User.Id, IncludeZero: true}
 	stream, err := l.svcCtx.RpcCli.MemberVipRpcClient().StreamVipMember(l.ctx, req)
 	if err != nil {
@@ -154,6 +147,20 @@ func (l *vipLogic) SingleCompanyVipLevelChange(ctx workflow.Context, company *us
 			if member.VipMember.DowngradeAt == 0 {
 				member.VipMember.DowngradeAt = company.User.CreateTime
 			}
+
+			baseCurrencyForRate := member.VipMember.Currency
+			if baseCurrencyForRate == "" {
+				logger.Error("baseCurrencyForRate is empty", "member", member)
+				continue
+			}
+
+			var exchangeRate map[string]decimal.Decimal
+			err := workflow.ExecuteActivity(ctx, l.GetExchangeRateActivity, company, baseCurrencyForRate).Get(ctx, &exchangeRate)
+			if err != nil {
+				logger.Error("GetExchangeRateActivity error", "request", company, "member", member, "error", err)
+				continue
+			}
+
 			if member.VipMember.CurrentLevelId != 0 {
 				// 检查保级规则（保级流水按 vip_member.currency 与 vip_level_config.currency 换算后比较）
 				var levelRetentionResp LevelRetentionResp

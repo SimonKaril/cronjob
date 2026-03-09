@@ -86,14 +86,14 @@ func (l *vipLogic) ListVipConfigActivity(ctx context.Context, companyIds []int64
 	return resp, nil
 }
 
-func (l *vipLogic) GetExchangeRateActivity(ctx context.Context, company *users.Company) (map[string]decimal.Decimal, error) {
+func (l *vipLogic) GetExchangeRateActivity(ctx context.Context, company *users.Company, baseCurrency string) (map[string]decimal.Decimal, error) {
 	logx.WithContext(l.ctx).Infof("GetExchangeRateActivity start for company(%s)", company.User.Account)
 	defer logx.WithContext(l.ctx).Infof("GetExchangeRateActivity end for company(%s)", company.User.Account)
 	exchangeRate := make(map[string]decimal.Decimal)
 	currencyReq := &currency.ListManualExchangeRateRequest{
 		Pagination:   &currency.Pagination{Page: 1, PageSize: 100},
 		CompanyId:    company.User.Id,
-		BaseCurrency: company.User.DefaultCurrency,
+		BaseCurrency: baseCurrency,
 	}
 	// 尝试使用ctx传入字段信息
 	rateCtx := metadata.SetOutgoingContextMetadataMap(l.ctx, map[string]interface{}{"Unscoped": true})
@@ -240,37 +240,6 @@ func (l *vipLogic) GetUserLastDepositCurrency(userIds []int64, startTimestamp, e
 	return userCurrencyMap, nil
 }
 
-// convertAmountToTarget 按给定汇率将金额从 fromCurrency 转换为 toCurrency。
-// rates 的 key 为目标币种代码，value 为从 base 到该币种的汇率（即 amount_in_target = amount_in_base * rate[target]）。
-// baseCurrency 为公司默认币种；某币种不在 map 中时视为 base（汇率为 1）；rates 为 nil 时不转换（视为同币种比较）。
-func convertAmountToTarget(amount decimal.Decimal, fromCurrency, toCurrency, baseCurrency string, rates map[string]decimal.Decimal) (decimal.Decimal, error) {
-	if fromCurrency == toCurrency {
-		return amount, nil
-	}
-	if rates == nil {
-		return decimal.Zero, errors.New("rates is nil")
-	}
-	getRate := func(cur string) (decimal.Decimal, error) {
-		if cur == baseCurrency {
-			return decimal.NewFromInt(1), nil
-		}
-		r, ok := rates[cur]
-		if !ok || r.IsZero() {
-			return decimal.Zero, errors.New("not found in rates")
-		}
-		return r, nil
-	}
-	rateFrom, err := getRate(fromCurrency)
-	if err != nil {
-		return amount, errors.New("fromCurrency not found in rates")
-	}
-	rateTo, err := getRate(toCurrency)
-	if err != nil {
-		return amount, errors.New("toCurrency not found in rates")
-	}
-	return amount.Div(rateFrom).Mul(rateTo), nil
-}
-
 func (l *vipLogic) LevelRetentionActivity(ctx context.Context, vipConfigs []*userGroup.VipLevelWithConfig, member *userGroup.VipMemberWithLevelAndConfig, exchangeRate map[string]decimal.Decimal, baseCurrency string) (*LevelRetentionResp, error) {
 	logx.WithContext(l.ctx).Infof("LevelRetentionActivity start for member(%v)", member)
 	defer logx.WithContext(l.ctx).Infof("LevelRetentionActivity end for member(%v)", member)
@@ -286,22 +255,12 @@ func (l *vipLogic) LevelRetentionActivity(ctx context.Context, vipConfigs []*use
 		vipMember := member.VipMember
 		vipMember.LevelMaintainAt = now
 		maintainCashflow, _ := decimal.NewFromString(vipMember.PeriodCashFlow)
-		// 确定币种：周期流水用 vip_member.currency，保级阈值用 vip_level_config.currency；未设置时回退为公司默认币种。
-		memberCurrency := vipMember.Currency
-		if memberCurrency == "" {
-			memberCurrency = baseCurrency
-		}
 		configCurrency := vipLevelConfig.Currency
 		if configCurrency == "" {
-			configCurrency = baseCurrency
+			logx.WithContext(l.ctx).Errorf("configCurrency is empty")
+			return nil, errors.New("configCurrency is empty")
 		}
-
-		// 统一按等级配置币种比较：将会员 PeriodCashFlow 换算为等级配置币种后与 MaintainCashFlow 比较。
-		maintainCashflowInConfigCurrency, err := convertAmountToTarget(maintainCashflow, memberCurrency, configCurrency, baseCurrency, exchangeRate)
-		if err != nil {
-			logx.WithContext(l.ctx).Errorf("convertAmountToTarget failed: %v", err)
-			return nil, err
-		}
+		maintainCashflowInConfigCurrency := maintainCashflow.Mul(exchangeRate[configCurrency])
 		maintainThreshold := decimal.RequireFromString(vipLevelConfig.MaintainCashFlow)
 
 		if maintainCashflowInConfigCurrency.LessThan(maintainThreshold) {
@@ -322,11 +281,11 @@ func (l *vipLogic) LevelRetentionActivity(ctx context.Context, vipConfigs []*use
 				// 降级时直接复制下一档等级的要求与币种，不做换算；会员存储金额与当前等级币种一致。
 				vipMember.TotalDeposit = lowerConfig.TotalDeposit
 				vipMember.TotalCashFlow = lowerConfig.CashFlowRequired
-				if lowerConfig.Currency != "" {
-					vipMember.Currency = lowerConfig.Currency
-				} else {
-					vipMember.Currency = baseCurrency
+				if lowerConfig.Currency == "" {
+					logx.WithContext(l.ctx).Errorf("lowerConfig.Currency is empty")
+					return nil, errors.New("lowerConfig.Currency is empty")
 				}
+				vipMember.Currency = lowerConfig.Currency
 			}
 			// 周期流水此处重置为 0；保级比较已在上面使用换算后的值。
 			vipMember.PeriodCashFlow = decimal.Zero.String()
@@ -342,30 +301,18 @@ func (l *vipLogic) LevelPromotionActivity(logger log.Logger, nextLevel *userGrou
 	logger.Info("LevelPromotionActivity start for member", "member", member)
 	defer logger.Info("LevelPromotionActivity end for member", "member", member)
 	nextLevelRequirement, changeIsVip := nextLevel.VipLevelConfig, false
-
 	logger.Info("VipLevelChange member", "member", member, "level", nextLevel)
 
-	// 统一币种比较：会员金额为 vip_member.currency，下一档要求为 vip_level_config.currency。
-	memberCurrency := member.VipMember.Currency
-	if memberCurrency == "" {
-		memberCurrency = baseCurrency
-	}
 	nextLevelCurrency := nextLevelRequirement.Currency
 	if nextLevelCurrency == "" {
-		nextLevelCurrency = baseCurrency
+		logx.WithContext(l.ctx).Errorf("nextLevelCurrency is empty")
+		return nil, errors.New("nextLevelCurrency is empty")
 	}
+
 	memberTotalDeposit := decimal.RequireFromString(member.VipMember.TotalDeposit)
+	depositInNextCurrency := memberTotalDeposit.Mul(exchangeRate[nextLevelCurrency])
 	memberTotalCashFlow := decimal.RequireFromString(member.VipMember.TotalCashFlow)
-	depositInNextCurrency, err := convertAmountToTarget(memberTotalDeposit, memberCurrency, nextLevelCurrency, baseCurrency, exchangeRate)
-	if err != nil {
-		logx.WithContext(l.ctx).Errorf("convertAmountToTarget failed: %v", err)
-		return nil, err
-	}
-	cashFlowInNextCurrency, err := convertAmountToTarget(memberTotalCashFlow, memberCurrency, nextLevelCurrency, baseCurrency, exchangeRate)
-	if err != nil {
-		logx.WithContext(l.ctx).Errorf("convertAmountToTarget failed: %v", err)
-		return nil, err
-	}
+	cashFlowInNextCurrency := memberTotalCashFlow.Mul(exchangeRate[nextLevelCurrency])
 	requiredDeposit := decimal.RequireFromString(nextLevelRequirement.TotalDeposit)
 	requiredCashFlow := decimal.RequireFromString(nextLevelRequirement.CashFlowRequired)
 
