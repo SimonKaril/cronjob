@@ -5,7 +5,7 @@ go 1.23.0
 // toolchain go1.23.6
 
 require (
-	git.168tzi.com/cash/common v1.1.255-0.20260212070352-2eee4124ad45
+	git.168tzi.com/cash/common v1.1.255-0.20260306074821-aa126c5d5013
 	github.com/google/uuid v1.6.0
 	github.com/jinzhu/now v1.1.5
 	github.com/pkg/errors v0.9.1
@@ -14,6 +14,7 @@ require (
 	github.com/zeromicro/go-zero v1.7.2
 	go.temporal.io/api v1.46.0
 	go.temporal.io/sdk v1.34.0
+	golang.org/x/sync v0.11.0
 )
 
 require (
@@ -110,7 +111,6 @@ require (
 	golang.org/x/crypto v0.35.0 // indirect
 	golang.org/x/net v0.36.0 // indirect
 	golang.org/x/oauth2 v0.22.0 // indirect
-	golang.org/x/sync v0.11.0 // indirect
 	golang.org/x/sys v0.30.0 // indirect
 	golang.org/x/term v0.29.0 // indirect
 	golang.org/x/text v0.22.0 // indirect

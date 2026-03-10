@@ -86,14 +86,14 @@ func (l *vipLogic) ListVipConfigActivity(ctx context.Context, companyIds []int64
 	return resp, nil
 }
 
-func (l *vipLogic) GetExchangeRateActivity(ctx context.Context, company *users.Company) (map[string]decimal.Decimal, error) {
+func (l *vipLogic) GetExchangeRateActivity(ctx context.Context, company *users.Company, baseCurrency string) (map[string]decimal.Decimal, error) {
 	logx.WithContext(l.ctx).Infof("GetExchangeRateActivity start for company(%s)", company.User.Account)
 	defer logx.WithContext(l.ctx).Infof("GetExchangeRateActivity end for company(%s)", company.User.Account)
 	exchangeRate := make(map[string]decimal.Decimal)
 	currencyReq := &currency.ListManualExchangeRateRequest{
 		Pagination:   &currency.Pagination{Page: 1, PageSize: 100},
 		CompanyId:    company.User.Id,
-		BaseCurrency: company.User.DefaultCurrency,
+		BaseCurrency: baseCurrency,
 	}
 	// 尝试使用ctx传入字段信息
 	rateCtx := metadata.SetOutgoingContextMetadataMap(l.ctx, map[string]interface{}{"Unscoped": true})
@@ -240,7 +240,7 @@ func (l *vipLogic) GetUserLastDepositCurrency(userIds []int64, startTimestamp, e
 	return userCurrencyMap, nil
 }
 
-func (l *vipLogic) LevelRetentionActivity(ctx context.Context, vipConfigs []*userGroup.VipLevelWithConfig, member *userGroup.VipMemberWithLevelAndConfig) (*LevelRetentionResp, error) {
+func (l *vipLogic) LevelRetentionActivity(ctx context.Context, vipConfigs []*userGroup.VipLevelWithConfig, member *userGroup.VipMemberWithLevelAndConfig, exchangeRate map[string]decimal.Decimal) (*LevelRetentionResp, error) {
 	logx.WithContext(l.ctx).Infof("LevelRetentionActivity start for member(%v)", member)
 	defer logx.WithContext(l.ctx).Infof("LevelRetentionActivity end for member(%v)", member)
 	changeIsVip, vipLevelConfig, startTimeStamp := false, member.VipLevelConfig, member.VipMember.LevelMaintainAt
@@ -255,7 +255,22 @@ func (l *vipLogic) LevelRetentionActivity(ctx context.Context, vipConfigs []*use
 		vipMember := member.VipMember
 		vipMember.LevelMaintainAt = now
 		maintainCashflow, _ := decimal.NewFromString(vipMember.PeriodCashFlow)
-		if maintainCashflow.LessThan(decimal.RequireFromString(vipLevelConfig.MaintainCashFlow)) {
+		configCurrency := vipLevelConfig.Currency
+		if configCurrency == "" {
+			logx.WithContext(l.ctx).Errorf("configCurrency is empty")
+			return nil, errors.New("configCurrency is empty")
+		}
+
+		rate, ok := exchangeRate[configCurrency]
+		if !ok || rate.IsZero() {
+			logx.WithContext(l.ctx).Errorf("exchangeRate[configCurrency] is not found or is zero")
+			return nil, errors.New("exchangeRate[configCurrency] is not found or is zero")
+		}
+
+		maintainCashflowInConfigCurrency := maintainCashflow.Mul(rate)
+		maintainThreshold := decimal.RequireFromString(vipLevelConfig.MaintainCashFlow)
+
+		if maintainCashflowInConfigCurrency.LessThan(maintainThreshold) {
 			logx.WithContext(l.ctx).Infof("Cronjob VipLevelChange member downgrade for member(%v)", member)
 			// 保级周期内流水不满足保级流水，降级
 			vipMember.LevelUpdatedAt = now
@@ -267,10 +282,19 @@ func (l *vipLogic) LevelRetentionActivity(ctx context.Context, vipConfigs []*use
 				vipMember.TotalCashFlow = decimal.Zero.String()
 				changeIsVip = true
 			} else {
-				vipMember.CurrentLevelId = vipConfigs[member.CurrentLevel.Level-2].VipLevel.Id
-				vipMember.TotalDeposit = vipConfigs[member.CurrentLevel.Level-2].VipLevelConfig.TotalDeposit
-				vipMember.TotalCashFlow = vipConfigs[member.CurrentLevel.Level-2].VipLevelConfig.CashFlowRequired
+				lowerLevelWithConfig := vipConfigs[member.CurrentLevel.Level-2]
+				lowerConfig := lowerLevelWithConfig.VipLevelConfig
+				vipMember.CurrentLevelId = lowerLevelWithConfig.VipLevel.Id
+				// 降级时直接复制下一档等级的要求与币种，不做换算；会员存储金额与当前等级币种一致。
+				vipMember.TotalDeposit = lowerConfig.TotalDeposit
+				vipMember.TotalCashFlow = lowerConfig.CashFlowRequired
+				if lowerConfig.Currency == "" {
+					logx.WithContext(l.ctx).Errorf("lowerConfig.Currency is empty")
+					return nil, errors.New("lowerConfig.Currency is empty")
+				}
+				vipMember.Currency = lowerConfig.Currency
 			}
+			// 周期流水此处重置为 0；保级比较已在上面使用换算后的值。
 			vipMember.PeriodCashFlow = decimal.Zero.String()
 			return &LevelRetentionResp{Retent: false, ChangeIsVip: changeIsVip, VipMember: vipMember}, nil
 		}
@@ -280,14 +304,34 @@ func (l *vipLogic) LevelRetentionActivity(ctx context.Context, vipConfigs []*use
 	return &LevelRetentionResp{Retent: true, ChangeIsVip: changeIsVip, VipMember: nil}, nil
 }
 
-func (l *vipLogic) LevelPromotionActivity(logger log.Logger, nextLevel *userGroup.VipLevelWithConfig, member *userGroup.VipMemberWithLevelAndConfig) (*LevelPromotionResp, error) {
+func (l *vipLogic) LevelPromotionActivity(logger log.Logger, nextLevel *userGroup.VipLevelWithConfig, member *userGroup.VipMemberWithLevelAndConfig, exchangeRate map[string]decimal.Decimal) (*LevelPromotionResp, error) {
 	logger.Info("LevelPromotionActivity start for member", "member", member)
 	defer logger.Info("LevelPromotionActivity end for member", "member", member)
 	nextLevelRequirement, changeIsVip := nextLevel.VipLevelConfig, false
-
 	logger.Info("VipLevelChange member", "member", member, "level", nextLevel)
-	if decimal.RequireFromString(member.VipMember.TotalDeposit).LessThan(decimal.RequireFromString(nextLevelRequirement.TotalDeposit)) ||
-		decimal.RequireFromString(member.VipMember.TotalCashFlow).LessThan(decimal.RequireFromString(nextLevelRequirement.CashFlowRequired)) {
+
+	nextLevelCurrency := nextLevelRequirement.Currency
+	if nextLevelCurrency == "" {
+		logx.WithContext(l.ctx).Errorf("nextLevelCurrency is empty")
+		return nil, errors.New("nextLevelCurrency is empty")
+	}
+
+	rate, ok := exchangeRate[nextLevelCurrency]
+	if !ok || rate.IsZero() {
+		logx.WithContext(l.ctx).Errorf("exchangeRate[nextLevelCurrency] is not found or is zero")
+		return nil, errors.New("exchangeRate[nextLevelCurrency] is not found or is zero")
+	}
+
+	memberTotalDeposit := decimal.RequireFromString(member.VipMember.TotalDeposit)
+	depositInNextCurrency := memberTotalDeposit.Mul(rate)
+
+	memberTotalCashFlow := decimal.RequireFromString(member.VipMember.TotalCashFlow)
+	cashFlowInNextCurrency := memberTotalCashFlow.Mul(rate)
+
+	requiredDeposit := decimal.RequireFromString(nextLevelRequirement.TotalDeposit)
+	requiredCashFlow := decimal.RequireFromString(nextLevelRequirement.CashFlowRequired)
+
+	if depositInNextCurrency.LessThan(requiredDeposit) || cashFlowInNextCurrency.LessThan(requiredCashFlow) {
 		return &LevelPromotionResp{Promoted: false, ChangeIsVip: changeIsVip, VipMember: nil}, nil
 	}
 	// 晋级
@@ -295,6 +339,10 @@ func (l *vipLogic) LevelPromotionActivity(logger log.Logger, nextLevel *userGrou
 	vipMember.LevelUpdatedAt = l.now.UnixMilli()
 	vipMember.LevelMaintainAt = l.now.UnixMilli()
 	vipMember.PeriodCashFlow = decimal.Zero.String()
+	// 与降级一致：采用新等级币种，并将金额以该币种存储。
+	vipMember.Currency = nextLevelCurrency
+	vipMember.TotalDeposit = depositInNextCurrency.String()
+	vipMember.TotalCashFlow = cashFlowInNextCurrency.String()
 	if vipMember.CurrentLevelId == 0 {
 		changeIsVip = true
 		vipMember.CompanyId = member.VipMember.CompanyId
