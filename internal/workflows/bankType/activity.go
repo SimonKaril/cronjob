@@ -1185,12 +1185,15 @@ func tryDowngradeMember(info *userInfo, downgrade []ClassifyMapItem) bool {
 			dest = &item
 		}
 	}
+
 	if dest != nil && info.targetConfigId != dest.TargetConfigId && info.targetConfigType != dest.TargetType {
 		info.targetConfigId = dest.TargetConfigId
 		info.targetConfigType = dest.TargetType
-	} else if dest == nil || info.RollingDepositAmount.Equal(decimal.Zero) {
-		info.targetConfigId = 0
-		info.targetConfigType = "N"
+	}
+
+	if dest == nil && len(downgrade) > 0 {
+		info.targetConfigId = downgrade[0].TargetConfigId
+		info.targetConfigType = downgrade[0].TargetType
 	}
 
 	return needDowngrade
