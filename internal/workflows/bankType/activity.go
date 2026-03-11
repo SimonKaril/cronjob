@@ -233,13 +233,15 @@ func (l *logic) ClassifyAndPersistMemberActivity(ctx context.Context, params Cla
 	for _, r := range params.UpgradeRules {
 		upgradeMapMulti[r.Key] = append(upgradeMapMulti[r.Key], r.Item)
 	}
-	downgradeMapMulti := make(map[ClassifyMapKey][]ClassifyMapItem, len(params.DowngradeRules))
+
+	downgradeMapMulti := make([]ClassifyMapItem, 0)
 	for _, r := range params.DowngradeRules {
-		downgradeMapMulti[r.Key] = append(downgradeMapMulti[r.Key], r.Item)
+		downgradeMapMulti = append(downgradeMapMulti, r.Item)
 	}
 	for _, info := range userInfoMap {
 		if !tryUpgradeMember(&info, upgradeMapMulti) {
 			_ = tryDowngradeMember(&info, downgradeMapMulti)
+
 		}
 		if err := persistRolling(context.TODO(), &l.svcCtx.RpcCli, &info); err != nil {
 			return err
@@ -1162,7 +1164,8 @@ func tryUpgradeMember(info *userInfo, upgrade map[ClassifyMapKey][]ClassifyMapIt
 	return needUpgrade
 }
 
-func tryDowngradeMember(info *userInfo, downgrade map[ClassifyMapKey][]ClassifyMapItem) bool {
+// tryDowngradeMember 会员跨级降级：仅按当前档位 key 查表，取金额仍可达的最高档；若金额低于所有档则取最低档
+func tryDowngradeMember(info *userInfo, downgrade []ClassifyMapItem) bool {
 	if info.isSkipClassification {
 		return false
 	}
@@ -1171,22 +1174,23 @@ func tryDowngradeMember(info *userInfo, downgrade map[ClassifyMapKey][]ClassifyM
 		needDowngrade = false
 	)
 
-	list := []ClassifyMapItem{}
-	for _, items := range downgrade {
-		list = append(list, items...)
-	}
-
-	slices.SortFunc(list, func(a, b ClassifyMapItem) int {
+	slices.SortFunc(downgrade, func(a, b ClassifyMapItem) int {
 		return a.ThresholdAmount.Cmp(b.ThresholdAmount)
 	})
 
-	for _, item := range list {
-		if item.ThresholdAmount.GreaterThan(info.RollingDepositAmount) {
+	var dest *ClassifyMapItem
+	for _, item := range downgrade {
+		if info.RollingDepositAmount.GreaterThanOrEqual(item.ThresholdAmount) {
 			needDowngrade = true
-			info.targetConfigId = item.TargetConfigId
-			info.targetConfigType = item.TargetType
-			break
+			dest = &item
 		}
+	}
+	if dest != nil && info.targetConfigId != dest.TargetConfigId && info.targetConfigType != dest.TargetType {
+		info.targetConfigId = dest.TargetConfigId
+		info.targetConfigType = dest.TargetType
+	} else if dest == nil || info.RollingDepositAmount.Equal(decimal.Zero) {
+		info.targetConfigId = 0
+		info.targetConfigType = "N"
 	}
 
 	return needDowngrade
