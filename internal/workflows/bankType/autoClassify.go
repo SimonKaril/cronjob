@@ -243,47 +243,24 @@ func buildAgentUpgradeMap(items []*userGroup.AgentBankTypeAutoMap) map[ClassifyM
 
 // buildMemberDowngradeMap 基于策略构造：source(key)->候选目标(取strategy_order最小者)
 // 需要采用双循环
-func buildMemberDowngradeMap(strats []*userGroup.MemberBankTypeAutoStrategy) map[ClassifyMapKey]ClassifyMapItem {
-	m := make(map[ClassifyMapKey]ClassifyMapItem)
+func buildMemberDowngradeMap(strats []*userGroup.MemberBankTypeAutoStrategy) []ClassifyMapItem {
+	m := make([]ClassifyMapItem, 0)
 	// 先构造基础索引
 	for _, s := range strats {
 		if s == nil {
 			continue
 		}
 		thresholdAmount := decimal.RequireFromString(s.ThresholdAmount)
-		key := ClassifyMapKey{SourceConfigId: s.TargetConfigId, SourceType: s.TargetType}
-		if _, ok := m[key]; !ok || thresholdAmount.LessThan(m[key].ThresholdAmount) {
-			m[key] = ClassifyMapItem{
-				TargetConfigId:  s.TargetConfigId,
-				TargetType:      s.TargetType,
-				ThresholdAmount: thresholdAmount,
-				StrategyOrder:   s.StrategyOrder,
-			}
-		}
-		// 找前一个策略（降级）
-		// 初始化最大threshold amount
-		maxThresholdAmount := decimal.Zero
-		for _, ts := range strats {
-			if ts == nil {
-				continue
-			}
-			tsThresholdAmount := decimal.RequireFromString(ts.ThresholdAmount)
-			if ts.Status != userGroup.BankTypeStatus_BankTypeEnabled ||
-				ts.TargetConfigId == s.TargetConfigId || tsThresholdAmount.GreaterThanOrEqual(thresholdAmount) {
-				continue
-			}
-			if tsThresholdAmount.GreaterThan(maxThresholdAmount) {
-				item := ClassifyMapItem{
-					TargetConfigId:  ts.TargetConfigId,
-					TargetType:      ts.TargetType,
-					ThresholdAmount: m[key].ThresholdAmount,
-					StrategyOrder:   ts.StrategyOrder,
-				}
-				m[key] = item
-				maxThresholdAmount = tsThresholdAmount
-			}
-		}
+		m = append(m, ClassifyMapItem{
+			TargetConfigId:  s.TargetConfigId,
+			TargetType:      s.TargetType,
+			ThresholdAmount: thresholdAmount,
+			StrategyOrder:   s.StrategyOrder,
+		})
 	}
+	slices.SortFunc(m, func(a, b ClassifyMapItem) int {
+		return a.ThresholdAmount.Cmp(b.ThresholdAmount)
+	})
 	return m
 }
 
@@ -345,16 +322,16 @@ func buildClassifyRule(upgradeMap map[ClassifyMapKey]ClassifyMapItem, downgradeM
 }
 
 // buildMemberClassifyRule 会员专用：升级为多档（同 key 多条规则），降级为单档
-func buildMemberClassifyRule(upgradeMap map[ClassifyMapKey][]ClassifyMapItem, downgradeMap map[ClassifyMapKey]ClassifyMapItem) ([]ClassifyRule, []ClassifyRule) {
+func buildMemberClassifyRule(upgradeMap map[ClassifyMapKey][]ClassifyMapItem, downgradeMap []ClassifyMapItem) ([]ClassifyRule, []ClassifyRule) {
 	upgradeRules := make([]ClassifyRule, 0)
 	for k, items := range upgradeMap {
 		for _, v := range items {
 			upgradeRules = append(upgradeRules, ClassifyRule{Key: k, Item: v})
 		}
 	}
-	downgradeRules := make([]ClassifyRule, 0, len(downgradeMap))
-	for k, v := range downgradeMap {
-		downgradeRules = append(downgradeRules, ClassifyRule{Key: k, Item: v})
+	downgradeRules := make([]ClassifyRule, 0)
+	for _, v := range downgradeMap {
+		downgradeRules = append(downgradeRules, ClassifyRule{Key: ClassifyMapKey{SourceConfigId: v.TargetConfigId, SourceType: v.TargetType}, Item: v})
 	}
 	return upgradeRules, downgradeRules
 }
