@@ -1191,7 +1191,7 @@ func tryDowngradeMember(info *userInfo, downgrade []ClassifyMapItem) bool {
 		info.targetConfigType = dest.TargetType
 	}
 
-	if dest == nil && len(downgrade) > 0 && downgrade[0].TargetType != base.DefaultBankType {
+	if dest == nil && len(downgrade) > 0 && info.currentConfigType != base.DefaultBankType {
 		info.targetConfigId = downgrade[0].TargetConfigId
 		info.targetConfigType = downgrade[0].TargetType
 	}
