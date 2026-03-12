@@ -18,9 +18,12 @@ func (l *UserEventLogic) StartBroadcastUserOnlineWorkflow(ctx *svc.ServiceContex
 	checkInterval := ctx.Config.CronjobInterval.BroadcastUserOnlineInterval
 	id := fmt.Sprintf("%s-%s", BroadcastUserOnlineWorkflowQueue, time.Now().Format("20060102150405"))
 	options := client.StartWorkflowOptions{
-		ID:           id,
-		TaskQueue:    BroadcastUserOnlineWorkflowQueue,
-		CronSchedule: checkInterval, // cron表达式
+		ID:                       id,
+		TaskQueue:                BroadcastUserOnlineWorkflowQueue,
+		CronSchedule:             checkInterval, // cron表达式
+		WorkflowExecutionTimeout: time.Minute * 30,
+		WorkflowRunTimeout:       time.Minute * 20,
+		WorkflowTaskTimeout:      time.Minute,
 	}
 	_, err := l.svcCtx.TemporalCli.ExecuteWorkflow(l.ctx, options, l.BroadcastUserOnlineWorkflow)
 	if err != nil {
@@ -43,6 +46,7 @@ func (l *UserEventLogic) BroadcastUserOnlineWorkflow(ctx workflow.Context) error
 	}
 	logger.Info("BroadcastUserOnline onlineCompanyIds", "onlineCompanyIds", onlineCompanyIds)
 
+	onlineCompanyIds = lo.Uniq(onlineCompanyIds)
 	// 每个公司 开启一个子任务
 	var futures []workflow.ChildWorkflowFuture
 	for _, companyId := range onlineCompanyIds {
