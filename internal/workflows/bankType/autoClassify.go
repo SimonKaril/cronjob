@@ -101,7 +101,7 @@ func (l *logic) AgentAutoClassifyChild(ctx workflow.Context, company *users.Comp
 		return nil
 	}
 	// build agent map
-	agentUpgradeMap := buildAgentUpgradeMap(agentAutoMaps)
+	agentUpgradeMap := buildAgentUpgradeMap(agentStrategies)
 	agentDowngradeMap := buildAgentDowngradeMap(agentStrategies)
 	// build classify rule
 	upgradeRules, downgradeRules := buildClassifyRule(agentUpgradeMap, agentDowngradeMap)
@@ -223,21 +223,35 @@ func buildMemberUpgradeMap(items []*userGroup.MemberBankTypeAutoMap) map[Classif
 }
 
 // buildAgentUpgradeMap 基于 AutoMap 构造：source(key)->候选目标(取strategy_order最小者)
-func buildAgentUpgradeMap(items []*userGroup.AgentBankTypeAutoMap) map[ClassifyMapKey]ClassifyMapItem {
-	m := make(map[ClassifyMapKey]ClassifyMapItem)
-	for _, it := range items {
-		thresholdAmount := decimal.RequireFromString(it.ThresholdAmount)
-		key := ClassifyMapKey{SourceConfigId: it.SourceConfigId, SourceType: it.SourceType}
-		if old, ok := m[key]; !ok || thresholdAmount.LessThan(old.ThresholdAmount) {
-			newItem := ClassifyMapItem{
-				TargetConfigId:  it.TargetConfigId,
-				TargetType:      it.TargetType,
-				ThresholdAmount: thresholdAmount,
-				StrategyOrder:   it.StrategyOrder,
+func buildAgentUpgradeMap(strats []*userGroup.AgentBankTypeAutoStrategy) map[ClassifyMapKey][]ClassifyMapItem {
+	m := make(map[ClassifyMapKey][]ClassifyMapItem)
+	for _, s := range strats {
+		if s == nil || s.Status != userGroup.BankTypeStatus_BankTypeEnabled {
+			continue
+		}
+		for _, source := range s.SourceConfigs {
+			if source == nil {
+				continue
 			}
-			m[key] = newItem
+			key := ClassifyMapKey{SourceConfigId: source.Id, SourceType: source.Type}
+			if _, ok := m[key]; !ok {
+				m[key] = make([]ClassifyMapItem, 0)
+			}
+			m[key] = append(m[key], ClassifyMapItem{
+				TargetConfigId:  s.TargetConfigId,
+				TargetType:      s.TargetType,
+				ThresholdAmount: decimal.RequireFromString(s.ThresholdAmount),
+				StrategyOrder:   s.StrategyOrder,
+			})
 		}
 	}
+
+	for k, _ := range m {
+		slices.SortFunc(m[k], func(a, b ClassifyMapItem) int {
+			return a.ThresholdAmount.Cmp(b.ThresholdAmount)
+		})
+	}
+
 	return m
 }
 
@@ -265,58 +279,34 @@ func buildMemberDowngradeMap(strats []*userGroup.MemberBankTypeAutoStrategy) []C
 }
 
 // buildAgentDowngradeMap 同上（代理）
-func buildAgentDowngradeMap(strats []*userGroup.AgentBankTypeAutoStrategy) map[ClassifyMapKey]ClassifyMapItem {
-	m := make(map[ClassifyMapKey]ClassifyMapItem)
+func buildAgentDowngradeMap(strats []*userGroup.AgentBankTypeAutoStrategy) []ClassifyMapItem {
+	m := make([]ClassifyMapItem, 0)
 	// 先构造基础索引
 	for _, s := range strats {
 		if s == nil {
 			continue
 		}
 		thresholdAmount := decimal.RequireFromString(s.ThresholdAmount)
-		key := ClassifyMapKey{SourceConfigId: s.TargetConfigId, SourceType: s.TargetType}
-		if _, ok := m[key]; !ok || thresholdAmount.LessThan(m[key].ThresholdAmount) {
-			m[key] = ClassifyMapItem{
-				TargetConfigId:  s.TargetConfigId,
-				TargetType:      s.TargetType,
-				ThresholdAmount: thresholdAmount,
-				StrategyOrder:   s.StrategyOrder,
-			}
-		}
-		// 找前一个策略（降级）
-		// 初始化最大threshold amount
-		maxThresholdAmount := decimal.Zero
-		for _, ts := range strats {
-			if ts == nil {
-				continue
-			}
-			tsThresholdAmount := decimal.RequireFromString(ts.ThresholdAmount)
-			if ts.Status != userGroup.BankTypeStatus_BankTypeEnabled ||
-				ts.TargetConfigId == s.TargetConfigId || tsThresholdAmount.GreaterThanOrEqual(thresholdAmount) {
-				continue
-			}
-			if tsThresholdAmount.GreaterThan(maxThresholdAmount) {
-				item := ClassifyMapItem{
-					TargetConfigId:  ts.TargetConfigId,
-					TargetType:      ts.TargetType,
-					ThresholdAmount: m[key].ThresholdAmount,
-					StrategyOrder:   ts.StrategyOrder,
-				}
-				m[key] = item
-				maxThresholdAmount = tsThresholdAmount
-			}
-		}
+		m = append(m, ClassifyMapItem{
+			TargetConfigId:  s.TargetConfigId,
+			TargetType:      s.TargetType,
+			ThresholdAmount: thresholdAmount,
+			StrategyOrder:   s.StrategyOrder,
+		})
 	}
 	return m
 }
 
-func buildClassifyRule(upgradeMap map[ClassifyMapKey]ClassifyMapItem, downgradeMap map[ClassifyMapKey]ClassifyMapItem) ([]ClassifyRule, []ClassifyRule) {
+func buildClassifyRule(upgradeMap map[ClassifyMapKey][]ClassifyMapItem, downgradeMap []ClassifyMapItem) ([]ClassifyRule, []ClassifyRule) {
 	upgradeRules := make([]ClassifyRule, 0, len(upgradeMap))
 	for k, v := range upgradeMap {
-		upgradeRules = append(upgradeRules, ClassifyRule{Key: k, Item: v})
+		for _, item := range v {
+			upgradeRules = append(upgradeRules, ClassifyRule{Key: ClassifyMapKey{SourceConfigId: k.SourceConfigId, SourceType: k.SourceType}, Item: item})
+		}
 	}
 	downgradeRules := make([]ClassifyRule, 0, len(downgradeMap))
-	for k, v := range downgradeMap {
-		downgradeRules = append(downgradeRules, ClassifyRule{Key: k, Item: v})
+	for _, v := range downgradeMap {
+		downgradeRules = append(downgradeRules, ClassifyRule{Key: ClassifyMapKey{SourceConfigId: v.TargetConfigId, SourceType: v.TargetType}, Item: v})
 	}
 	return upgradeRules, downgradeRules
 }

@@ -190,15 +190,18 @@ func (l *logic) ClassifyAndPersistAgentActivity(ctx context.Context, params Clas
 		return err
 	}
 	// 在 Activity 内部重建查找用的 map，避免在参数中使用不可编码的 map key
-	upgradeMap := make(map[ClassifyMapKey]ClassifyMapItem, len(params.UpgradeRules))
+	upgradeMap := make(map[ClassifyMapKey][]ClassifyMapItem, len(params.UpgradeRules))
 	for _, r := range params.UpgradeRules {
 		key := ClassifyMapKey{SourceConfigId: r.Key.SourceConfigId, SourceType: r.Key.SourceType}
-		upgradeMap[key] = r.Item
+		if _, ok := upgradeMap[key]; !ok {
+			upgradeMap[key] = make([]ClassifyMapItem, 0)
+		}
+		upgradeMap[key] = append(upgradeMap[key], r.Item)
 	}
-	downgradeMap := make(map[ClassifyMapKey]ClassifyMapItem, len(params.DowngradeRules))
+
+	downgradeMap := make([]ClassifyMapItem, 0, len(params.DowngradeRules))
 	for _, r := range params.DowngradeRules {
-		key := ClassifyMapKey{SourceConfigId: r.Key.SourceConfigId, SourceType: r.Key.SourceType}
-		downgradeMap[key] = r.Item
+		downgradeMap = append(downgradeMap, r.Item)
 	}
 
 	// 执行分类并持久化
@@ -1105,19 +1108,45 @@ func (l *logic) UpdateJobStatusActivity(jobID int64, status userGroup.TransferJo
 }
 
 // tryUpgrade 升级判断：达标则写入目标并返回true（代理单级升级）
-func tryUpgrade(info *userInfo, upgrade map[ClassifyMapKey]ClassifyMapItem) bool {
+func tryUpgrade(info *userInfo, upgrade map[ClassifyMapKey][]ClassifyMapItem) bool {
 	if info.isSkipClassification {
 		return false
 	}
 
-	key := ClassifyMapKey{SourceConfigId: info.currentConfigId, SourceType: info.currentConfigType}
-	item, ok := upgrade[key]
+	var (
+		currentConfigId   = info.currentConfigId
+		currentConfigType = info.currentConfigType
+	)
+
+	key := ClassifyMapKey{
+		SourceConfigId: currentConfigId,
+		SourceType:     currentConfigType,
+	}
+	items, ok := upgrade[key]
 	if !ok {
 		return false
 	}
-	if info.RollingDepositAmount.GreaterThanOrEqual(item.ThresholdAmount) {
-		info.targetConfigId = item.TargetConfigId
-		info.targetConfigType = item.TargetType
+
+	var best *ClassifyMapItem
+	for _, item := range items {
+		if info.RollingDepositAmount.GreaterThanOrEqual(item.ThresholdAmount) {
+
+			if best == nil || item.ThresholdAmount.GreaterThan(best.ThresholdAmount) {
+				best = &item
+			}
+		}
+	}
+
+	if best == nil {
+		return false
+	}
+
+	currentConfigId = best.TargetConfigId
+	currentConfigType = best.TargetType
+
+	if currentConfigId != info.currentConfigId && currentConfigType != info.currentConfigType {
+		info.targetConfigId = currentConfigId
+		info.targetConfigType = currentConfigType
 		return true
 	}
 
@@ -1200,21 +1229,56 @@ func tryDowngradeMember(info *userInfo, downgrade []ClassifyMapItem) bool {
 }
 
 // tryDowngrade 降级判断：未达标则写入目标并返回true
-func tryDowngrade(info *userInfo, downgrade map[ClassifyMapKey]ClassifyMapItem) bool {
+func tryDowngrade(info *userInfo, downgrade []ClassifyMapItem) bool {
 	if info.isSkipClassification {
 		return false
 	}
-	key := ClassifyMapKey{SourceConfigId: info.currentConfigId, SourceType: info.currentConfigType}
-	item, ok := downgrade[key]
+	var (
+		needDowngrade     = false
+		currentConfigId   = info.currentConfigId
+		currentConfigType = info.currentConfigType
+	)
+
+	downgradeMap := lo.SliceToMap(downgrade, func(item ClassifyMapItem) (ClassifyMapKey, ClassifyMapItem) {
+		return ClassifyMapKey{SourceConfigId: item.TargetConfigId, SourceType: item.TargetType}, item
+	})
+	currentItem, ok := downgradeMap[ClassifyMapKey{SourceConfigId: currentConfigId, SourceType: currentConfigType}]
 	if !ok {
 		return false
 	}
-	if info.RollingDepositAmount.LessThan(item.ThresholdAmount) {
-		info.targetConfigId = item.TargetConfigId
-		info.targetConfigType = item.TargetType
-		return true
+
+	slices.SortFunc(downgrade, func(a, b ClassifyMapItem) int {
+		return a.ThresholdAmount.Cmp(b.ThresholdAmount)
+	})
+
+	var dest *ClassifyMapItem
+	for _, item := range downgrade {
+		if info.RollingDepositAmount.GreaterThanOrEqual(item.ThresholdAmount) && currentItem.ThresholdAmount.GreaterThanOrEqual(item.ThresholdAmount) {
+			dest = &item
+			continue
+		}
+		break
 	}
-	return false
+
+	if dest != nil && info.targetConfigId != dest.TargetConfigId && info.targetConfigType != dest.TargetType {
+		info.targetConfigId = dest.TargetConfigId
+		info.targetConfigType = dest.TargetType
+	}
+
+	if len(downgrade) == 0 {
+		return false
+	}
+
+	lowestItem := downgrade[0]
+	if dest == nil && currentItem.ThresholdAmount.GreaterThan(decimal.Zero) {
+		if lowestItem.TargetType == currentItem.TargetType {
+			return false
+		}
+		info.targetConfigId = lowestItem.TargetConfigId
+		info.targetConfigType = lowestItem.TargetType
+	}
+
+	return needDowngrade
 }
 
 // persistRolling 统一持久化滚动窗口（首日/每日皆用）
