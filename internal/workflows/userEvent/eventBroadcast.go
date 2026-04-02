@@ -10,6 +10,7 @@ import (
 	"git.168tzi.com/cash/cronjob/internal/workflows/temporal"
 	"github.com/samber/lo"
 	"github.com/zeromicro/go-zero/core/logx"
+	"go.temporal.io/api/enums/v1"
 	"go.temporal.io/sdk/client"
 	"go.temporal.io/sdk/workflow"
 )
@@ -17,16 +18,21 @@ import (
 func (l *UserEventLogic) StartBroadcastUserOnlineWorkflow(ctx *svc.ServiceContext) error {
 	checkInterval := ctx.Config.CronjobInterval.BroadcastUserOnlineInterval
 	id := fmt.Sprintf("%s-%s", BroadcastUserOnlineWorkflowQueue, time.Now().Format("20060102150405"))
-	options := client.StartWorkflowOptions{
-		ID:                       id,
-		TaskQueue:                BroadcastUserOnlineWorkflowQueue,
-		CronSchedule:             checkInterval, // cron表达式
-		WorkflowExecutionTimeout: time.Minute * 30,
-		WorkflowRunTimeout:       time.Minute * 20,
-		WorkflowTaskTimeout:      time.Minute * 5,
-		RetryPolicy:              temporal.DefaultRetryPolicy(),
+	options := client.ScheduleOptions{
+		ID: id,
+		Spec: client.ScheduleSpec{
+			CronExpressions: []string{checkInterval},
+		},
+		Action: &client.ScheduleWorkflowAction{
+			TaskQueue:                BroadcastUserOnlineWorkflowQueue,
+			Workflow:                 l.BroadcastUserOnlineWorkflow,
+			RetryPolicy:              temporal.DefaultRetryPolicy(),
+			WorkflowExecutionTimeout: time.Minute * 30,
+			WorkflowRunTimeout:       time.Minute * 20,
+			WorkflowTaskTimeout:      time.Minute,
+		},
 	}
-	_, err := l.svcCtx.TemporalCli.ExecuteWorkflow(l.ctx, options, l.BroadcastUserOnlineWorkflow)
+	err := l.Upsert(options, id)
 	if err != nil {
 		logx.WithContext(l.ctx).Errorf("Unable to start StartBroadcastUserOnlineWorkflow err(%+v)", err)
 	}
@@ -49,18 +55,16 @@ func (l *UserEventLogic) BroadcastUserOnlineWorkflow(ctx workflow.Context) error
 
 	onlineCompanyIds = lo.Uniq(onlineCompanyIds)
 	// 每个公司 开启一个子任务
-	var futures []workflow.ChildWorkflowFuture
-	for _, companyId := range onlineCompanyIds {
+	futures := make([]workflow.ChildWorkflowFuture, len(onlineCompanyIds))
+	for index, companyId := range onlineCompanyIds {
 		ctx = workflow.WithChildOptions(ctx, workflow.ChildWorkflowOptions{
-			WorkflowID:               fmt.Sprintf("broadcast_user_online_count_single_company_companyId_%v", companyId),
-			TaskQueue:                BroadcastUserOnlineWorkflowQueue,
-			WorkflowExecutionTimeout: time.Minute * 5,
-			WorkflowTaskTimeout:      time.Minute,
-			RetryPolicy:              temporal.DefaultRetryPolicy(),
+			WorkflowID:            fmt.Sprintf("%s-%d-%d", "broadcast_user_online_count_single_company", workflow.Now(ctx).UnixMilli(), companyId),
+			TaskQueue:             BroadcastUserOnlineCountSingleCompanyWorkflowQueue,
+			RetryPolicy:           temporal.DefaultRetryPolicy(),
+			WorkflowIDReusePolicy: enums.WORKFLOW_ID_REUSE_POLICY_ALLOW_DUPLICATE_FAILED_ONLY,
 		})
 		logger.Info("BroadcastUserOnline companyId", "companyId", companyId)
-		future := workflow.ExecuteChildWorkflow(ctx, l.BroadcastUserOnlineCountSingleCompany, companyId)
-		futures = append(futures, future)
+		futures[index] = workflow.ExecuteChildWorkflow(ctx, l.BroadcastUserOnlineCountSingleCompany, companyId)
 	}
 
 	// 等待子任务执行结束
@@ -70,7 +74,7 @@ func (l *UserEventLogic) BroadcastUserOnlineWorkflow(ctx workflow.Context) error
 		}
 		if err = f.Get(ctx, nil); err != nil {
 			logger.Error("BroadcastUserOnlineCountSingleCompany failed: %v", err)
-			return err
+			continue
 		}
 	}
 
