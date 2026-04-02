@@ -14,8 +14,7 @@ import (
 
 // temporal workflow workflows queue
 const (
-	BroadcastUserOnlineWorkflowQueue                   = "broadcast-user-online-workflow-queue"
-	BroadcastUserOnlineCountSingleCompanyWorkflowQueue = "broadcast-user-online-count-single-company-workflows-queue"
+	BroadcastUserOnlineWorkflowQueue = "broadcast-user-online-workflow-queue"
 )
 
 type UserEventLogic struct {
