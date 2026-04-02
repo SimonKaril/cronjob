@@ -59,7 +59,6 @@ func (l *UserEventLogic) BroadcastUserOnlineWorkflow(ctx workflow.Context) error
 	for index, companyId := range onlineCompanyIds {
 		ctx = workflow.WithChildOptions(ctx, workflow.ChildWorkflowOptions{
 			WorkflowID:            fmt.Sprintf("%s-%d-%d", "broadcast_user_online_count_single_company", workflow.Now(ctx).UnixMilli(), companyId),
-			TaskQueue:             BroadcastUserOnlineCountSingleCompanyWorkflowQueue,
 			RetryPolicy:           temporal.DefaultRetryPolicy(),
 			WorkflowIDReusePolicy: enums.WORKFLOW_ID_REUSE_POLICY_ALLOW_DUPLICATE_FAILED_ONLY,
 		})
