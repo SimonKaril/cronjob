@@ -23,7 +23,8 @@ func (l *UserEventLogic) StartBroadcastUserOnlineWorkflow(ctx *svc.ServiceContex
 		CronSchedule:             checkInterval, // cron表达式
 		WorkflowExecutionTimeout: time.Minute * 30,
 		WorkflowRunTimeout:       time.Minute * 20,
-		WorkflowTaskTimeout:      time.Minute,
+		WorkflowTaskTimeout:      time.Minute * 5,
+		RetryPolicy:              temporal.DefaultRetryPolicy(),
 	}
 	_, err := l.svcCtx.TemporalCli.ExecuteWorkflow(l.ctx, options, l.BroadcastUserOnlineWorkflow)
 	if err != nil {
@@ -50,11 +51,14 @@ func (l *UserEventLogic) BroadcastUserOnlineWorkflow(ctx workflow.Context) error
 	// 每个公司 开启一个子任务
 	var futures []workflow.ChildWorkflowFuture
 	for _, companyId := range onlineCompanyIds {
-		logger.Info("BroadcastUserOnline companyId", "companyId", companyId)
 		ctx = workflow.WithChildOptions(ctx, workflow.ChildWorkflowOptions{
-			WorkflowID: fmt.Sprintf("%s-single-company-%d-%d", BroadcastUserOnlineWorkflowQueue, time.Now().UnixMilli(), companyId),
+			WorkflowID:               fmt.Sprintf("broadcast_user_online_count_single_company_companyId_%v", companyId),
+			TaskQueue:                BroadcastUserOnlineWorkflowQueue,
+			WorkflowExecutionTimeout: time.Minute * 5,
+			WorkflowTaskTimeout:      time.Minute,
+			RetryPolicy:              temporal.DefaultRetryPolicy(),
 		})
-
+		logger.Info("BroadcastUserOnline companyId", "companyId", companyId)
 		future := workflow.ExecuteChildWorkflow(ctx, l.BroadcastUserOnlineCountSingleCompany, companyId)
 		futures = append(futures, future)
 	}
@@ -65,17 +69,18 @@ func (l *UserEventLogic) BroadcastUserOnlineWorkflow(ctx workflow.Context) error
 			continue
 		}
 		if err = f.Get(ctx, nil); err != nil {
-			logger.Error("BroadcastUserOnline failed: %v", err)
+			logger.Error("BroadcastUserOnlineCountSingleCompany failed: %v", err)
 			return err
 		}
 	}
 
+	logger.Info("BroadcastUserOnline end")
 	return nil
 }
 
 func (l *UserEventLogic) BroadcastUserOnlineCountSingleCompany(ctx workflow.Context, companyId int64) error {
 	logx.WithContext(l.ctx).Infof("BroadcastUserOnlineCountSingleCompany start")
-	ctx = workflow.WithActivityOptions(ctx, l.BroadcastUserOnlineActivityOptions())
+	ctx = workflow.WithActivityOptions(ctx, temporal.DefaultActivityOptions())
 	logger := workflow.GetLogger(ctx)
 
 	// 1 获取在线用户信息列表
