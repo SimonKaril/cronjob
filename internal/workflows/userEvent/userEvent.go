@@ -14,7 +14,7 @@ import (
 
 // temporal workflow workflows queue
 const (
-	BroadcastUserOnlineWorkflowQueue = "broadcast-user-online-workflow-queue"
+	BroadcastUserOnlineWorkflowQueue = "broadcast-user-online-workflow-task-queue"
 )
 
 type UserEventLogic struct {
