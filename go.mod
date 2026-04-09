@@ -1,11 +1,11 @@
 module git.168tzi.com/cash/cronjob
 
-go 1.24.0
+go 1.23.0
 
 // toolchain go1.23.6
 
 require (
-	git.168tzi.com/cash/common v1.1.255-0.20260409095837-c84a4ea6feeb
+	git.168tzi.com/cash/common v1.1.255-0.20260409103840-b0d8d51522bd
 	github.com/google/uuid v1.6.0
 	github.com/jinzhu/now v1.1.5
 	github.com/pkg/errors v0.9.1
