@@ -1,11 +1,11 @@
 module git.168tzi.com/cash/cronjob
 
-go 1.23.0
+go 1.24.0
 
 // toolchain go1.23.6
 
 require (
-	git.168tzi.com/cash/common v1.1.255-0.20260306074821-aa126c5d5013
+	git.168tzi.com/cash/common v1.1.255-0.20260409095837-c84a4ea6feeb
 	github.com/google/uuid v1.6.0
 	github.com/jinzhu/now v1.1.5
 	github.com/pkg/errors v0.9.1
@@ -22,6 +22,7 @@ require (
 	github.com/IBM/sarama v1.43.1 // indirect
 	github.com/beorn7/perks v1.0.1 // indirect
 	github.com/btcsuite/btcutil v1.0.2 // indirect
+	github.com/bwmarrin/snowflake v0.3.0 // indirect
 	github.com/cenkalti/backoff/v4 v4.3.0 // indirect
 	github.com/cespare/xxhash/v2 v2.3.0 // indirect
 	github.com/coreos/go-semver v0.3.1 // indirect
