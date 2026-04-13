@@ -54,24 +54,27 @@ func (l *logic) AutoClassifyWorkflow(ctx workflow.Context, timezone string) erro
 	if err := workflow.ExecuteActivity(ctx, l.ListCompaniesActivity, timezone).Get(ctx, &companies); err != nil {
 		return err
 	}
-	ch := workflow.NewChannel(ctx)
+	var futures []workflow.ChildWorkflowFuture
 	for _, c := range companies {
-		comp := c
-		workflow.Go(ctx, func(ctx workflow.Context) {
-			defer ch.Send(ctx, nil)
-			currency := comp.Company.User.DefaultCurrency
-			// 子工作流：先代理，再会员（保持业务顺序）
-			if err := workflow.ExecuteChildWorkflow(ctx, l.AgentAutoClassifyChild, comp.Company, currency, int32(1)).Get(ctx, nil); err != nil {
-				return
-			}
-			if err := workflow.ExecuteChildWorkflow(ctx, l.MemberAutoClassifyChild, comp.Company, currency, int32(1)).Get(ctx, nil); err != nil {
-				return
-			}
-		})
+		currency := c.Company.User.DefaultCurrency
+		// 子工作流：先代理，再会员（保持业务顺序）
+		futureAgent := workflow.ExecuteChildWorkflow(ctx, l.AgentAutoClassifyChild, c.Company, currency, int32(1))
+		futures = append(futures, futureAgent)
+		futureMember := workflow.ExecuteChildWorkflow(ctx, l.MemberAutoClassifyChild, c.Company, currency, int32(1))
+		futures = append(futures, futureMember)
 	}
-	for range companies {
-		ch.Receive(ctx, nil)
+
+	// 等待child workflow任务执行结束
+	for _, f := range futures {
+		if f == nil {
+			continue
+		}
+		if err := f.Get(ctx, nil); err != nil {
+			logger.Error("AutoClassifyWorkflow failed: %v", err)
+			return err
+		}
 	}
+
 	return nil
 }
 
