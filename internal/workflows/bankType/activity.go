@@ -123,8 +123,8 @@ var (
 	period       = int64(180 * 24 * 60 * 60 * 1000) // 180天的毫秒数
 	skipInterval = int64(24 * 60 * 60 * 1000)       // 24小时毫秒数
 
-	testPeriod       = int64(20 * 60 * 1000) // 测试期间，20分钟毫秒数
-	testSkipInterval = int64(20 * 60 * 1000) // 测试期间，20分钟毫秒数
+	testPeriod       = int64(2 * 40 * 60 * 1000) // 测试期间，80分钟毫秒数
+	testSkipInterval = int64(2 * 20 * 60 * 1000) // 测试期间，40分钟毫秒数
 )
 
 // 代码使用变量
