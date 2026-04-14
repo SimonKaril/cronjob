@@ -17,7 +17,7 @@ import (
 
 func (l *UserEventLogic) StartBroadcastUserOnlineWorkflow(ctx *svc.ServiceContext) error {
 	checkInterval := ctx.Config.CronjobInterval.BroadcastUserOnlineInterval
-	id := fmt.Sprintf("%s-%s", BroadcastUserOnlineWorkflowQueue, time.Now().Format("20060102150405"))
+	id := fmt.Sprintf("%s", BroadcastUserOnlineWorkflowQueue)
 	options := client.ScheduleOptions{
 		ID: id,
 		Spec: client.ScheduleSpec{
