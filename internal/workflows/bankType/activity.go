@@ -1284,6 +1284,10 @@ func tryDowngrade(info *userInfo, downgrade []ClassifyMapItem) bool {
 // persistRolling 统一持久化滚动窗口（首日/每日皆用）
 func persistRolling(ctx context.Context, rpcCli *svc.RpcClient, info *userInfo) error {
 	logx.WithContext(ctx).Infof("persistRolling req(%+v)", info)
+	if info.currentConfigType == info.targetConfigType {
+		logx.WithContext(ctx).Infof("persistRolling currentConfigType is same as targetConfigType, skip persistRolling %+v", info)
+		return nil
+	}
 	req := &userGroup.PublishBankTypeClassifyRequest{
 		UserType:             info.userType,
 		UserId:               info.userId,
