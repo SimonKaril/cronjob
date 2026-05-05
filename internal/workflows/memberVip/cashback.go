@@ -11,11 +11,11 @@ import (
 	"git.168tzi.com/cash/common/mq/mqMsg"
 	"git.168tzi.com/cash/common/plugin/mq/broker"
 	"git.168tzi.com/cash/common/protocol/cashFlow"
+	"git.168tzi.com/cash/common/protocol/system"
 	"git.168tzi.com/cash/common/protocol/userGroup"
 	"git.168tzi.com/cash/common/protocol/users"
 	"git.168tzi.com/cash/common/svcErr"
 	"git.168tzi.com/cash/cronjob/internal/workflows/temporal"
-	"github.com/google/uuid"
 	"github.com/pkg/errors"
 	"github.com/shopspring/decimal"
 	"github.com/zeromicro/go-zero/core/logx"
@@ -274,8 +274,20 @@ func (l *vipLogic) MemberCashbackDistribution(cashback *UnionCashbackRecord, rat
 	if totalAmount.Equal(decimal.Zero) {
 		return false, nil
 	}
+	companyBasicInfo, err := l.svcCtx.RpcCli.SystemRpcClient().GetCompanyBasicInfo(l.ctx, &system.GetCompanyBasicInfoRequest{
+		CompanyId: cashback.CompanyId,
+	})
+	if err != nil {
+		logx.WithContext(l.ctx).Errorf("GetCompanyBasicInfo failed: %v", err)
+		return false, err
+	}
+	if companyBasicInfo.BaseResp.Code != svcErr.Success {
+		logx.WithContext(l.ctx).Infof("GetCompanyBasicInfo failed: %v", companyBasicInfo.BaseResp.Message)
+		return false, errors.New(companyBasicInfo.BaseResp.Message)
+	}
+
 	// 派发返现
-	merchantUniqueOrderId := idMaker.GenerateOrderId(cashback.CompanyId, idMaker.MemberRebate, uuid.NewString())
+	merchantUniqueOrderId := idMaker.GenerateOrderIdNumberWithPrefix(companyBasicInfo.CompanyBasicInfo.OrderPrefix, cashback.Timezone)
 	award := &mqMsg.MemberAward{
 		UserId:            cashback.UserId,
 		CreatorId:         cashback.CompanyId,
