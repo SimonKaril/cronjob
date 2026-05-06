@@ -286,8 +286,17 @@ func (l *vipLogic) MemberCashbackDistribution(cashback *UnionCashbackRecord, rat
 		return false, errors.New(companyBasicInfo.BaseResp.Message)
 	}
 
+	logx.WithContext(l.ctx).Infof("GetCompanyBasicInfo companyBasicInfo: %+v", companyBasicInfo)
+
+	timezone := cashback.Timezone
+	orderPrefix := ""
+	if companyBasicInfo.CompanyBasicInfo != nil {
+		timezone = companyBasicInfo.CompanyBasicInfo.Timezone
+		orderPrefix = companyBasicInfo.CompanyBasicInfo.OrderPrefix
+	}
+
 	// 派发返现
-	merchantUniqueOrderId := idMaker.GenerateOrderIdNumberWithPrefix(companyBasicInfo.CompanyBasicInfo.OrderPrefix, cashback.Timezone)
+	merchantUniqueOrderId := idMaker.GenerateOrderIdNumberWithPrefix(orderPrefix, timezone)
 	award := &mqMsg.MemberAward{
 		UserId:            cashback.UserId,
 		CreatorId:         cashback.CompanyId,
