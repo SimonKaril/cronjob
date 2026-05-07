@@ -3,6 +3,7 @@ package svc
 import (
 	"context"
 
+	"git.168tzi.com/cash/common/idMaker"
 	"git.168tzi.com/cash/common/mq/kafka"
 	"git.168tzi.com/cash/common/plugin/mq/broker"
 	"git.168tzi.com/cash/common/protocol/system"
@@ -72,6 +73,15 @@ func NewServiceContext(c config.Config) *ServiceContext {
 
 	if c.Service == "" {
 		c.Service = string(base.FormalService)
+	}
+
+	machineID, err := redisCli.Incr(idMaker.MachineIDRedisKey)
+	if err != nil {
+		panic(err)
+	}
+	err = idMaker.InitSnowflake(machineID % 1024)
+	if err != nil {
+		panic(err)
 	}
 
 	return &ServiceContext{
