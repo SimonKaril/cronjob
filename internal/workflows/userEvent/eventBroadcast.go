@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"time"
 
+	"git.168tzi.com/cash/common/cashlog"
 	"git.168tzi.com/cash/common/protocol/users"
 	"git.168tzi.com/cash/cronjob/internal/svc"
 	"git.168tzi.com/cash/cronjob/internal/workflows/temporal"
@@ -213,7 +214,7 @@ func (l *UserEventLogic) calculateMemberOnlineCountSummary(ctx context.Context, 
 			pageCmpMemberCountMap[companyId][int8(onlineUserInfo.PageCode)]++
 			pageAgtMemberCountMap[onlineUserInfo.AgentId][int8(onlineUserInfo.PageCode)]++
 		default:
-			logx.WithContext(ctx).Errorf("BroadcastUserOnlineCountSingleCompany unknown userType(%+v)", onlineUserInfo.UserType)
+			cashlog.WithContext(ctx).BizWarnf("BroadcastUserOnlineCountSingleCompany unknown userType(%+v)", onlineUserInfo.UserType)
 		}
 	}
 
