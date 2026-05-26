@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
+	"strconv"
 	"time"
 
 	"git.168tzi.com/cash/common/idMaker"
@@ -396,5 +397,6 @@ func (l *vipLogic) ListCashbackRecord(companyId int64, userIds []int64, page int
 // 发送返现到kafka
 func (l *vipLogic) sendCashbackToKafka(award *mqMsg.MemberAward) error {
 	bytes, _ := json.Marshal(award)
-	return l.svcCtx.Kafka.Publish(mqMsg.TopicMemberCashback, &broker.Message{Body: bytes})
+	shardKey := strconv.FormatInt(award.UserId, 10)
+	return l.svcCtx.Kafka.Publish(mqMsg.TopicMemberCashback, &broker.Message{Body: bytes, Header: map[string]string{"shardKey": shardKey}})
 }

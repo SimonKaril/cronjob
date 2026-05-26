@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 	"sort"
+	"strconv"
 	"time"
 
 	"go.temporal.io/api/enums/v1"
@@ -269,7 +270,8 @@ func (l *vipLogic) BonusRollback(id int64) error {
 // SendBonusToKafka 发送晋级彩金到kafka
 func (l *vipLogic) SendBonusToKafka(award *mqMsg.MemberAward) error {
 	bytes, _ := json.Marshal(award)
-	return l.svcCtx.Kafka.Publish(mqMsg.TopicMemberVipReward, &broker.Message{Body: bytes})
+	shardKey := strconv.FormatInt(award.UserId, 10)
+	return l.svcCtx.Kafka.Publish(mqMsg.TopicMemberVipReward, &broker.Message{Body: bytes, Header: map[string]string{"shardKey": shardKey}})
 }
 
 func (l *vipLogic) buildAgentsInfo(userId int64) (agentsInfo []mqMsg.MemberAwardAgentInfo, agentId int64, err error) {

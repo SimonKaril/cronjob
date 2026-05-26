@@ -103,7 +103,7 @@ func (l *UserEventLogic) GetSubAccountIdsActivity(ctx context.Context, userId in
 	return resp.SubAccountIds, nil
 }
 
-func (l *UserEventLogic) PublishDataToMqActivity(bytes []byte) error {
-	logx.WithContext(l.ctx).Infof("PublishDataToMqActivity msg(%s)", string(bytes))
-	return PublishDataToMq(l.svcCtx.Kafka, bytes)
+func (l *UserEventLogic) PublishDataToMqActivity(bytes []byte, userId int64) error {
+	logx.WithContext(l.ctx).Infof("PublishDataToMqActivity msg(%s) userId(%d)", string(bytes), userId)
+	return PublishDataToMq(l.svcCtx.Kafka, bytes, userId)
 }

@@ -3,6 +3,7 @@ package memberVip
 import (
 	"context"
 	"encoding/json"
+	"strconv"
 	"time"
 
 	"git.168tzi.com/cash/common/mq/kafka"
@@ -88,8 +89,9 @@ func (l *vipLogic) PromotionTransactionSync(promotionType mqMsg.PromotionType, c
 		CreateTime:    l.now.In(loc).Format("2006-01-02 15:04:05"),
 		TransactionID: transactionId,
 	}
+	shardKey := strconv.FormatInt(userId, 10)
 	bytes, _ := json.Marshal(msg)
-	header := map[string]string{kafka.TraceIdKey: trace.GetTraceIdFromContext(l.ctx)}
+	header := map[string]string{kafka.TraceIdKey: trace.GetTraceIdFromContext(l.ctx), "shardKey": shardKey}
 	go func() {
 		if _, _, err := l.svcCtx.Kafka.PublishRawJson(mqMsg.TopicPromotionTransaction, &broker.Message{
 			Header: header,
