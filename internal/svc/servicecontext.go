@@ -27,7 +27,7 @@ type ServiceContext struct {
 
 func NewServiceContext(c config.Config) *ServiceContext {
 
-	bk, err := kafka.NewKafkaBroker(c.Kafka.Address, kafka.PttRandom, kafka.CnmNewest)
+	bk, err := kafka.NewKafkaBroker(c.Kafka.Address, kafka.PttHash, kafka.CnmNewest)
 	if err != nil {
 		logx.Severef("init kafka broker err (%+v)", err)
 		panic(0)

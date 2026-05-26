@@ -3,6 +3,7 @@ package userEvent
 import (
 	"encoding/json"
 	"fmt"
+	"strconv"
 	"time"
 
 	"git.168tzi.com/cash/common/constant"
@@ -99,9 +100,9 @@ func (m *MemberOnlineCountSummary) fillOnlineCount(userId int64, activePage stri
 	}
 }
 
-func PublishDataToMq(kafka broker.Broker, bytes []byte) error {
+func PublishDataToMq(kafka broker.Broker, bytes []byte, userId int64) error {
 	err := kafka.Publish(mqMsg.TopicWsSend, &broker.Message{
-		Header: map[string]string{"header": "onlineMemberCount"},
+		Header: map[string]string{"header": "onlineMemberCount", "shardKey": strconv.FormatInt(userId, 10)},
 		Body:   bytes,
 	})
 	return err

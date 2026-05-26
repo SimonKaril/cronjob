@@ -1158,6 +1158,7 @@ func (l *PrizeExplosionLogic) sendKafkaMessage(ctx context.Context, companyID, l
 		Header: map[string]string{
 			"company_id": fmt.Sprintf("%d", companyID),
 			"log_id":     fmt.Sprintf("%d", logID),
+			"shardKey":   fmt.Sprintf("%d", companyID),
 		},
 	}
 

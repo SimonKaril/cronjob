@@ -153,7 +153,7 @@ func (l *UserEventLogic) BroadcastUserOnlineCountSingleCompany(ctx workflow.Cont
 			continue
 		}
 
-		err = workflow.ExecuteActivity(ctx, l.PublishDataToMqActivity, bytes).Get(ctx, nil)
+		err = workflow.ExecuteActivity(ctx, l.PublishDataToMqActivity, bytes, userId).Get(ctx, nil)
 		if err != nil {
 			logger.Error("ExecuteActivity PublishDataToMqActivity error(%+v)", err)
 			return err
